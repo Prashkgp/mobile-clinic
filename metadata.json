@@ -1,0 +1,6 @@
+{
+  "name": "Mobile Clinic — Stock & Khata Manager",
+  "description": "Mobile Shop Stock Manager, Delhi Restock List, 2nd Hand Phones & Customer Khata / Kist Ledger",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

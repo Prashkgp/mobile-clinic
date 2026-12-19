@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Verified shop owner/admin account linked to Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "claimSource": { "type": "string", "enum": ["bootstrap", "preapproved", "invite", "owner"] },
+        "inviteCode": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "claimSource", "createdAt"]
+    },
+    "ShopConfig": {
+      "title": "ShopConfig",
+      "description": "Singleton shop ownership and pre-approved admin Gmail configuration.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "pendingOwnerEmails": {
+          "type": "array",
+          "description": "Up to 5 pre-approved admin Gmail addresses (normalized lowercase)."
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerEmail", "pendingOwnerEmails", "updatedAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "One-time secret invite code allowing Father's 2 Gmail accounts to claim Admin once.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "usedEmails": { "type": "array" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "active", "maxUses", "usedCount", "usedEmails", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "WorkerAccount": {
+      "title": "WorkerAccount",
+      "description": "Registered staff worker account with granular permissions and remote lock control.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "locked": { "type": "boolean" },
+        "lockReason": { "type": "string", "maxLength": 300 },
+        "permissions": { "type": "object" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "locked", "permissions", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ShopTransaction": {
+      "title": "ShopTransaction",
+      "description": "Synced purchase voucher or customer sale bill.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["purchase", "sale"] },
+        "billNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "partyPhone": { "type": "string", "maxLength": 30 },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "upiRef": { "type": "string", "maxLength": 120 },
+        "paymentAppSource": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "txDate": { "type": "string", "maxLength": 40 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "billNumber", "partyName", "items", "totalAmount", "paymentMethod", "txDate", "ownerUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Linked Shop Owner / Admin Google accounts (supports Father's 2 Gmail accounts)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ShopConfig" },
+      "description": "Singleton shop configuration document (shop_config) storing owner and pre-approved admin Gmails."
+    },
+    "/adminInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "One-time secret setup codes (up to 2 uses) so Father can link both Gmail accounts later."
+    },
+    "/workers/{workerId}": {
+      "schema": { "$ref": "#/entities/WorkerAccount" },
+      "description": "Staff worker records with permissions and remote lock flags."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/ShopTransaction" },
+      "description": "Purchase and sale bills synced between shop devices."
+    }
+  }
+}

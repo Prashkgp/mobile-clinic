@@ -1,0 +1,280 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'prashant.aggarwal@gyws.org';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isRegisteredWorker() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/workers/$(request.auth.token.email.lower()));
+    }
+
+    function isValidEmailStr(val) {
+      return val is string && val.size() >= 3 && val.size() <= 200;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidAdminMember(data, docId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'claimSource', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'claimSource', 'inviteCode', 'createdAt'])
+        && data.uid is string && data.uid == docId && data.uid == request.auth.uid
+        && isValidEmailStr(data.email) && data.email.lower() == request.auth.token.email.lower()
+        && (!('displayName' in data) || isBoundedString(data.displayName, 120))
+        && data.role == 'admin'
+        && data.claimSource in ['bootstrap', 'preapproved', 'invite', 'owner']
+        && (!('inviteCode' in data) || isBoundedString(data.inviteCode, 64))
+        && data.createdAt == request.time;
+    }
+
+    function isValidShopConfig(data) {
+      return data.keys().hasAll(['ownerUid', 'ownerEmail', 'pendingOwnerEmails', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'ownerEmail', 'pendingOwnerEmails', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && isValidEmailStr(data.ownerEmail)
+        && data.pendingOwnerEmails is list
+        && data.pendingOwnerEmails.size() <= 5
+        && (data.pendingOwnerEmails.size() == 0 || data.pendingOwnerEmails[0] is string)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdminInvite(data, inviteCode) {
+      return data.keys().hasAll(['code', 'active', 'maxUses', 'usedCount', 'usedEmails', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'active', 'maxUses', 'usedCount', 'usedEmails', 'createdByUid', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.code) && data.code == inviteCode && data.code.size() >= 8 && data.code.size() <= 64
+        && data.active is bool
+        && data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 5
+        && data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses
+        && data.usedEmails is list && data.usedEmails.size() <= 5
+        && (data.usedEmails.size() == 0 || data.usedEmails[0] is string)
+        && isValidId(data.createdByUid)
+        && (!('note' in data) || isBoundedString(data.note, 120))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWorker(data) {
+      return data.keys().hasAll(['name', 'email', 'locked', 'permissions', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'email', 'phone', 'locked', 'lockReason', 'permissions', 'createdByUid', 'createdAt', 'updatedAt'])
+        && (!('id' in data) || isValidId(data.id))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidEmailStr(data.email)
+        && (!('phone' in data) || isBoundedString(data.phone, 30))
+        && data.locked is bool
+        && (!('lockReason' in data) || isBoundedString(data.lockReason, 300))
+        && data.permissions is map && data.permissions.size() <= 15
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['type', 'billNumber', 'partyName', 'items', 'totalAmount', 'paymentMethod', 'txDate', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'type', 'billNumber', 'partyName', 'partyPhone', 'items', 'totalAmount', 'paymentMethod', 'upiRef', 'paymentAppSource', 'notes', 'txDate', 'ownerUid', 'createdAt', 'updatedAt'])
+        && (!('id' in data) || isValidId(data.id))
+        && data.type in ['purchase', 'sale']
+        && data.billNumber is string && data.billNumber.size() >= 1 && data.billNumber.size() <= 64
+        && data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 160
+        && (!('partyPhone' in data) || isBoundedString(data.partyPhone, 30))
+        && data.items is list && data.items.size() <= 50
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && (!('upiRef' in data) || isBoundedString(data.upiRef, 120))
+        && (!('paymentAppSource' in data) || isBoundedString(data.paymentAppSource, 40))
+        && (!('notes' in data) || isBoundedString(data.notes, 500))
+        && data.txDate is string && data.txDate.size() >= 1 && data.txDate.size() <= 40
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidInviteRedemption(inviteCode) {
+      let invPath = /databases/$(database)/documents/adminInvites/$(inviteCode);
+      return isValidId(inviteCode)
+        && exists(invPath)
+        && get(invPath).data.active == true
+        && get(invPath).data.usedCount < get(invPath).data.maxUses
+        && !(request.auth.token.email.lower() in get(invPath).data.usedEmails)
+        && existsAfter(invPath)
+        && getAfter(invPath).data.usedCount == get(invPath).data.usedCount + 1;
+    }
+
+    function isPreapprovedEmail() {
+      let cfgPath = /databases/$(database)/documents/settings/shop_config;
+      return exists(cfgPath)
+        && (request.auth.token.email.lower() in get(cfgPath).data.pendingOwnerEmails);
+    }
+
+    // ---------- Connection Check ----------
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection' && isSignedIn();
+    }
+
+    // ---------- Admins (Owner + Father's 2 Gmail Accounts) ----------
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (adminUid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(adminUid)
+        && adminUid == request.auth.uid
+        && isValidAdminMember(incoming(), adminUid)
+        && (
+          (isBootstrappedAdmin() && incoming().claimSource == 'bootstrap') ||
+          (!exists(/databases/$(database)/documents/settings/shop_config) && incoming().claimSource == 'owner') ||
+          (isPreapprovedEmail() && incoming().claimSource == 'preapproved') ||
+          (incoming().claimSource == 'invite' && ('inviteCode' in incoming()) && isValidInviteRedemption(incoming().inviteCode)) ||
+          isAdmin()
+        );
+
+      allow update: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminMember(incoming(), adminUid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    // ---------- Shop Configuration (Pre-approved Admin Gmails) ----------
+    match /settings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId) && settingId == 'shop_config';
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'shop_config'
+        && isValidShopConfig(incoming())
+        && (isAdmin() || (incoming().ownerUid == request.auth.uid && incoming().ownerEmail.lower() == request.auth.token.email.lower()));
+
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'shop_config'
+        && isValidShopConfig(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['pendingOwnerEmails', 'ownerEmail', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------- One-Time Admin Setup Codes (Up to 2 Gmail Uses) ----------
+    match /adminInvites/{inviteCode} {
+      // Only someone who knows the exact secret code can get it; only admins can list all codes
+      allow get: if isVerifiedUser() && isValidId(inviteCode) && inviteCode.size() >= 8;
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(inviteCode)
+        && isValidAdminInvite(incoming(), inviteCode)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().usedCount == 0
+        && incoming().usedEmails.size() == 0
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && isValidAdminInvite(incoming(), inviteCode)
+        && incoming().code == existing().code
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Admin toggling active state or note
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'note', 'updatedAt'])) ||
+          // One-time atomic redemption by Father's Gmail account
+          (
+            existing().active == true
+            && existing().usedCount < existing().maxUses
+            && !(request.auth.token.email.lower() in existing().usedEmails)
+            && incoming().usedCount == existing().usedCount + 1
+            && incoming().usedEmails.size() == existing().usedEmails.size() + 1
+            && incoming().usedEmails.hasAll(existing().usedEmails)
+            && (request.auth.token.email.lower() in incoming().usedEmails)
+            && incoming().active == (incoming().usedCount < existing().maxUses)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'usedEmails', 'active', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(inviteCode);
+    }
+
+    // ---------- Staff Workers & Remote App Locks ----------
+    match /workers/{workerId} {
+      allow get: if isVerifiedUser() && (isAdmin() || resource.data.email.lower() == request.auth.token.email.lower());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.email.lower() == request.auth.token.email.lower());
+
+      allow create: if isAdmin()
+        && isValidWorker(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidWorker(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'locked', 'lockReason', 'permissions', 'updatedAt']);
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------- Synced Purchase & Sale Bills ----------
+    match /transactions/{txId} {
+      allow get: if isVerifiedUser() && isValidId(txId) && (isAdmin() || isRegisteredWorker());
+      allow list: if isAdmin() || isRegisteredWorker();
+
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || isRegisteredWorker());
+
+      allow update: if isAdmin()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'billNumber', 'partyName', 'partyPhone', 'items', 'totalAmount', 'paymentMethod', 'upiRef', 'paymentAppSource', 'notes', 'txDate', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+  }
+}

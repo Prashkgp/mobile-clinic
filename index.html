@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="apple-touch-icon" href="logo.png" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mobile Clinic — Stock & Khata Manager</title>
+  <meta name="description" content="Mobile Shop Stock Manager, Delhi Restock List, 2nd Hand Phones & Customer Khata / Kist Ledger" />
+  <meta property="og:title" content="Mobile Clinic — Stock & Khata Manager" />
+  <meta property="og:description" content="Mobile Shop Stock Manager, Delhi Restock List, 2nd Hand Phones & Customer Khata / Kist Ledger" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="MobileClinic" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="module" src="/src/firebase-bridge.ts"></script>
+</head>
+<body>
+
+  <!-- OPENING WELCOME SPLASH SCREEN -->
+  <div id="welcome-splash" class="splash-overlay">
+    <div class="splash-content">
+      <img src="logo.png" alt="Mobile Clinic Logo" class="splash-logo" />
+      <p class="splash-tagline">Welcome to <strong>Mobile Clinic</strong></p>
+      <div class="splash-loader"></div>
+    </div>
+  </div>
+
+  <!-- 4-DIGIT SHOP PIN LOCK SCREEN WITH LOGO -->
+  <div id="pin-lock-screen" class="pin-overlay hidden">
+    <div class="pin-card">
+      <img src="logo.png" alt="Mobile Clinic Logo" class="pin-logo" />
+      <h2>Shop Security Lock</h2>
+      <p>Enter 4-digit Shop PIN to access inventory & Khata</p>
+      <input
+        type="password"
+        id="shop-pin-input"
+        maxlength="4"
+        inputmode="numeric"
+        pattern="[0-9]*"
+        placeholder="••••"
+        oninput="checkShopPin()"
+      />
+      <p id="pin-error" class="pin-error hidden">❌ Wrong PIN. Try again.</p>
+    </div>
+  </div>
+
+  <header class="top-bar">
+    <div class="header-brand">
+      <img src="logo.png" alt="Mobile Clinic" class="header-logo" />
+      <div>
+        <h1>Mobile Clinic</h1>
+        <p>Stock Manager, Delhi Restock List & Customer Khata</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="scan-header-btn" onclick="openScanner('sell')">📷 Scan Counter Sale</button>
+      <button type="button" id="mc-color-header-btn" class="theme-btn" onclick="toggleColorDrawer()" title="Customize App Theme">🎨</button>
+      <button type="button" id="theme-toggle-btn" class="theme-btn" onclick="toggleTheme()">🌙 Dark Mode</button>
+      <button type="button" class="theme-btn" onclick="lockShopApp()" title="Lock App">🔒 Lock</button>
+    </div>
+  </header>
+
+  <!-- MAIN APP NAVIGATION TABS -->
+  <nav class="main-nav">
+    <button type="button" id="nav-inventory" class="nav-tab active" onclick="switchMainView('inventory')">
+      📦 Shop Inventory & Delhi List
+    </button>
+    <button type="button" id="nav-customers" class="nav-tab" onclick="switchMainView('customers')">
+      📒 Customer Khata, Kist & IMEI Register
+    </button>
+  </nav>
+
+  <!-- CAMERA & GALLERY BARCODE / IMEI SCANNER MODAL -->
+  <div id="scanner-modal" class="modal hidden">
+    <div class="modal-content" style="max-width: 440px;">
+      <div class="section-header">
+        <h3 id="scanner-title">📷 Scan or Upload Product Barcode</h3>
+        <button type="button" class="delete-btn" onclick="closeScanner()">✕ Close</button>
+      </div>
+
+      <div id="reader"></div>
+
+      <!-- Interactive Photo Cropper -->
+      <div id="photo-crop-area" class="hidden" style="margin-bottom: 12px;">
+        <div class="crop-viewport" id="crop-viewport">
+          <img id="crop-preview-img" alt="Crop Scan Area" />
+          <div class="crop-guide-box">
+            <span id="crop-guide-label">Align product barcode inside this box</span>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; margin: 10px 0;">
+          <span style="font-size:12px; font-weight:700; color:var(--muted);">🔍 Zoom:</span>
+          <input type="range" id="crop-zoom-slider" min="1" max="3.5" step="0.1" value="1.4" oninput="updateCropTransform()" style="padding:0;" />
+          <button type="button" class="limit-btn" onclick="rotateCropImage()" title="Rotate 90°" style="width:34px; height:34px;">↻</button>
+        </div>
+        <button type="button" id="scan-crop-btn" class="pdf-share-btn" style="width:100%; padding:11px;" onclick="scanCroppedRegion()">
+          ✨ Scan Highlighted Barcode
+        </button>
+      </div>
+
+      <p id="scanner-hint" class="hint-text">Point camera at product barcode OR upload a photo from gallery</p>
+
+      <div class="upload-scan-box">
+        <label for="qr-image-upload" class="upload-scan-btn">
+          🖼️ Upload Photo from Gallery
+        </label>
+        <input
+          type="file"
+          id="qr-image-upload"
+          accept="image/*"
+          onchange="instantAutoScanPhoto(this)"
+          hidden
+        />
+        <div id="reader-hidden-temp" style="position:fixed; left:-9999px; width:300px; height:300px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DELHI PURCHASE QUANTITY REVIEW MODAL -->
+  <div id="delhi-order-modal" class="modal hidden">
+    <div class="modal-content delhi-order-card">
+      <div class="section-header">
+        <h3>🛒 Review Delhi Order Quantities</h3>
+        <button type="button" class="delete-btn" onclick="closeDelhiOrderModal()">✕ Close</button>
+      </div>
+      <p class="hint-text" style="text-align:left; margin-top:0;">
+        Adjust how many pieces to buy in Delhi before creating the PDF statement (set 0 to skip):
+      </p>
+
+      <div id="delhi-order-list" class="delhi-order-list"></div>
+
+      <div class="delhi-order-footer">
+        <div class="delhi-order-totals">
+          <span>Selected: <strong id="modal-order-items">0</strong> items (<strong id="modal-order-units">0</strong> pcs)</span>
+          <span>Est. Budget: <strong id="modal-order-budget">₹0</strong></span>
+        </div>
+        <button type="button" class="pdf-share-btn" style="width:100%; justify-content:center; padding:12px;" onclick="confirmAndGenerateDelhiPDF()">
+          📄 Generate & Share PDF
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- INTERACTIVE MONTH & YEAR CALENDAR MODAL -->
+  <div id="month-calendar-modal" class="modal hidden" onclick="closeMonthCalendarOnBackdrop(event)">
+    <div class="modal-content month-cal-card">
+      <div class="cal-year-header">
+        <button type="button" class="cal-nav-btn" onclick="changeCalendarYear(-1)">◀</button>
+        <h3 id="cal-display-year">2027</h3>
+        <button type="button" class="cal-nav-btn" onclick="changeCalendarYear(1)">▶</button>
+      </div>
+      <div id="cal-months-grid" class="cal-months-grid"></div>
+      <div class="cal-footer">
+        <button type="button" class="toggle-btn" onclick="selectCurrentMonthInCalendar()">This Month</button>
+        <button type="button" class="delete-btn" onclick="closeMonthCalendar()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- VIEW 1: SHOP INVENTORY & DELHI PURCHASE LIST              -->
+  <!-- ========================================================= -->
+  <main id="view-inventory">
+    <section class="card">
+      <div class="section-header">
+        <h2>Add / Restock Item</h2>
+        <div class="mode-toggle">
+          <button type="button" id="btn-new-mode" class="toggle-btn active" onclick="setFormMode('new')">New Item</button>
+          <button type="button" id="btn-restock-mode" class="toggle-btn" onclick="setFormMode('restock')">Restock Existing</button>
+        </div>
+      </div>
+
+      <div id="mc-restock-supplier-note" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:10px 12px; margin-bottom:14px; border-radius:10px; border:1px solid var(--border-subtle); background:var(--input-bg); font-size:12.5px; color:var(--muted); line-height:1.4;">
+        <span>Use this only when buying <strong>without a fixed supplier bill</strong>. For fixed salers, add purchases in <strong>Bills</strong> so stock and accounts stay synced.</span>
+        <button type="button" onclick="window.switchIsolatedWorkspace && window.switchIsolatedWorkspace('bills')" style="border:1px solid var(--border-subtle); background:var(--card-solid); color:#0f766e; padding:6px 12px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">Open Bills</button>
+      </div>
+
+      <!-- MODE A: ADD BRAND NEW ITEM / DISPLAY FOLDER -->
+      <form id="item-form">
+        <input type="text" id="item-name" style="grid-column:1/-1;" placeholder="Item name (e.g., Vivo Y20 Folder)" required />
+        <select id="item-category" onchange="toggleCategoryFields()" required>
+          <option value="Mobile Phones">Mobile Phones</option>
+          <option value="Folder">Folder / Display</option>
+          <option value="Battery">Battery</option>
+          <option value="Cables">Cables & Chargers</option>
+          <option value="Headphones">Headphones / Neckbands</option>
+          <option value="Other">Other Accessories</option>
+        </select>
+        <input type="text" id="box-serial" class="hidden" placeholder="Box # (optional)" />
+        <input type="text" id="compatible-models" class="hidden" placeholder="Fits models (e.g., Y20, Y20i, Y12s)" />
+        <input type="number" id="stock-qty" placeholder="Stock qty" min="0" required />
+        <input type="number" id="min-limit" placeholder="Alert limit" min="0" value="5" required />
+        <input type="number" id="buy-price" placeholder="Buy ₹ (opt)" min="0" />
+        <input type="number" id="sell-price" placeholder="Sell ₹ (opt)" min="0" />
+        <div class="barcode-input-group">
+          <input type="text" id="barcode" placeholder="IMEI / Barcode" />
+          <button type="button" class="scan-mini-btn" onclick="openScanner('barcode')" title="Scan IMEI / Barcode">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+              <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+              <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+              <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+              <line x1="7" y1="12" x2="17" y2="12" />
+              <line x1="8" y1="8" x2="8" y2="16" stroke-width="1.6" />
+              <line x1="12" y1="8" x2="12" y2="16" stroke-width="1.6" />
+              <line x1="16" y1="8" x2="16" y2="16" stroke-width="1.6" />
+            </svg>
+          </button>
+        </div>
+        <button type="submit">Save New Item</button>
+      </form>
+
+      <!-- MODE B: ITEM-NAME SEARCHABLE RESTOCK -->
+      <form id="restock-form" class="hidden">
+        <input
+          type="text"
+          id="restock-search-input"
+          list="existing-items-datalist"
+          placeholder="🔍 Type item name to search..."
+          autocomplete="off"
+          required
+        />
+        <datalist id="existing-items-datalist"></datalist>
+        <input type="number" id="restock-qty" placeholder="Quantity to Add (e.g., 10)" min="1" required />
+        <button type="submit" class="restock-submit-btn">+ Add to Stock</button>
+      </form>
+    </section>
+
+    <section class="card mc-inventory-card">
+      <div class="section-header">
+        <h2>Shop Inventory</h2>
+        <div class="mode-toggle">
+          <button type="button" id="filter-all" class="toggle-btn active" onclick="setFilter('all')">All Stock</button>
+          <button type="button" id="filter-delhi" class="toggle-btn" onclick="setFilter('delhi')">Delhi Purchase List</button>
+        </div>
+      </div>
+
+      <!-- Category Filter Strip -->
+      <div class="stories-bar" id="category-bar">
+        <button type="button" class="story-item cat-pill active" onclick="setCategoryFilter('all')">
+          <span class="story-ring"><span class="story-inner">All</span></span>
+          <span class="story-label">All Categories</span>
+        </button>
+        <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Mobile Phones')">
+          <span class="story-ring"><span class="story-inner">📱</span></span>
+          <span class="story-label">Mobile Phones</span>
+        </button>
+        <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Folder')">
+          <span class="story-ring"><span class="story-inner">🖥️</span></span>
+          <span class="story-label">Folder</span>
+        </button>
+        <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Battery')">
+          <span class="story-ring"><span class="story-inner">🔋</span></span>
+          <span class="story-label">Battery</span>
+        </button>
+        <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Cables')">
+          <span class="story-ring"><span class="story-inner">🔌</span></span>
+          <span class="story-label">Cables</span>
+        </button>
+        <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Headphones')">
+          <span class="story-ring"><span class="story-inner">🎧</span></span>
+          <span class="story-label">Headphones</span>
+        </button>
+        <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Other')">
+          <span class="story-ring"><span class="story-inner">📦</span></span>
+          <span class="story-label">Other</span>
+        </button>
+      </div>
+
+      <div class="table-controls">
+        <input
+          type="text"
+          id="table-search"
+          placeholder="Search item, phone model, or box #"
+          oninput="renderTable()"
+        />
+      </div>
+
+      <!-- Delhi Restock Summary Banner (Visible only in Delhi Purchase List mode) -->
+      <div id="delhi-summary" class="delhi-banner hidden">
+        <span>🛒 Items to Buy in Delhi: <strong id="delhi-count">0</strong></span>
+        <span>💰 Est. Delhi Budget: <strong id="delhi-budget">₹0</strong></span>
+        <button type="button" class="pdf-share-btn" onclick="exportDelhiPurchasePDF()">
+          <span>📤</span> Share / Download PDF
+        </button>
+      </div>
+
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Box #</th>
+              <th>Item & Compatible Phones</th>
+              <th>Stock</th>
+              <th>Alert Limit</th>
+              <th>Buy / Sell Price</th>
+              <th>Status</th>
+              <th>Quick Action</th>
+            </tr>
+          </thead>
+          <tbody id="inventory-list"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- VIEW 2: CUSTOMER KHATA, KIST (EMI) & IMEI REGISTER        -->
+  <!-- ========================================================= -->
+  <main id="view-customers" class="hidden">
+    <section class="card">
+      <div class="section-header">
+        <h2>✍️ Record New Customer Sale / Kist Plan</h2>
+        <button type="button" id="mc-toggle-cust-form-btn" class="toggle-btn active" onclick="toggleCustomerForm()">+ New Sale</button>
+      </div>
+
+      <form id="customer-form" class="hidden">
+        <input type="text" id="cust-name" placeholder="Customer Name (e.g., Rahul Sharma)" required />
+        <input type="tel" id="cust-phone" placeholder="Customer Mobile # (Optional)" />
+        <input
+          type="text"
+          id="cust-item"
+          list="customer-item-datalist"
+          placeholder="Phone / Item Sold (e.g., OnePlus 15R)"
+          required
+        />
+        <datalist id="customer-item-datalist"></datalist>
+
+        <div class="barcode-input-group">
+          <input type="text" id="cust-imei" placeholder="Scan or Enter 15-digit IMEI" />
+          <button type="button" class="scan-mini-btn" onclick="openScanner('imei')" title="Scan Box IMEI">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+              <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+              <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+              <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+              <line x1="7" y1="12" x2="17" y2="12" />
+              <line x1="8" y1="8" x2="8" y2="16" stroke-width="1.6" />
+              <line x1="12" y1="8" x2="12" y2="16" stroke-width="1.6" />
+              <line x1="16" y1="8" x2="16" y2="16" stroke-width="1.6" />
+            </svg>
+          </button>
+        </div>
+
+        <input type="number" id="cust-sold-price" placeholder="Item Cash Price (₹)" min="0" oninput="updateKistPreview()" required />
+        <input type="number" id="cust-paid-now" placeholder="Down Payment Today (₹)" min="0" oninput="updateKistPreview()" required />
+        <input type="number" id="cust-interest" placeholder="Interest % (e.g., 0 or 12)" min="0" step="0.1" value="0" oninput="updateKistPreview()" required />
+        <input type="number" id="cust-total-kists" placeholder="Total Kists / Months (e.g., 6)" min="1" value="1" oninput="updateKistPreview()" required />
+
+        <div class="month-input-wrap">
+          <label>1st Kist Month:</label>
+          <input type="hidden" id="cust-start-month" />
+          <button
+            type="button"
+            id="cust-start-month-btn"
+            class="calendar-trigger-btn"
+            onclick="openMonthCalendar('cust-start-month', 'cust-start-month-btn', updateKistPreview)"
+          >
+            📅 Select Month
+          </button>
+        </div>
+
+        <label class="checkbox-label">
+          <input type="checkbox" id="deduct-stock-check" checked />
+          <span>Deduct 1 from Shop Stock</span>
+        </label>
+
+        <!-- Live EMI / Kist Calculation Preview -->
+        <div id="kist-live-preview" class="kist-preview-box">
+          Enter price, down payment, interest % & months to see monthly Kist
+        </div>
+
+        <button type="submit">Save Customer Record</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>📒 Customer Records &amp; Monthly Kist Schedule</h2>
+      </div>
+
+      <!-- Total Pending Kist Summary (Hidden on "All Records") -->
+      <div id="kist-summary-banner" class="kist-banner hidden">
+        <span id="kist-banner-label">Customers with Pending Kist: <strong id="pending-cust-count">0</strong></span>
+        <span>Total Receivable: <strong id="total-kist-due">₹0</strong></span>
+      </div>
+
+      <!-- Search by Customer Name, Phone, Item, or IMEI -->
+      <div class="table-controls">
+        <input
+          type="text"
+          id="customer-search"
+          placeholder="🔍 Verify IMEI number or search by customer name, mobile #, or phone model..."
+          oninput="renderCustomerTable()"
+        />
+      </div>
+
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Customer</th>
+              <th>Item Sold & IMEI</th>
+              <th>Plan & Interest</th>
+              <th>Kist Remaining</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="customer-list"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODULAR SCRIPTS -->
+  <script src="pin-lock.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <!-- PDF Statement Generator Libraries (jsPDF + AutoTable) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/5.0.9/jspdf.plugin.autotable.min.js"></script>
+  <script src="pdf-export.js"></script>
+
+  <!-- MOBILE CLINIC CUSTOM BRANDED ALERT MODAL -->
+  <div id="mc-alert-modal" class="modal hidden" style="z-index: 2500;">
+    <div class="modal-content mc-alert-card">
+      <div class="mc-alert-badge" id="mc-alert-icon">⚠️</div>
+      <h3 id="mc-alert-title">Mobile Clinic Notice</h3>
+      <p id="mc-alert-message">Message goes here</p>
+      <button type="button" class="pdf-share-btn mc-alert-ok-btn" onclick="closeMcAlert()">
+        Got It
+      </button>
+    </div>
+  </div>
+  <script src="mc-alerts.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="theme.js"></script>
+  <!-- OCR Fallback for Reading Printed 15-Digit IMEI Numbers from Photos -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="scanner.js"></script>
+  <script src="month-picker.js"></script>
+  <script src="customers.js"></script>
+  <script src="pagination.js"></script>
+  <script src="app.js"></script>
+
+  <!-- SIDE-PANEL COLOR WHEEL & THEME CUSTOMIZER -->
+  <aside id="color-side-panel" class="color-side-panel">
+    <div class="color-panel-header">
+      <h3>🎨 App Theme Studio</h3>
+      <button type="button" class="delete-btn" onclick="toggleColorDrawer()">✕</button>
+    </div>
+
+    <p class="color-panel-sub">Pick any color from the wheel or tap a luxury preset:</p>
+
+    <label class="color-wheel-card" for="custom-color-wheel">
+      <div class="wheel-preview-ring" id="wheel-preview-ring">
+        <input type="color" id="custom-color-wheel" value="#0f766e" oninput="applyCustomThemeColor(this.value)" />
+      </div>
+      <div>
+        <strong>Custom Accent Color</strong>
+        <span id="selected-hex-label">#0F766E</span>
+      </div>
+    </label>
+
+    <div class="preset-label">Clean Accent Presets</div>
+    <div class="preset-grid">
+      <button type="button" class="preset-swatch" style="background: #0f766e;" onclick="applyCustomThemeColor('#0f766e')" title="Fintech Emerald"></button>
+      <button type="button" class="preset-swatch" style="background: #1d4ed8;" onclick="applyCustomThemeColor('#1d4ed8')" title="Ledger Sapphire"></button>
+      <button type="button" class="preset-swatch" style="background: #0f172a;" onclick="applyCustomThemeColor('#0f172a')" title="Executive Slate"></button>
+      <button type="button" class="preset-swatch" style="background: #b45309;" onclick="applyCustomThemeColor('#b45309')" title="Warm Gold Ledger"></button>
+      <button type="button" class="preset-swatch" style="background: #059669;" onclick="applyCustomThemeColor('#059669')" title="WhatsApp Green"></button>
+      <button type="button" class="preset-swatch" style="background: #be123c;" onclick="applyCustomThemeColor('#be123c')" title="Ruby Accent"></button>
+    </div>
+
+    <button type="button" class="reset-theme-btn" onclick="resetCustomThemeColor()">
+      ↺ Reset Default Theme
+    </button>
+  </aside>
+
+  <!-- MOBILE BOTTOM APP DOCK -->
+  <nav class="mobile-bottom-dock">
+    <button type="button" id="dock-inventory" class="dock-btn active" onclick="switchMainView('inventory'); syncDock('inventory')">
+      <span class="dock-icon">📦</span>
+      <span>Stock</span>
+    </button>
+
+    <button type="button" class="dock-scan-fab" onclick="openScanner('sell')" title="Scan Barcode / IMEI">
+      📷
+    </button>
+
+    <button type="button" id="dock-customers" class="dock-btn" onclick="switchMainView('customers'); syncDock('customers')">
+      <span class="dock-icon">📒</span>
+      <span>Khata</span>
+    </button>
+  </nav>
+
+  <script>
+    function syncDock(tab) {
+      document.getElementById("dock-inventory")?.classList.toggle("active", tab === "inventory");
+      document.getElementById("dock-customers")?.classList.toggle("active", tab === "customers");
+    }
+  </script>
+  <script src="fintech-pulse.js"></script>
+  <script src="app-workspace.js"></script>
+  <script src="admin-billing.js"></script>
+  <script src="app-updater.js"></script>
+
+    <!-- HINDI HARDBOOK AGREEMENT & DUAL-SIGNATURE FORM MODAL -->
+  <script>
+    window.openCustomerAgreementFormModal = function (opts = {}) {
+      document.getElementById("mc-agreement-form-modal")?.remove();
+
+      const customerName = String(opts.customerName || "ग्राहक");
+      const mobileNumber = String(opts.mobileNumber || "");
+      const itemName = String(opts.itemName || "मोबाइल / सामग्री");
+      const imei = String(opts.imei || "");
+      const itemPrice = String(opts.itemPrice || "0");
+      const purchaseDate = String(opts.purchaseDate || new Date().toLocaleDateString("en-IN"));
+
+      // Pull existing face photo from kist vault if available
+      let initialFaceDataUrl = opts.personPhoto || "";
+      try {
+        const key = customerName.trim().toLowerCase();
+        const vault = JSON.parse(localStorage.getItem("mc_kist_passbook_vault_v1") || "{}");
+        const entry = vault[key];
+        if (!initialFaceDataUrl && entry && Array.isArray(entry.person_photos) && entry.person_photos.length) {
+          initialFaceDataUrl = entry.person_photos[entry.person_photos.length - 1];
+        }
+      } catch (e) {}
+
+      const esc = (s) =>
+        String(s ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+
+      const modal = document.createElement("div");
+      modal.id = "mc-agreement-form-modal";
+      modal.style.cssText =
+        "position:fixed; inset:0; z-index:10200; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.78); backdrop-filter:blur(6px); padding:12px; overflow-y:auto;";
+
+      modal.innerHTML = `
+        <div style="max-width:600px; width:100%; max-height:94vh; overflow-y:auto; background:#fbf7ec; color:#1c1917; border-radius:20px; padding:18px; border:2.5px solid #7c2d12; box-shadow:0 26px 64px rgba(0,0,0,0.5);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid #7c2d12; padding-bottom:10px; margin-bottom:12px;">
+            <div>
+              <div style="font-size:11px; font-weight:800; color:#991b1b; letter-spacing:0.04em;">MOBILE CLINIC • हार्डबुक इकरारनामा</div>
+              <h3 style="margin:2px 0 0; font-size:17px; font-weight:900; color:#451a03;">ग्राहक किस्त / खता अनुबंध पत्र</h3>
+            </div>
+            <button type="button" id="mc-agr-close" style="border:none; width:32px; height:32px; border-radius:50%; background:#e7e5e4; color:#1c1917; font-weight:900; cursor:pointer;">✕</button>
+          </div>
+
+          <!-- TOP ROW: DECLARATION (LEFT) + FACE PHOTO (TOP RIGHT) -->
+          <div style="display:grid; grid-template-columns:1fr 132px; gap:12px; align-items:start; margin-bottom:14px;">
+            <div style="background:#fff; border:1.5px solid #d6d3d1; border-radius:14px; padding:12px; font-size:13px; line-height:1.65;">
+              <p style="margin:0 0 8px;">
+                मैं <strong>${esc(customerName)}</strong>${mobileNumber ? ` (मोबाइल: <strong>${esc(mobileNumber)}</strong>)` : ""},
+                यह सामग्री <strong>${esc(itemName)}</strong>${imei ? ` (IMEI: <strong>${esc(imei)}</strong>)` : ""}
+                मूल्य <strong>₹${esc(itemPrice)}</strong> की, दिनांक <strong>${esc(purchaseDate)}</strong> को
+                <strong>Mobile Clinic</strong> से खरीद रहा/रही हूँ।
+              </p>
+              <p style="margin:0; color:#7c2d12; font-weight:700;">
+                यदि मैं समय पर किस्त (Kist) का भुगतान नहीं करता/करती हूँ, तो इस कृत्य के लिए मैं स्वयं पूर्ण रूप से उत्तरदायी रहूँगा/रहूँगी, और उपरोक्त के अनुसार विलंब शुल्क / जुर्माना (Penalty) मुझ पर लागू होगा।
+              </p>
+            </div>
+
+            <!-- TOP-RIGHT FACE PHOTO BOX -->
+            <div style="display:flex; flex-direction:column; align-items:center; gap:6px;">
+              <div id="mc-agr-face-box" style="width:126px; height:142px; border:2px solid #7c2d12; border-radius:12px; background:#fff; overflow:hidden; display:flex; align-items:center; justify-content:center; text-align:center; font-size:11px; color:#78716c; font-weight:700;">
+                ${
+                  initialFaceDataUrl
+                    ? `<img id="mc-agr-face-img" src="${initialFaceDataUrl}" alt="ग्राहक फ़ोटो" style="width:100%; height:100%; object-fit:cover;" />`
+                    : `<span id="mc-agr-face-placeholder">ग्राहक का फ़ोटो<br/>(ऊपर दाएँ)</span>`
+                }
+              </div>
+              <div style="display:flex; gap:4px; width:100%;">
+                <label style="flex:1; text-align:center; padding:5px 4px; border-radius:8px; background:#0f766e; color:#fff; font-size:10.5px; font-weight:800; cursor:pointer;">
+                  📷 फ़ोटो
+                  <input type="file" id="mc-agr-face-cam" accept="image/*" capture="user" style="display:none;" />
+                </label>
+                <label style="flex:1; text-align:center; padding:5px 4px; border-radius:8px; background:#334155; color:#fff; font-size:10.5px; font-weight:800; cursor:pointer;">
+                  🖼 अपलोड
+                  <input type="file" id="mc-agr-face-up" accept="image/*" style="display:none;" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- BOTTOM: HINDI & ENGLISH SIGNATURES (DIGITAL OR PICTURE) -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px; margin-bottom:14px;">
+            <!-- HINDI SIGNATURE -->
+            <div style="background:#fff; border:1.5px solid #7c2d12; border-radius:14px; padding:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <strong style="font-size:12px; color:#7c2d12;">✍️ हस्ताक्षर (हिन्दी में)</strong>
+                <div style="display:flex; gap:6px;">
+                  <label style="font-size:10.5px; font-weight:800; color:#0f766e; cursor:pointer;">
+                    📷/🖼 फ़ोटो
+                    <input type="file" id="mc-sig-hi-file" accept="image/*" style="display:none;" />
+                  </label>
+                  <button type="button" id="mc-sig-hi-clear" style="border:none; background:none; color:#b91c1c; font-size:11px; font-weight:800; cursor:pointer;">साफ़ करें</button>
+                </div>
+              </div>
+              <canvas id="mc-sig-hi-canvas" width="260" height="110" style="width:100%; height:110px; border:1px dashed #a8a29e; border-radius:10px; background:#fefcf7; touch-action:none; cursor:crosshair;"></canvas>
+            </div>
+
+            <!-- ENGLISH SIGNATURE -->
+            <div style="background:#fff; border:1.5px solid #7c2d12; border-radius:14px; padding:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <strong style="font-size:12px; color:#7c2d12;">✍️ Signature (English)</strong>
+                <div style="display:flex; gap:6px;">
+                  <label style="font-size:10.5px; font-weight:800; color:#0f766e; cursor:pointer;">
+                    📷/🖼 Photo
+                    <input type="file" id="mc-sig-en-file" accept="image/*" style="display:none;" />
+                  </label>
+                  <button type="button" id="mc-sig-en-clear" style="border:none; background:none; color:#b91c1c; font-size:11px; font-weight:800; cursor:pointer;">Clear</button>
+                </div>
+              </div>
+              <canvas id="mc-sig-en-canvas" width="260" height="110" style="width:100%; height:110px; border:1px dashed #a8a29e; border-radius:10px; background:#fefcf7; touch-action:none; cursor:crosshair;"></canvas>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:10px;">
+            <button type="button" id="mc-agr-cancel" style="flex:1; padding:11px; border-radius:12px; border:1px solid #78716c; background:#fff; color:#1c1917; font-weight:800; cursor:pointer;">रद्द करें</button>
+            <button type="button" id="mc-agr-save" style="flex:2; padding:11px; border-radius:12px; border:none; background:linear-gradient(135deg,#7c2d12,#991b1b); color:#fef3c7; font-weight:900; cursor:pointer;">✅ हस्ताक्षरित फ़ॉर्म सेव करें (PNG)</button>
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(modal);
+
+      let faceSrc = initialFaceDataUrl;
+      const setFaceImage = (dataUrl) => {
+        faceSrc = dataUrl;
+        const box = document.getElementById("mc-agr-face-box");
+        box.innerHTML = `<img id="mc-agr-face-img" src="${dataUrl}" alt="ग्राहक फ़ोटो" style="width:100%; height:100%; object-fit:cover;" />`;
+      };
+
+      const readFileAsDataUrl = (file) =>
+        new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+
+      const wireCanvas = (canvasId, fileInputId, clearBtnId) => {
+        const canvas = document.getElementById(canvasId);
+        const ctx = canvas.getContext("2d");
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        let drawing = false;
+        let hasContent = false;
+        let uploadedImg = null;
+
+        const getPos = (e) => {
+          const rect = canvas.getBoundingClientRect();
+          const pt = e.touches ? e.touches[0] : e;
+          return {
+            x: ((pt.clientX - rect.left) / rect.width) * canvas.width,
+            y: ((pt.clientY - rect.top) / rect.height) * canvas.height
+          };
+        };
+
+        const redraw = () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          if (uploadedImg) {
+            const scale = Math.min(canvas.width / uploadedImg.width, canvas.height / uploadedImg.height);
+            const w = uploadedImg.width * scale;
+            const h = uploadedImg.height * scale;
+            ctx.drawImage(uploadedImg, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+          }
+        };
+
+        canvas.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          drawing = true;
+          hasContent = true;
+          const p = getPos(e);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+        });
+        canvas.addEventListener("pointermove", (e) => {
+          if (!drawing) return;
+          e.preventDefault();
+          const p = getPos(e);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        });
+        window.addEventListener("pointerup", () => { drawing = false; });
+
+        document.getElementById(fileInputId).addEventListener("change", async (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const url = await readFileAsDataUrl(f);
+          const img = new Image();
+          img.onload = () => {
+            uploadedImg = img;
+            hasContent = true;
+            redraw();
+          };
+          img.src = url;
+        });
+
+        document.getElementById(clearBtnId).addEventListener("click", () => {
+          uploadedImg = null;
+          hasContent = false;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        });
+
+        return { canvas, hasContent: () => hasContent };
+      };
+
+      const sigHi = wireCanvas("mc-sig-hi-canvas", "mc-sig-hi-file", "mc-sig-hi-clear");
+      const sigEn = wireCanvas("mc-sig-en-canvas", "mc-sig-en-file", "mc-sig-en-clear");
+
+      const handleFaceInput = async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        setFaceImage(await readFileAsDataUrl(f));
+      };
+      document.getElementById("mc-agr-face-cam").addEventListener("change", handleFaceInput);
+      document.getElementById("mc-agr-face-up").addEventListener("change", handleFaceInput);
+
+      const closeModal = () => modal.remove();
+      document.getElementById("mc-agr-close").onclick = closeModal;
+      document.getElementById("mc-agr-cancel").onclick = closeModal;
+      modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+
+      document.getElementById("mc-agr-save").onclick = async () => {
+        if (!sigHi.hasContent() && !sigEn.hasContent()) {
+          alert("कृपया हिन्दी या अंग्रेज़ी में हस्ताक्षर करें / अपलोड करें।");
+          return;
+        }
+
+        // Render final Hindi Hardbook Form PNG
+        const out = document.createElement("canvas");
+        out.width = 960;
+        out.height = 680;
+        const c = out.getContext("2d");
+
+        c.fillStyle = "#fbf7ec";
+        c.fillRect(0, 0, out.width, out.height);
+        c.strokeStyle = "#7c2d12";
+        c.lineWidth = 6;
+        c.strokeRect(20, 20, out.width - 40, out.height - 40);
+
+        c.fillStyle = "#451a03";
+        c.font = "bold 30px sans-serif";
+        c.fillText("MOBILE CLINIC — ग्राहक किस्त / खता इकरारनामा", 48, 76);
+
+        c.strokeStyle = "#7c2d12";
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(48, 96);
+        c.lineTo(out.width - 48, 96);
+        c.stroke();
+
+        // Top-right face photo
+        const fx = out.width - 228;
+        const fy = 122;
+        const fw = 180;
+        const fh = 205;
+        c.fillStyle = "#ffffff";
+        c.fillRect(fx, fy, fw, fh);
+        c.strokeRect(fx, fy, fw, fh);
+
+        if (faceSrc) {
+          await new Promise((res) => {
+            const img = new Image();
+            img.onload = () => {
+              const scale = Math.max(fw / img.width, fh / img.height);
+              const w = img.width * scale;
+              const h = img.height * scale;
+              c.save();
+              c.beginPath();
+              c.rect(fx, fy, fw, fh);
+              c.clip();
+              c.drawImage(img, fx + (fw - w) / 2, fy + (fh - h) / 2, w, h);
+              c.restore();
+              res();
+            };
+            img.onerror = res;
+            img.src = faceSrc;
+          });
+        } else {
+          c.fillStyle = "#78716c";
+          c.font = "bold 16px sans-serif";
+          c.fillText("ग्राहक फ़ोटो", fx + 46, fy + 108);
+        }
+
+        // Declaration text (wrapped)
+        const wrapText = (text, x, y, maxWidth, lineHeight) => {
+          const words = text.split(" ");
+          let line = "";
+          let curY = y;
+          for (let i = 0; i < words.length; i++) {
+            const test = line + words[i] + " ";
+            if (c.measureText(test).width > maxWidth && i > 0) {
+              c.fillText(line.trim(), x, curY);
+              line = words[i] + " ";
+              curY += lineHeight;
+            } else {
+              line = test;
+            }
+          }
+          if (line.trim()) c.fillText(line.trim(), x, curY);
+          return curY + lineHeight;
+        };
+
+        c.fillStyle = "#1c1917";
+        c.font = "22px sans-serif";
+        const bodyText = `मैं ${customerName}${mobileNumber ? ` (मो. ${mobileNumber})` : ""}, यह सामग्री ${itemName}${imei ? ` (IMEI: ${imei})` : ""} मूल्य ₹${itemPrice} की, दिनांक ${purchaseDate} को Mobile Clinic से खरीद रहा/रही हूँ।`;
+        let nextY = wrapText(bodyText, 48, 148, out.width - 300, 34);
+
+        c.fillStyle = "#7c2d12";
+        c.font = "bold 21px sans-serif";
+        const penaltyText = "यदि मैं समय पर किस्त का भुगतान नहीं करता/करती हूँ, तो इस कृत्य के लिए मैं स्वयं पूर्ण रूप से उत्तरदायी रहूँगा/रहूँगी, और उपरोक्त के अनुसार जुर्माना (Penalty) लागू होगा।";
+        wrapText(penaltyText, 48, nextY + 14, out.width - 300, 33);
+
+        // Bottom Hindi & English signatures
+        const sigY = 415;
+        const sigW = 410;
+        const sigH = 165;
+
+        c.fillStyle = "#ffffff";
+        c.fillRect(48, sigY, sigW, sigH);
+        c.strokeStyle = "#7c2d12";
+        c.strokeRect(48, sigY, sigW, sigH);
+        c.drawImage(sigHi.canvas, 58, sigY + 10, sigW - 20, sigH - 20);
+        c.fillStyle = "#451a03";
+        c.font = "bold 18px sans-serif";
+        c.fillText("हस्ताक्षर (हिन्दी में)", 48, sigY + sigH + 30);
+
+        const rightSigX = out.width - 48 - sigW;
+        c.fillStyle = "#ffffff";
+        c.fillRect(rightSigX, sigY, sigW, sigH);
+        c.strokeRect(rightSigX, sigY, sigW, sigH);
+        c.drawImage(sigEn.canvas, rightSigX + 10, sigY + 10, sigW - 20, sigH - 20);
+        c.fillText("Signature (English)", rightSigX, sigY + sigH + 30);
+
+        const finalPng = out.toDataURL("image/png");
+        closeModal();
+        if (typeof opts.onSignedPng === "function") opts.onSignedPng(finalPng);
+      };
+    };
+  </script>
+
+  <script src="kist-ledger.js"></script>
+</body>
+</html>

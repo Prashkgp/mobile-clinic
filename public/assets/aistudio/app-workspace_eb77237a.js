@@ -1,0 +1,4057 @@
+﻿// =========================================================
+// MOBILE CLINIC — FINAL app-workspace.js
+// 1. 4.8s Animated Rajasthani Mascot Splash Screen
+//    (Exact Bandhani Doodle + Camel, Lion, Peacock & Mandala)
+// 2. Dark-Mode-Safe Rajasthani Card & Page Theme + Live Pattern Picker
+//    (Clean borderless surfaces — no sharp rectangular bounding boxes)
+// 3. Reordered Bottom Dock & Hidden Duplicate Toggles
+// 4. Add & Delete Categories & Sub-Categories (Persistent)
+// 5. Optional Box Number (#) on Folders & Non-Phone Restock
+// 6. Complete Price-Free Folder Finder Database (All Brands)
+// 7. Top 5 Rows Limit per Table + Biometric/PIN Unlock
+// 8. 2nd Hand Phones: Live Camera IMEI Scanner, Search,
+//    Clickable Row Sell Modal, Profit & Official Buyer Form
+// =========================================================
+
+const MC_SECONDHAND_KEY = "mc_secondhand_phones_v1";
+const MC_CUSTOM_FOLDER_CARDS_KEY = "mc_custom_folder_cards_v1";
+const MC_FOLDER_BOXES_KEY = "mc_folder_box_numbers_v1";
+const MC_FOLDER_OVERRIDES_KEY = "mc_folder_card_overrides_v1";
+const MC_DELETED_FOLDERS_KEY = "mc_deleted_folder_cards_v1";
+const MC_CUSTOM_CAT_TREE_KEY = "mc_custom_category_tree_v1";
+const MC_CUSTOM_CAT_ICONS_KEY = "mc_custom_category_icons_v1";
+const MC_DELETED_CATS_KEY = "mc_deleted_categories_v1";
+const MC_DELETED_SUBS_KEY = "mc_deleted_subcategories_v1";
+const MC_BG_PATTERN_KEY = "mc_bg_pattern_v1";
+const MC_CUSTOM_SALERS_KEY = "mc_custom_salers_v1";
+const MC_ITEM_SALERS_KEY = "mc_item_salers_v1";
+const MC_CUSTOM_FOLDER_QUALITIES_KEY = "mc_custom_folder_qualities_v1";
+const MC_DEMO_FOLDERS_SEEDED_KEY = "mc_demo_folders_seeded_v1";
+const MC_DEMO_SH_SEEDED_KEY = "mc_demo_sh_seeded_v1";
+let mcShFormOpen = false;
+
+const FOLDER_VARIANTS = ["GX", "OLED", "Incell", "DD", "Universal"];
+const DEFAULT_FIXED_SALERS = [
+  "Durgaji Ateli",
+  "Puranmal & Company",
+  "Kailashchand & Brothers",
+  "Single Brothers",
+  "Shree Vinayak Distribution",
+  "Naveen Agency",
+  "Mittal Mobile",
+  "Laxmi Enterprises",
+  "MM Electronics",
+  "Deepak Soni Online"
+];
+
+function mcEsc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+window.MC_ALLOW_FALLBACK_PASSBOOK = true;
+
+const BG_PATTERNS = {
+  mandala: {
+    label: "Mandala",
+    svg: `<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'><g fill='none' stroke='rgba(217,119,6,0.12)' stroke-width='1.15'><circle cx='40' cy='40' r='22'/><circle cx='40' cy='40' r='10'/><path d='M40 6 L46 22 L62 18 L54 34 L70 40 L54 46 L62 62 L46 58 L40 74 L34 58 L18 62 L26 46 L10 40 L26 34 L18 18 L34 22 Z'/></g></svg>`
+  },
+  jaali: {
+    label: "Jaali Grid",
+    svg: `<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'><g fill='none' stroke='rgba(217,119,6,0.13)' stroke-width='1.2'><path d='M24 0 L48 24 L24 48 L0 24 Z'/><circle cx='24' cy='24' r='6'/></g></svg>`
+  },
+  dots: {
+    label: "Royal Dots",
+    svg: `<svg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'><circle cx='9' cy='9' r='2.3' fill='rgba(217,119,6,0.14)'/><circle cx='27' cy='27' r='2.3' fill='rgba(236,72,153,0.13)'/></svg>`
+  },
+  waves: {
+    label: "Desert Waves",
+    svg: `<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40' viewBox='0 0 80 40'><path d='M0 20 Q20 4 40 20 T80 20' fill='none' stroke='rgba(217,119,6,0.14)' stroke-width='1.5'/></svg>`
+  },
+  none: {
+    label: "Plain",
+    svg: ""
+  }
+};
+
+const DEFAULT_CATEGORY_SUBCATEGORIES = {
+  "Mobile phones": [],
+  "Folder/Display": [],
+  "Body Panel": ["back panel", "chrome", "middle"],
+  "spare parts": [
+    "charging flex", "charging jack", "main flex", "lcd flex", "speaker",
+    "mic", "ringer", "on/off flex", "fingerprint flex", "volume flex",
+    "network cable", "camera glass", "front & back camera"
+  ],
+  "accessories": [
+    "airpod", "headphones", "neckband", "cables", "power bank",
+    "bluetooth speaker", "smart watch", "earphones", "chargers"
+  ]
+};
+
+const DEFAULT_CATEGORY_ICONS = {
+  "All": "✨",
+  "Mobile phones": "📱",
+  "Folder/Display": "🖥️",
+  "Body Panel": "🛡️",
+  "spare parts": "🔧",
+  "accessories": "🎧"
+};
+
+// Complete Folder Finder Database (NO prices attached — Mobile Clinic custom pricing)
+const FULL_FOLDER_DATABASE = [
+  { id: "sam_i_1", brand: "Samsung", type: "INCELL", title: "M30 / M30s / M21 / M31", exactModels: ["Samsung M30", "M30s", "M21", "M31"] },
+  { id: "sam_i_2", brand: "Samsung", type: "INCELL", title: "M54 / F54 / M52 / M53", exactModels: ["M54", "F54", "M52", "M53"] },
+  { id: "sam_i_3", brand: "Samsung", type: "INCELL", title: "M55 / F55 / C55", exactModels: ["M55", "F55", "C55"] },
+  { id: "sam_i_4", brand: "Samsung", type: "INCELL", title: "M56 / F56", exactModels: ["M56", "F56"] },
+  { id: "sam_i_5", brand: "Samsung", type: "INCELL", title: "M40 / A60", exactModels: ["M40", "A60"] },
+  { id: "sam_i_6", brand: "Samsung", type: "INCELL", title: "A50 / A30 / A50s", exactModels: ["A50", "A30", "A50s"] },
+  { id: "sam_i_7", brand: "Samsung", type: "INCELL", title: "A71 / M51 / F62 / M62", exactModels: ["A71", "M51", "F62", "M62"] },
+  { id: "sam_i_8", brand: "Samsung", type: "INCELL", title: "A25 / A24 / M34 / F34", exactModels: ["A25", "A24", "M34", "F34"] },
+  { id: "sam_i_9", brand: "Samsung", type: "INCELL", title: "A42 / M42 (4G / 5G)", exactModels: ["A42", "M42 4G", "M42 5G"] },
+  { id: "sam_i_10", brand: "Samsung", type: "INCELL", title: "A27 / M47", exactModels: ["A27", "M47"] },
+  { id: "sam_i_11", brand: "Samsung", type: "INCELL", title: "A52 4G / 5G / A52s", exactModels: ["A52 4G", "A52 5G", "A52s"] },
+  { id: "sam_i_12", brand: "Samsung", type: "INCELL", title: "A22 4G / F22 / M22", exactModels: ["A22 4G", "F22", "M22"] },
+  { id: "sam_i_13", brand: "Samsung", type: "INCELL", title: "A35 / A55 / M35", exactModels: ["A35", "A55", "M35"] },
+  { id: "sam_i_14", brand: "Samsung", type: "INCELL", title: "A32-4G / M32-4G", exactModels: ["A32 4G", "M32 4G"] },
+  { id: "sam_i_15", brand: "Samsung", type: "INCELL", title: "A15 / F15 / M15", exactModels: ["A15", "F15", "M15"] },
+  { id: "sam_i_16", brand: "Samsung", type: "INCELL", title: "A70 / A70s", exactModels: ["A70", "A70s"] },
+  { id: "sam_i_17", brand: "Samsung", type: "INCELL", title: "A750 / A7-18", exactModels: ["A750", "A7 2018"] },
+  { id: "sam_i_18", brand: "Samsung", type: "INCELL", title: "A20 / M10s", exactModels: ["A20", "M10s"] },
+  { id: "sam_i_19", brand: "Samsung", type: "INCELL", title: "A73 / A73-5G", exactModels: ["A73", "A73 5G"] },
+  { id: "sam_i_20", brand: "Samsung", type: "INCELL", title: "A51 / M31s", exactModels: ["A51", "M31s"] },
+  { id: "sam_i_21", brand: "Samsung", type: "INCELL", title: "A33 / A33-5G", exactModels: ["A33", "A33 5G"] },
+  { id: "sam_i_22", brand: "Samsung", type: "INCELL", title: "A8+ / A730", exactModels: ["A8+", "A730"] },
+  { id: "sam_i_23", brand: "Samsung", type: "INCELL", title: "A53 / A53-5G", exactModels: ["A53", "A53 5G"] },
+  { id: "sam_i_24", brand: "Samsung", type: "INCELL", title: "A34 / A34-5G", exactModels: ["A34", "A34 5G"] },
+  { id: "sam_i_25", brand: "Samsung", type: "INCELL", title: "A54 / S23FE", exactModels: ["A54", "S23 FE"] },
+  { id: "sam_i_26", brand: "Samsung", type: "INCELL", title: "A36 / A56 / A37", exactModels: ["A36", "A56", "A37"] },
+  { id: "sam_i_27", brand: "Samsung", type: "INCELL", title: "A57 / S25FE", exactModels: ["A57", "S25 FE"] },
+  { id: "sam_i_28", brand: "Samsung", type: "INCELL", title: "A16 / A26 / A17", exactModels: ["A16", "A26", "A17"] },
+  { id: "sam_i_29", brand: "Samsung", type: "INCELL", title: "A72 / A72-5G", exactModels: ["A72", "A72 5G"] },
+  { id: "sam_i_30", brand: "Samsung", type: "INCELL", title: "A12 / A13-5G / A04s", exactModels: ["A12", "A13 5G", "A04s"] },
+  { id: "sam_i_31", brand: "Samsung", type: "INCELL", title: "A23 / M33 / A13 / M13", exactModels: ["A23", "M33", "A13", "M13"] },
+  { id: "sam_i_32", brand: "Samsung", type: "INCELL", title: "A14-5G / M14 / F14", exactModels: ["A14 5G", "M14", "F14"] },
+  { id: "sam_i_33", brand: "Samsung", type: "INCELL", title: "A03 / A03s / M02s / A02s", exactModels: ["A03", "A03s", "M02s", "A02s"] },
+  { id: "sam_i_34", brand: "Samsung", type: "INCELL", title: "A06 5G / M06 / F06", exactModels: ["A06 5G", "M06", "F06"] },
+  { id: "sam_i_35", brand: "Samsung", type: "INCELL", title: "M01 / A01", exactModels: ["M01", "A01"] },
+  { id: "sam_i_36", brand: "Samsung", type: "INCELL", title: "M11 / A11", exactModels: ["M11", "A11"] },
+  { id: "sam_i_37", brand: "Samsung", type: "INCELL", title: "M01-Core / A01-Core", exactModels: ["M01 Core", "A01 Core"] },
+  { id: "sam_i_38", brand: "Samsung", type: "INCELL", title: "J4+ / J6+", exactModels: ["J4+", "J6+"] },
+  { id: "sam_i_39", brand: "Samsung", type: "INCELL", title: "J6 / A6", exactModels: ["J6", "A6"] },
+  { id: "sam_i_40", brand: "Samsung", type: "INCELL", title: "A10 / M10", exactModels: ["A10", "M10"] },
+  { id: "sam_o_1", brand: "Samsung", type: "OLED/OG", title: "M30 / M30s / M21 (OG)", exactModels: ["M30", "M30s", "M21"] },
+  { id: "sam_o_2", brand: "Samsung", type: "OLED/OG", title: "M52 / M53 / M54 / F54", exactModels: ["M52", "M53", "M54", "F54"] },
+  { id: "sam_o_3", brand: "Samsung", type: "OLED/OG", title: "A71 / M51 / F62 / M62", exactModels: ["A71", "M51", "F62", "M62"] },
+  { id: "sam_o_4", brand: "Samsung", type: "OLED/OG", title: "M35 / A35 / A55 (FULL)", exactModels: ["M35", "A35", "A55"] },
+  { id: "sam_o_5", brand: "Samsung", type: "OLED/OG", title: "M34 / F34 / A24 / A25", exactModels: ["M34", "F34", "A24", "A25"] },
+  { id: "sam_o_6", brand: "Samsung", type: "OLED/OG", title: "M55 / F55 / C55 (FULL)", exactModels: ["M55", "F55", "C55"] },
+  { id: "sam_o_7", brand: "Samsung", type: "OLED/OG", title: "A51 / M31s (FULL)", exactModels: ["A51", "M31s"] },
+  { id: "sam_o_8", brand: "Samsung", type: "OLED/OG", title: "A15 / F15 / M15 (FULL)", exactModels: ["A15", "F15", "M15"] },
+  { id: "sam_o_9", brand: "Samsung", type: "OLED/OG", title: "A16 / A26 / A17 (FULL)", exactModels: ["A16", "A26", "A17"] },
+  { id: "mi_1", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-8 / MI-8A / 8 Dual", exactModels: ["Redmi 8", "Redmi 8A", "8A Dual"] },
+  { id: "mi_2", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-9A / 9C / 9i", exactModels: ["Redmi 9A", "Redmi 9C", "Redmi 9i", "Poco C3"] },
+  { id: "mi_3", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-9 / 9 Prime / Poco M2", exactModels: ["Redmi 9", "9 Prime", "Poco M2"] },
+  { id: "mi_4", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-9 Power / Poco M3", exactModels: ["Redmi 9 Power", "Poco M3"] },
+  { id: "mi_5", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-Note 7 / Note 7s", exactModels: ["Note 7", "Note 7s", "Note 7 Pro"] },
+  { id: "mi_6", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-12C / 10C / Poco C55", exactModels: ["Redmi 12C", "Redmi 10C", "Poco C55"] },
+  { id: "mi_7", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-14C / Poco C75", exactModels: ["Redmi 14C", "Poco C75"] },
+  { id: "mi_8", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-13C / Poco C65", exactModels: ["Redmi 13C", "Poco C65"] },
+  { id: "mi_9", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-11 Prime / Poco M4 / M5", exactModels: ["Redmi 11 Prime", "Poco M4", "Poco M5"] },
+  { id: "mi_10", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-10i / Poco X3", exactModels: ["Mi 10i", "Poco X3"] },
+  { id: "mi_11", brand: "Mi/Redmi", type: "UNIVERSAL", title: "MI-12 5G / M6 Pro 5G", exactModels: ["Redmi 12 5G", "Poco M6 Pro 5G"] },
+  { id: "mi_12", brand: "Mi/Redmi", type: "INCELL", title: "Note 10 / 10s", exactModels: ["Redmi Note 10", "Note 10s"] },
+  { id: "mi_13", brand: "Mi/Redmi", type: "INCELL", title: "Note 11 / 11s", exactModels: ["Redmi Note 11", "Note 11s"] },
+  { id: "mi_14", brand: "Mi/Redmi", type: "INCELL", title: "Note 13 / 14 / 10 Pro", exactModels: ["Note 13", "Note 14", "Note 10 Pro"] },
+  { id: "or_1", brand: "Oppo/Realme", type: "UNIVERSAL", title: "A3s / A5 / RM-2 / C1", exactModels: ["Oppo A3s", "A5", "Realme 2", "Realme C1"] },
+  { id: "or_2", brand: "Oppo/Realme", type: "UNIVERSAL", title: "A5s / A12 / A7 / A7N", exactModels: ["Oppo A5s", "A12", "A7", "A7N"] },
+  { id: "or_3", brand: "Oppo/Realme", type: "UNIVERSAL", title: "C11 / A57 / C35 / A53s / A16", exactModels: ["Realme C11", "Oppo A57", "C35", "A53s", "A16"] },
+  { id: "or_4", brand: "Oppo/Realme", type: "UNIVERSAL", title: "C55 / A3X / C65 / CE3 Lite", exactModels: ["Realme C55", "A3X", "C65", "CE3 Lite"] },
+  { id: "or_5", brand: "Oppo/Realme", type: "UNIVERSAL", title: "RM-C20 / C21 / C11-21", exactModels: ["Realme C20", "C21", "C11 2021"] },
+  { id: "or_6", brand: "Oppo/Realme", type: "UNIVERSAL", title: "RM-C30 / C33 / C30s", exactModels: ["Realme C30", "C33", "C30s"] },
+  { id: "or_7", brand: "Oppo/Realme", type: "UNIVERSAL", title: "RM-C53 / C51 / N53", exactModels: ["Realme C53", "C51", "Narzo N53"] },
+  { id: "or_8", brand: "Oppo/Realme", type: "UNIVERSAL", title: "RM-C61 / C63 / N63", exactModels: ["Realme C61", "C63", "Narzo N63"] },
+  { id: "or_9", brand: "Oppo/Realme", type: "UNIVERSAL", title: "8i / 9 Pro / CE2 Lite / A53", exactModels: ["Realme 8i", "9 Pro", "1+ CE2 Lite", "Oppo A53"] },
+  { id: "or_10", brand: "Oppo/Realme", type: "INCELL", title: "F27 / P1 / CE4 Lite / 12+", exactModels: ["Oppo F27", "Realme P1", "CE4 Lite", "12+"] },
+  { id: "or_11", brand: "Oppo/Realme", type: "INCELL", title: "F25 Pro / CE3 / 4 / 1+ 10R", exactModels: ["Oppo F25 Pro", "1+ CE3", "1+ CE4", "1+ 10R"] },
+  { id: "vv_1", brand: "Vivo", type: "UNIVERSAL", title: "Y91 / Y93 / Y95", exactModels: ["Vivo Y91", "Y93", "Y95"] },
+  { id: "vv_2", brand: "Vivo", type: "UNIVERSAL", title: "Y20 / Y22 / Y33s / Y52s", exactModels: ["Vivo Y20", "Y22", "Y33s", "Y52s"] },
+  { id: "vv_3", brand: "Vivo", type: "UNIVERSAL", title: "Y12 / Y15 / Y17", exactModels: ["Vivo Y12", "Y15", "Y17"] },
+  { id: "vv_4", brand: "Vivo", type: "UNIVERSAL", title: "Y03 / Y18 / Y28s", exactModels: ["Vivo Y03", "Y18", "Y28s"] },
+  { id: "vv_5", brand: "Vivo", type: "UNIVERSAL", title: "T3X / Y39 / Y38 / Y29", exactModels: ["Vivo T3X", "Y39", "Y38", "Y29"] },
+  { id: "vv_6", brand: "Vivo", type: "UNIVERSAL", title: "Y36 / Y27 / Y27s", exactModels: ["Vivo Y36", "Y27", "Y27s"] },
+  { id: "vv_7", brand: "Vivo", type: "UNIVERSAL", title: "Y02 / Y02T / Y02A", exactModels: ["Vivo Y02", "Y02T", "Y02A"] },
+  { id: "vv_8", brand: "Vivo", type: "INCELL", title: "V20 / Y73 / V23E / V21E", exactModels: ["V20", "Y73", "V23E", "V21E"] },
+  { id: "vv_9", brand: "Vivo", type: "INCELL", title: "V21 / V25 / T2 Pro", exactModels: ["V21", "V25", "T2 Pro"] },
+  { id: "vv_10", brand: "Vivo", type: "INCELL", title: "V27 / V29E / V27 Pro", exactModels: ["V27", "V29E", "V27 Pro"] },
+  { id: "vv_11", brand: "Vivo", type: "INCELL", title: "V30 / V40", exactModels: ["V30", "V40"] },
+  { id: "vv_12", brand: "Vivo", type: "INCELL", title: "V50 / V50E / T4R", exactModels: ["V50", "V50E", "T4R"] },
+  { id: "op_1", brand: "OnePlus", type: "INCELL", title: "1+6T / 1+7 / XT / K1", exactModels: ["1+6T", "1+7", "Realme XT", "Oppo K1"] },
+  { id: "op_2", brand: "OnePlus", type: "INCELL", title: "1+8T / 1+9R / X7 Pro", exactModels: ["1+8T", "1+9R", "Realme X7 Pro"] },
+  { id: "op_3", brand: "OnePlus", type: "INCELL", title: "1+ Nord 3 / Nord 4", exactModels: ["Nord 3", "Nord 4"] },
+  { id: "op_4", brand: "OnePlus", type: "INCELL", title: "1+ Nord 2 / Reno 5", exactModels: ["Nord 2", "Reno 5"] },
+  { id: "op_5", brand: "OnePlus", type: "INCELL", title: "1+ CE2 / F21 Pro 4G", exactModels: ["1+ CE2", "Oppo F21 Pro 4G"] },
+  { id: "op_6", brand: "OnePlus", type: "INCELL", title: "1+ 11R / Reno 10 Pro+", exactModels: ["1+ 11R", "Reno 10 Pro+"] },
+  { id: "ip_1", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone X / XS / XS Max", exactModels: ["iPhone X", "XS", "XS Max"] },
+  { id: "ip_2", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone XR / 11", exactModels: ["iPhone XR", "iPhone 11"] },
+  { id: "ip_3", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone 12 / 12 Pro", exactModels: ["iPhone 12", "12 Pro"] },
+  { id: "ip_4", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone 13 / 13 Pro / Max", exactModels: ["iPhone 13", "13 Pro", "13 Pro Max"] },
+  { id: "ip_5", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone 14 / 14+ / 14 Pro / Max", exactModels: ["iPhone 14", "14+", "14 Pro", "14 Pro Max"] },
+  { id: "ip_6", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone 15 / 15+ / 15 Pro / Max", exactModels: ["iPhone 15", "15+", "15 Pro", "15 Pro Max"] },
+  { id: "ip_7", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone 16 / 16+ / 16 Pro / Max", exactModels: ["iPhone 16", "16+", "16 Pro", "16 Pro Max"] },
+  { id: "ip_8", brand: "iPhone", type: "GX/DD/INCELL", title: "iPhone 17 / 17 Pro / Max", exactModels: ["iPhone 17", "17 Pro", "17 Pro Max"] },
+  { id: "mt_1", brand: "Motorola", type: "UNIVERSAL", title: "G10 / G20 / G30 / G10 Power", exactModels: ["Moto G10", "G20", "G30", "G10 Power"] },
+  { id: "mt_2", brand: "Motorola", type: "UNIVERSAL", title: "G22 / E32 / E32s / E22s", exactModels: ["G22", "E32", "E32s", "E22s"] },
+  { id: "mt_3", brand: "Motorola", type: "UNIVERSAL", title: "G34 / G45 / G13 / G23", exactModels: ["G34", "G45", "G13", "G23"] },
+  { id: "mt_4", brand: "Motorola", type: "UNIVERSAL", title: "G14 / G32 / G54 / G64", exactModels: ["G14", "G32", "G54", "G64"] },
+  { id: "mt_5", brand: "Motorola", type: "UNIVERSAL", title: "G24 / G04 / G04s / E14", exactModels: ["G24", "G04", "G04s", "E14"] },
+  { id: "mt_6", brand: "Motorola", type: "INCELL/OLED", title: "G31 / G41 / G71", exactModels: ["G31", "G41", "G71"] },
+  { id: "mt_7", brand: "Motorola", type: "INCELL/OLED", title: "G52 / G82 / G72 / G71s", exactModels: ["G52", "G82", "G72", "G71s"] },
+  { id: "mt_8", brand: "Motorola", type: "INCELL/OLED", title: "G85 / Edge 50 Fusion", exactModels: ["G85", "Edge 50 Fusion"] },
+  { id: "nk_1", brand: "Nokia", type: "UNIVERSAL", title: "Nokia C10 / C20 / C21", exactModels: ["Nokia C10", "C20", "C21"] },
+  { id: "nk_2", brand: "Nokia", type: "UNIVERSAL", title: "Nokia G10 / G20", exactModels: ["Nokia G10", "G20"] },
+  { id: "nk_3", brand: "Nokia", type: "UNIVERSAL", title: "Nokia G11 / G21", exactModels: ["Nokia G11", "G21"] },
+  { id: "inf_1", brand: "Infinix/Tecno", type: "UNIVERSAL", title: "X6515 / BF7 / BF6 / A60", exactModels: ["Infinix X6515", "BF7", "BF6", "A60"] },
+  { id: "inf_2", brand: "Infinix/Tecno", type: "UNIVERSAL", title: "X6525 / BG7 / Smart 8", exactModels: ["X6525", "BG7", "Smart 8"] },
+  { id: "inf_3", brand: "Infinix/Tecno", type: "UNIVERSAL", title: "X650 / Hot 8 / KC2 / KC8", exactModels: ["X650", "Hot 8", "KC2", "KC8"] },
+  { id: "nt_1", brand: "Nothing", type: "INCELL/OLED", title: "Nothing CMF1 / 1 / 2 / 2A / 3A", exactModels: ["CMF Phone 1", "Nothing 1", "Nothing 2", "2A", "3A"] },
+  { id: "lv_1", brand: "Lava/Benco", type: "UNIVERSAL", title: "Z2 / Z3 / Yuva Pro / IN1B", exactModels: ["Lava Z2", "Z3", "Yuva Pro", "IN1B"] },
+  { id: "gn_1", brand: "Gionee/Micromax", type: "UNIVERSAL", title: "Max / F10 / F11 / A7 / BEU", exactModels: ["Gionee Max", "F10", "F11", "A7"] },
+  { id: "mm_1", brand: "Gionee/Micromax", type: "UNIVERSAL", title: "IN2B / IN2C / Z18", exactModels: ["Micromax IN2B", "IN2C", "Z18"] },
+  { id: "as_1", brand: "Asus/Lenovo", type: "UNIVERSAL", title: "ROG-5 / ROG-6 / ROG-7 (OG)", exactModels: ["ROG 5", "ROG 6", "ROG 7"] },
+  { id: "ln_1", brand: "Asus/Lenovo", type: "UNIVERSAL", title: "K10 Note / Z6 Lite", exactModels: ["Lenovo K10 Note", "Z6 Lite"] },
+  { id: "cp_1", brand: "Other Brands", type: "UNIVERSAL", title: "Coolpad Cool-3 / Cool-3+", exactModels: ["Cool 3", "Cool 3+"] },
+  { id: "lt_1", brand: "Other Brands", type: "UNIVERSAL", title: "LeTV-1s / X507 / X509", exactModels: ["LeTV 1s", "X507", "X509"] },
+  { id: "zt_1", brand: "Other Brands", type: "UNIVERSAL", title: "ZTE A51 / A51 Lite / A52 / A54", exactModels: ["ZTE A51", "A51 Lite", "A52", "A54"] }
+];
+
+function formatIndianDateNow() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+}
+
+function getFolderBoxes() {
+  try { return JSON.parse(localStorage.getItem(MC_FOLDER_BOXES_KEY) || "{}"); } catch (e) { return {}; }
+}
+
+window.mcSetFolderBox = function (folderId, currentTitle) {
+  const boxes = getFolderBoxes();
+  const val = prompt(`Enter Box Number for "${currentTitle}" (leave blank to clear):`, boxes[folderId] || "");
+  if (val === null) return;
+  if (val.trim()) boxes[folderId] = val.trim();
+  else delete boxes[folderId];
+  localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(boxes));
+  renderFolderFinderWorkspace();
+};
+
+function getCategoryIcons() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MC_CUSTOM_CAT_ICONS_KEY) || "{}");
+    return { ...DEFAULT_CATEGORY_ICONS, ...saved };
+  } catch (e) { return { ...DEFAULT_CATEGORY_ICONS }; }
+}
+
+function getCategoryTree() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MC_CUSTOM_CAT_TREE_KEY) || "{}");
+    const delCats = new Set(JSON.parse(localStorage.getItem(MC_DELETED_CATS_KEY) || "[]"));
+    const delSubs = JSON.parse(localStorage.getItem(MC_DELETED_SUBS_KEY) || "{}");
+
+    const merged = {};
+    const allCats = new Set([...Object.keys(DEFAULT_CATEGORY_SUBCATEGORIES), ...Object.keys(saved)]);
+    for (const cat of allCats) {
+      if (delCats.has(cat)) continue;
+      const blocked = new Set(delSubs[cat] || []);
+      const combined = Array.from(new Set([...(DEFAULT_CATEGORY_SUBCATEGORIES[cat] || []), ...(saved[cat] || [])]));
+      merged[cat] = combined.filter((s) => !blocked.has(s));
+    }
+    return merged;
+  } catch (e) {
+    return { ...DEFAULT_CATEGORY_SUBCATEGORIES };
+  }
+}
+
+function addSubcategoryToTree(cat, sub) {
+  const saved = JSON.parse(localStorage.getItem(MC_CUSTOM_CAT_TREE_KEY) || "{}");
+  saved[cat] = Array.from(new Set([...(saved[cat] || []), sub]));
+  localStorage.setItem(MC_CUSTOM_CAT_TREE_KEY, JSON.stringify(saved));
+
+  const delSubs = JSON.parse(localStorage.getItem(MC_DELETED_SUBS_KEY) || "{}");
+  if (Array.isArray(delSubs[cat])) {
+    delSubs[cat] = delSubs[cat].filter((s) => s !== sub);
+    localStorage.setItem(MC_DELETED_SUBS_KEY, JSON.stringify(delSubs));
+  }
+}
+
+function addNewTopCategory(name, icon = "📦") {
+  const clean = name.trim();
+  if (!clean) return;
+  const savedTree = JSON.parse(localStorage.getItem(MC_CUSTOM_CAT_TREE_KEY) || "{}");
+  if (!savedTree[clean]) savedTree[clean] = [];
+  localStorage.setItem(MC_CUSTOM_CAT_TREE_KEY, JSON.stringify(savedTree));
+
+  const delCats = new Set(JSON.parse(localStorage.getItem(MC_DELETED_CATS_KEY) || "[]"));
+  if (delCats.has(clean)) {
+    delCats.delete(clean);
+    localStorage.setItem(MC_DELETED_CATS_KEY, JSON.stringify(Array.from(delCats)));
+  }
+
+  const savedIcons = JSON.parse(localStorage.getItem(MC_CUSTOM_CAT_ICONS_KEY) || "{}");
+  savedIcons[clean] = icon.trim() || "📦";
+  localStorage.setItem(MC_CUSTOM_CAT_ICONS_KEY, JSON.stringify(savedIcons));
+}
+
+function deleteTopCategory(cat) {
+  const delCats = new Set(JSON.parse(localStorage.getItem(MC_DELETED_CATS_KEY) || "[]"));
+  delCats.add(cat);
+  localStorage.setItem(MC_DELETED_CATS_KEY, JSON.stringify(Array.from(delCats)));
+
+  const savedTree = JSON.parse(localStorage.getItem(MC_CUSTOM_CAT_TREE_KEY) || "{}");
+  if (savedTree[cat]) {
+    delete savedTree[cat];
+    localStorage.setItem(MC_CUSTOM_CAT_TREE_KEY, JSON.stringify(savedTree));
+  }
+}
+
+function deleteSubcategoryFromTree(cat, sub) {
+  const delSubs = JSON.parse(localStorage.getItem(MC_DELETED_SUBS_KEY) || "{}");
+  delSubs[cat] = Array.from(new Set([...(delSubs[cat] || []), sub]));
+  localStorage.setItem(MC_DELETED_SUBS_KEY, JSON.stringify(delSubs));
+
+  const savedTree = JSON.parse(localStorage.getItem(MC_CUSTOM_CAT_TREE_KEY) || "{}");
+  if (Array.isArray(savedTree[cat])) {
+    savedTree[cat] = savedTree[cat].filter((s) => s !== sub);
+    localStorage.setItem(MC_CUSTOM_CAT_TREE_KEY, JSON.stringify(savedTree));
+  }
+}
+
+// =========================================================
+// 1. 4.8s ANIMATED RAJASTHANI MASCOT SPLASH SCREEN
+// =========================================================
+function showMascotSplashScreen() {
+  if (sessionStorage.getItem("mc_splash_shown")) return;
+  sessionStorage.setItem("mc_splash_shown", "1");
+
+  const splash = document.createElement("div");
+  splash.id = "mc-cool-splash";
+  splash.style.cssText = `
+    position:fixed; inset:0; z-index:99999; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(254,240,138,0.25), transparent 45%),
+      radial-gradient(circle at 80% 80%, rgba(236,72,153,0.25), transparent 45%),
+      linear-gradient(145deg,#fb923c,#f97316,#c2410c);
+    color:#fff; transition:opacity 0.65s ease; overflow:hidden;
+  `;
+
+  const motionDoodleTile = `data:image/svg+xml,${encodeURIComponent(`
+    <svg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'>
+      <g fill='none' stroke='rgba(254,240,138,0.42)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>
+        <circle cx='130' cy='130' r='28'/>
+        <circle cx='130' cy='130' r='12'/>
+        <path d='M130 92 L138 112 L158 104 L148 124 L168 130 L148 136 L158 156 L138 148 L130 168 L122 148 L102 156 L112 136 L92 130 L112 124 L102 104 L122 112 Z'/>
+      </g>
+      <text x='22' y='64' font-size='44' opacity='0.72'>🐪</text>
+      <text x='186' y='68' font-size='42' opacity='0.72'>🦁</text>
+      <text x='28' y='224' font-size='40' opacity='0.72'>🦚</text>
+      <text x='184' y='222' font-size='40' opacity='0.72'>🐪</text>
+    </svg>
+  `)}`;
+
+  const exactDoodleSvg = `
+    <svg viewBox="0 0 220 220" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+      <rect width="220" height="220" fill="#fba45c"/>
+      <path d="M52 200 C56 158, 164 158, 168 200 Z" fill="#e5e7eb" stroke="#1f2937" stroke-width="2.5"/>
+      <path d="M72 178 C78 174, 88 174, 92 178" stroke="#1f2937" stroke-width="5" stroke-linecap="round"/>
+      <path d="M128 178 C132 174, 142 174, 148 178" stroke="#1f2937" stroke-width="5" stroke-linecap="round"/>
+      <ellipse cx="70" cy="128" rx="11" ry="8" fill="#d99a6c" stroke="#1f2937" stroke-width="2"/>
+      <ellipse cx="150" cy="128" rx="11" ry="8" fill="#d99a6c" stroke="#1f2937" stroke-width="2"/>
+      <circle cx="67" cy="134" r="3.5" fill="#facc15" stroke="#1f2937" stroke-width="1.2"/>
+      <circle cx="153" cy="134" r="3.5" fill="#facc15" stroke="#1f2937" stroke-width="1.2"/>
+      <rect x="78" y="96" width="64" height="62" rx="6" fill="#d99a6c" stroke="#1f2937" stroke-width="2"/>
+      <path d="M84 114 Q94 109 102 114" stroke="#111827" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+      <path d="M118 114 Q126 109 136 114" stroke="#111827" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+      <path d="M89 124 Q94 118 99 124" stroke="#111827" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+      <path d="M121 124 Q126 118 131 124" stroke="#111827" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+      <path d="M108 124 Q105 135 102 138 M112 124 Q115 135 118 138" stroke="#1f2937" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+      <path d="M104 152 Q110 157 116 152" fill="#fff" stroke="#1f2937" stroke-width="1.5"/>
+      <path d="M110 140 C98 132, 76 152, 58 140 C50 135, 50 146, 58 153 C72 165, 96 160, 110 149 C124 160, 148 165, 162 153 C170 146, 170 135, 162 140 C144 152, 122 132, 110 140 Z" fill="#111827"/>
+      <path d="M109 154 C103 156, 94 172, 95 190 C96 196, 108 196, 109 190 Z" fill="#d99a6c" stroke="#1f2937" stroke-width="1.8"/>
+      <path d="M111 154 C117 156, 126 172, 125 190 C124 196, 112 196, 111 190 Z" fill="#d99a6c" stroke="#1f2937" stroke-width="1.8"/>
+      <path d="M40 94 C26 68, 56 46, 76 46 C86 18, 138 14, 156 44 C182 46, 198 68, 186 96 C172 118, 148 112, 140 100 L80 100 C72 114, 52 116, 40 94 Z" fill="#ef4444" stroke="#1f2937" stroke-width="2.2"/>
+      <path d="M114 20 L132 21 L126 58 L112 58 Z" fill="#15803d"/>
+      <path d="M52 72 L70 72 L66 106 L52 100 Z" fill="#15803d"/>
+      <path d="M42 74 Q110 40 182 64" stroke="#f97316" stroke-width="11" fill="none"/>
+      <path d="M48 92 Q110 62 178 82" stroke="#f97316" stroke-width="9" fill="none"/>
+      <path d="M138 56 Q168 62 184 94" stroke="#1d4ed8" stroke-width="9" fill="none"/>
+      <g fill="#fff">
+        <circle cx="72" cy="52" r="2.2"/><circle cx="88" cy="46" r="2.2"/><circle cx="104" cy="44" r="2.2"/>
+        <circle cx="122" cy="36" r="2.2"/><circle cx="138" cy="46" r="2.2"/><circle cx="156" cy="52" r="2.2"/>
+        <circle cx="62" cy="68" r="2.2"/><circle cx="94" cy="62" r="2.2"/><circle cx="128" cy="56" r="2.2"/>
+        <circle cx="152" cy="68" r="2.2"/><circle cx="168" cy="78" r="2.2"/><circle cx="76" cy="84" r="2.2"/>
+        <circle cx="108" cy="74" r="2.2"/><circle cx="140" cy="76" r="2.2"/><circle cx="60" cy="88" r="2.2"/>
+      </g>
+    </svg>
+  `;
+
+  splash.innerHTML = `
+    <style>
+      @keyframes mcPop { 0% { transform: scale(0.72); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+      @keyframes mcFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+      @keyframes mcDrift { 0% { background-position: 0 0; } 100% { background-position: 260px 260px; } }
+      @keyframes mcSpinSlow { 0% { transform: translate(-50%, -50%) rotate(0deg); } 100% { transform: translate(-50%, -50%) rotate(360deg); } }
+    </style>
+    <div style="position:absolute; inset:0; background-image:url("${motionDoodleTile}"); background-repeat:repeat; animation:mcDrift 14s linear infinite; pointer-events:none;"></div>
+    <div style="position:absolute; top:50%; left:50%; width:420px; height:420px; border-radius:50%; border:2px dashed rgba(254,240,138,0.45); animation:mcSpinSlow 20s linear infinite; pointer-events:none;"></div>
+    <div id="mc-splash-frame" style="position:relative; width:190px; height:190px; border-radius:36px; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.34), 0 0 0 6px rgba(254,240,138,0.48); border:4px solid #fff; animation:mcPop 0.6s ease forwards, mcFloat 2.4s ease-in-out infinite; background:#fba45c;">
+      <img id="mc-splash-img" src="./splash.png" alt="Mobile Clinic" style="width:100%; height:100%; object-fit:cover; display:block;" />
+    </div>
+    <h1 style="position:relative; margin:20px 0 4px; font-size:32px; font-weight:900; letter-spacing:0.6px; text-shadow:0 4px 14px rgba(0,0,0,0.28);">Khamma Ghani 🙏</h1>
+    <p style="position:relative; margin:0; font-size:15.5px; font-weight:800; color:#fef08a; letter-spacing:0.5px;">✨ Welcome to Mobile Clinic ✨</p>
+  `;
+  document.body.appendChild(splash);
+
+  const img = document.getElementById("mc-splash-img");
+  img.onerror = () => {
+    const frame = document.getElementById("mc-splash-frame");
+    if (frame) frame.innerHTML = exactDoodleSvg;
+  };
+
+  setTimeout(() => {
+    splash.style.opacity = "0";
+    setTimeout(() => splash.remove(), 450);
+  }, 1100);
+}
+
+// =========================================================
+// 2. DARK-MODE-SAFE RAJASTHANI CARD & PAGE THEME (NO BOXES)
+// =========================================================
+function isDarkModeActive() {
+  const root = document.documentElement;
+  const body = document.body;
+  if (
+    root.classList.contains("dark") ||
+    root.dataset.theme === "dark" ||
+    body.classList.contains("dark") ||
+    body.classList.contains("dark-mode") ||
+    body.dataset.theme === "dark"
+  ) {
+    return true;
+  }
+
+  const modeBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+    /\b(light mode|dark mode)\b/i.test(b.textContent || "")
+  );
+  if (modeBtn && /light mode/i.test(modeBtn.textContent || "")) {
+    return true;
+  }
+
+  return false;
+}
+
+function injectRajasthaniCardTheme() {
+  const key = localStorage.getItem(MC_BG_PATTERN_KEY) || "none";
+  const pat = BG_PATTERNS[key] || BG_PATTERNS.none;
+  const dark = isDarkModeActive();
+
+  const strokeColor = dark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.06)";
+  const dotColor1 = dark ? "rgba(148,163,184,0.14)" : "rgba(15,23,42,0.07)";
+  const dotColor2 = dark ? "rgba(20,184,166,0.12)" : "rgba(15,118,110,0.07)";
+
+  const themedSvg = pat.svg
+    ? pat.svg
+        .replace(/rgba\(217,119,6,0\.1[234]\)/g, strokeColor)
+        .replace(/rgba\(217,119,6,0\.14\)/g, dotColor1)
+        .replace(/rgba\(236,72,153,0\.13\)/g, dotColor2)
+    : "";
+
+  const patternUrl = themedSvg ? `url("data:image/svg+xml,${encodeURIComponent(themedSvg)}")` : "none";
+
+  let st = document.getElementById("mc-rajasthani-theme-css");
+  if (!st) {
+    st = document.createElement("style");
+    st.id = "mc-rajasthani-theme-css";
+    document.head.appendChild(st);
+  }
+
+  const cardSurface = dark ? "#111827" : "#ffffff";
+  const subCardSurface = dark ? "#0f172a" : "#ffffff";
+  const borderCol = dark ? "#1f2937" : "#e2e8f0";
+
+  st.textContent = `
+    html, body {
+      background-image: ${patternUrl} !important;
+      background-repeat: repeat !important;
+      background-attachment: fixed !important;
+      background-color: ${dark ? "#0b1120" : "#f8fafc"} !important;
+      color: ${dark ? "#f1f5f9" : "#0f172a"} !important;
+    }
+    body::before, body::after {
+      display: none !important;
+    }
+
+    #mc-secondhand-view > div,
+    #mc-folder-finder-view > div,
+    #mc-bills-view > div > div,
+    #mc-admin-view > div > div,
+    main > section > div,
+    main > div > section > div {
+      background-color: ${cardSurface} !important;
+      background-image: ${patternUrl === "none" ? "none" : patternUrl} !important;
+      border: 1px solid ${borderCol} !important;
+      border-radius: 16px !important;
+      box-shadow: ${dark ? "0 4px 16px rgba(0,0,0,0.35)" : "0 2px 10px rgba(15,23,42,0.04)"} !important;
+      outline: none !important;
+      position: relative !important;
+      color: ${dark ? "#f8fafc" : "#0f172a"} !important;
+    }
+
+    main section div > div:first-child:not(:has(input)):not(:has(select)):not(:has(table)) {
+      border-color: ${borderCol} !important;
+      box-shadow: none !important;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus,
+    button:focus {
+      outline: none !important;
+    }
+
+    #mc-ff-grid > div {
+      background: ${subCardSurface} !important;
+      border: 1px solid ${borderCol} !important;
+      border-radius: 14px !important;
+      box-shadow: ${dark ? "0 2px 10px rgba(0,0,0,0.28)" : "0 1px 4px rgba(15,23,42,0.04)"} !important;
+    }
+
+    #mc-restock-cat-pills > span {
+      border-radius: 10px !important;
+      padding: 4px 8px 4px 12px !important;
+      transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+    }
+
+    ${dark ? `
+      table, thead, tbody, tr, th, td {
+        color: #f1f5f9 !important;
+        border-color: #1f2937 !important;
+      }
+      thead tr, th {
+        background: #0f172a !important;
+        color: #94a3b8 !important;
+      }
+      input, select, textarea {
+        background-color: #0f172a !important;
+        color: #f8fafc !important;
+        border-color: #334155 !important;
+      }
+      #mc-stock-ig-rings-bar {
+        background: #111827 !important;
+        border: 1px solid #1f2937 !important;
+      }
+      .mc-ig-ring-circle {
+        background: #1e293b !important;
+        border-color: #334155 !important;
+        color: #fff !important;
+      }
+    ` : ""}
+
+    #mc-app-dock {
+      border: 1px solid ${borderCol} !important;
+      background: ${dark ? "rgba(17, 24, 39, 0.96)" : "rgba(255, 255, 255, 0.97)"} !important;
+      box-shadow: ${dark ? "0 10px 30px rgba(0,0,0,0.55)" : "0 8px 24px rgba(15,23,42,0.12)"} !important;
+    }
+    ${dark ? `#mc-app-dock .mc-dock-tab { color: #cbd5e1 !important; }` : ""}
+
+    #inventory-list .sell-btn,
+    #inventory-list .add-btn {
+      display: none !important;
+    }
+    #inventory-list .delete-btn,
+    #customer-list .delete-btn {
+      background: ${dark ? "rgba(220,38,38,0.18)" : "#fee2e2"} !important;
+      color: ${dark ? "#fca5a5" : "#dc2626"} !important;
+      border: 1px solid ${dark ? "rgba(248,113,113,0.3)" : "#fecaca"} !important;
+      pointer-events: auto !important;
+      cursor: pointer !important;
+    }
+    #inventory-list .delete-btn:hover,
+    #customer-list .delete-btn:hover {
+      background: #dc2626 !important;
+      color: #ffffff !important;
+    }
+  `;
+}
+
+window.mcShowToast = function (message, isError = false) {
+  const old = document.getElementById("mc-toast-banner");
+  if (old) old.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const toast = document.createElement("div");
+  toast.id = "mc-toast-banner";
+  toast.style.cssText = `position:fixed; top:18px; left:50%; transform:translateX(-50%); z-index:10110; max-width:92vw; padding:10px 18px; border-radius:999px; font-size:12.5px; font-weight:800; box-shadow:0 12px 30px rgba(0,0,0,0.25); background:${isError ? "#dc2626" : (dark ? "#1e293b" : "#0f172a")}; color:#ffffff; border:1px solid ${isError ? "#fca5a5" : "rgba(255,255,255,0.18)"};`;
+  toast.textContent = String(message || "");
+  document.body.appendChild(toast);
+  setTimeout(() => {
+    if (toast && toast.parentNode) toast.remove();
+  }, 3200);
+};
+
+window.mcConfirmAction = function (message, confirmLabel = "🗑️ Yes, Delete") {
+  return new Promise((resolve) => {
+    const old = document.getElementById("mc-confirm-modal");
+    if (old) old.remove();
+    const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+
+    const modal = document.createElement("div");
+    modal.id = "mc-confirm-modal";
+    modal.style.cssText = "position:fixed; inset:0; z-index:10105; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:16px;";
+    modal.innerHTML = `
+      <div style="max-width:390px; width:100%; background:${dark ? "#0f172a" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:22px; padding:20px; border:1px solid ${dark ? "rgba(148,163,184,0.24)" : "rgba(15,23,42,0.08)"}; box-shadow:0 24px 60px rgba(0,0,0,0.35);">
+        <div style="font-size:16px; font-weight:900; margin-bottom:8px; color:${dark ? "#fca5a5" : "#dc2626"};">⚠️ Confirm Delete</div>
+        <div style="font-size:13px; font-weight:700; line-height:1.45; margin-bottom:16px; color:${dark ? "#cbd5e1" : "#334155"};">
+          ${mcEsc(message)}
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="mc-confirm-cancel-btn"
+            style="flex:1; padding:10px 12px; border-radius:12px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#334155"}; font-size:13px; font-weight:800; cursor:pointer;">
+            Cancel
+          </button>
+          <button type="button" id="mc-confirm-ok-btn"
+            style="flex:1; padding:10px 12px; border-radius:12px; border:none; background:linear-gradient(135deg,#ef4444,#dc2626); color:#ffffff; font-size:13px; font-weight:900; cursor:pointer;">
+            ${mcEsc(confirmLabel)}
+          </button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const finish = (val) => {
+      document.removeEventListener("keydown", onKey);
+      modal.remove();
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") finish(false);
+    };
+    document.addEventListener("keydown", onKey);
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) finish(false);
+    });
+    modal.querySelector("#mc-confirm-cancel-btn").onclick = () => finish(false);
+    modal.querySelector("#mc-confirm-ok-btn").onclick = () => finish(true);
+  });
+};
+function wirePatternPickerIntoThemeButton() {
+  const paletteBtn = document.getElementById("mc-color-header-btn")
+    || Array.from(document.querySelectorAll("button")).find((b) => (b.textContent || "").includes("🎨"));
+  if (!paletteBtn || paletteBtn.dataset.mcPatternWired) return;
+  paletteBtn.dataset.mcPatternWired = "1";
+
+  paletteBtn.addEventListener("click", () => {
+    setTimeout(() => {
+      const existingBar = document.getElementById("mc-bg-pattern-bar");
+      const panel = document.getElementById("color-side-panel");
+      if (panel && !panel.classList.contains("open")) {
+        if (existingBar) existingBar.remove();
+        return;
+      }
+      if (existingBar) return;
+      const bar = document.createElement("div");
+      bar.id = "mc-bg-pattern-bar";
+      bar.style.cssText = "position:fixed; right:16px; top:68px; z-index:10099; background:var(--card,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#cbd5e1); border-radius:14px; padding:12px; box-shadow:0 16px 40px rgba(15,23,42,0.2); max-width:260px;";
+      const current = localStorage.getItem(MC_BG_PATTERN_KEY) || "none";
+      bar.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="font-size:12px; color:#0f766e;">🎨 Background Pattern</strong>
+          <button type="button" onclick="this.closest('#mc-bg-pattern-bar').remove()" style="border:none; background:rgba(148,163,184,0.2); width:22px; height:22px; border-radius:50%; font-weight:900; cursor:pointer; color:inherit;">✕</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${Object.entries(BG_PATTERNS).map(([k, v]) => `
+            <button type="button" data-pat="${k}" style="border:1px solid ${k === current ? "#0f766e" : "#cbd5e1"}; background:${k === current ? "#0f766e" : "#f8fafc"}; color:${k === current ? "#fff" : "#0f172a"}; padding:5px 10px; border-radius:999px; font-size:11px; font-weight:800; cursor:pointer;">
+              ${v.label}
+            </button>`).join("")}
+        </div>
+      `;
+      document.body.appendChild(bar);
+      bar.querySelectorAll("button[data-pat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          localStorage.setItem(MC_BG_PATTERN_KEY, btn.dataset.pat);
+          injectRajasthaniCardTheme();
+          bar.querySelectorAll("button[data-pat]").forEach((b) => {
+            const active = b.dataset.pat === btn.dataset.pat;
+            b.style.background = active ? "#0f766e" : "#f8fafc";
+            b.style.color = active ? "#fff" : "#0f172a";
+            b.style.borderColor = active ? "#0f766e" : "#cbd5e1";
+          });
+        });
+      });
+    }, 100);
+  });
+}
+
+// =========================================================
+// 3. HIDE REDUNDANT TOP BAR, SCAN COUNTER SALE & DUPLICATE TOGGLE
+// =========================================================
+function hideRedundantTopBar() {
+  Array.from(document.querySelectorAll("button")).forEach((b) => {
+    const t = (b.textContent || "").trim();
+    if (t.includes("Shop Inventory & Delhi List") || t.includes("Customer Khata, Kist & IMEI")) {
+      const container = b.closest("nav, div");
+      if (container) {
+        container.dataset.mcHiddenTopbar = "1";
+        container.style.setProperty("display", "none", "important");
+      }
+    }
+    if (t.includes("Scan Counter Sale")) {
+      b.style.setProperty("display", "none", "important");
+    }
+    if (t === "All Stock" || t.includes("Delhi Purchase List")) {
+      const pillGroup = b.parentElement;
+      if (pillGroup && pillGroup.querySelectorAll("button").length <= 3) {
+        pillGroup.style.setProperty("display", "none", "important");
+      }
+    }
+  });
+}
+
+// =========================================================
+// 4. REORDERED BOTTOM DOCK
+// =========================================================
+function buildReorderedDock() {
+  if (!document.getElementById("mc-dock-css")) {
+    const st = document.createElement("style");
+    st.id = "mc-dock-css";
+    st.textContent = `
+      div[data-mc-hidden-topbar="1"], nav[data-mc-hidden-topbar="1"], .mobile-bottom-dock { display:none !important; }
+      #mc-app-dock {
+        position: fixed !important; bottom: 10px !important; left: 50% !important; transform: translateX(-50%) !important;
+        z-index: 9990 !important; display: flex !important; align-items: center !important; gap: 4px !important;
+        padding: 6px 8px !important; border-radius: 16px !important; background: rgba(255,255,255,0.97) !important;
+        max-width: 96vw !important; overflow-x: auto !important;
+      }
+      .mc-dock-tab { border:none !important; background:transparent !important; color:#475569 !important; padding:7px 10px !important; border-radius:11px !important; cursor:pointer !important; display:flex !important; flex-direction:column !important; align-items:center !important; gap:2px !important; min-width:58px !important; }
+      .mc-dock-tab.active { background:#0f766e !important; color:#fff !important; box-shadow:0 2px 8px rgba(15,118,110,0.28) !important; }
+      button[data-mc-hidden-action="1"] { display:none !important; }
+      .mc-ig-ring-btn { border:none; background:transparent; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:5px; min-width:74px; }
+      .mc-ig-ring-circle { width:54px; height:54px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:23px; background:#f8fafc; border:1.5px solid #cbd5e1; transition:transform .15s ease, border-color .15s ease; }
+      .mc-ig-ring-btn.active .mc-ig-ring-circle { border:2px solid #0f766e; background:#f0fdfa; transform:translateY(-2px); }
+    `;
+    document.head.appendChild(st);
+  }
+
+  hideRedundantTopBar();
+
+  let dock = document.getElementById("mc-app-dock");
+  if (!dock) { dock = document.createElement("div"); dock.id = "mc-app-dock"; document.body.appendChild(dock); }
+  if (dock.dataset.mcBuilt === "1") return;
+  dock.dataset.mcBuilt = "1";
+
+  const tabs = [
+    { id: "khata", icon: "📒", label: "Khata" },
+    { id: "bills", icon: "🧾", label: "Bills" },
+    { id: "folders", icon: "🔍", label: "Folders" },
+    { id: "stock", icon: "📦", label: "Stock" },
+    { id: "delhi", icon: "📋", label: "Delhi" },
+    { id: "restock", icon: "➕", label: "Restock" },
+    { id: "secondhand", icon: "📱", label: "2nd Hand" },
+    { id: "admin", icon: "👑", label: "Admin" }
+  ];
+
+  dock.innerHTML = tabs.map((t) => `
+    <button type="button" class="mc-dock-tab" data-mc-tab="${t.id}">
+      <span style="font-size:18px; line-height:1.1;">${t.icon}</span>
+      <span style="font-size:10px; font-weight:800; white-space:nowrap;">${t.label}</span>
+    </button>`).join("");
+
+  dock.querySelectorAll(".mc-dock-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchIsolatedWorkspace(btn.dataset.mcTab));
+  });
+
+  const host = document.body;
+  if (!document.getElementById("mc-secondhand-view")) {
+    const sh = document.createElement("section");
+    sh.id = "mc-secondhand-view";
+    sh.style.cssText = "display:none; max-width:1080px; margin:16px auto 96px; padding:0 14px;";
+    host.appendChild(sh);
+  }
+  if (!document.getElementById("mc-folder-finder-view")) {
+    const ff = document.createElement("section");
+    ff.id = "mc-folder-finder-view";
+    ff.style.cssText = "display:none; max-width:1080px; margin:16px auto 96px; padding:0 14px;";
+    host.appendChild(ff);
+  }
+  if (!document.getElementById("mc-bills-view")) {
+    const bv = document.createElement("section");
+    bv.id = "mc-bills-view";
+    bv.style.cssText = "display:none; max-width:1080px; margin:16px auto 96px; padding:0 14px;";
+    host.appendChild(bv);
+  }
+  if (!document.getElementById("mc-admin-view")) {
+    const av = document.createElement("section");
+    av.id = "mc-admin-view";
+    av.style.cssText = "display:none; max-width:1080px; margin:16px auto 96px; padding:0 14px;";
+    host.appendChild(av);
+  }
+
+  if (typeof window.mcApplyRolePermissions === "function") {
+    window.mcApplyRolePermissions();
+  }
+  switchIsolatedWorkspace(sessionStorage.getItem("mc_active_workspace_tab") || "khata");
+}
+
+function findAddRestockCard() {
+  return Array.from(document.querySelectorAll("section, div")).find((el) => {
+    const h = el.querySelector("h1, h2, h3, h4");
+    return h && (h.textContent || "").includes("Add / Restock Item");
+  });
+}
+
+function findShopInventoryCard() {
+  return Array.from(document.querySelectorAll("section, div")).find((el) => {
+    const h = el.querySelector("h1, h2, h3, h4");
+    return h && (h.textContent || "").includes("Shop Inventory") && !(el.textContent || "").includes("Add / Restock Item");
+  }) || null;
+}
+
+function applyStrictTabVisibility(tabId) {
+  const addCard = findAddRestockCard();
+  const invCard = findShopInventoryCard();
+  if (tabId === "restock") {
+    if (addCard) addCard.style.setProperty("display", "", "important");
+    if (invCard) invCard.style.setProperty("display", "none", "important");
+  } else if (tabId === "stock" || tabId === "delhi") {
+    if (addCard) addCard.style.setProperty("display", "none", "important");
+    if (invCard) invCard.style.setProperty("display", "", "important");
+  }
+}
+
+window.switchIsolatedWorkspace = function (tabId) {
+  const perms = typeof window.mcGetEffectivePermissions === "function" ? window.mcGetEffectivePermissions() : null;
+  const fb = window.mcFirebase?.getState?.();
+  if (tabId === "admin" && fb && fb.authReady && fb.user && !fb.isAdmin && !fb.canClaimOwner) {
+    window.mcShowToast("Admin Console is restricted to the Shop Owner.", true);
+    tabId = "khata";
+  } else if (tabId !== "admin" && perms && perms[tabId] === false) {
+    const fallbackTab = ["khata", "bills", "stock", "folders", "secondhand", "delhi", "restock"].find((t) => perms[t] !== false) || "khata";
+    window.mcShowToast("This section is restricted for your worker account.", true);
+    tabId = fallbackTab;
+  }
+
+  sessionStorage.setItem("mc_active_workspace_tab", tabId);
+  document.querySelectorAll("#mc-app-dock .mc-dock-tab").forEach((b) => b.classList.toggle("active", b.dataset.mcTab === tabId));
+
+  const shView = document.getElementById("mc-secondhand-view");
+  const ffView = document.getElementById("mc-folder-finder-view");
+  const billsView = document.getElementById("mc-bills-view");
+  const adminView = document.getElementById("mc-admin-view");
+  if (shView) shView.style.display = "none";
+  if (ffView) ffView.style.display = "none";
+  if (billsView) billsView.style.display = "none";
+  if (adminView) adminView.style.display = "none";
+
+  const topSwitchBtns = Array.from(document.querySelectorAll("button")).filter((b) => {
+    const t = (b.textContent || "").trim();
+    return t.includes("Shop Inventory") || t.includes("Customer Khata");
+  });
+  const invTopBtn = topSwitchBtns.find((b) => (b.textContent || "").includes("Shop Inventory"));
+  const khataTopBtn = topSwitchBtns.find((b) => (b.textContent || "").includes("Customer Khata"));
+
+  const nativeBlocks = Array.from(document.querySelectorAll("main > div, main > section, body > div.container > div, body > div.container > section")).filter(
+    (el) => el.id !== "mc-secondhand-view" && el.id !== "mc-folder-finder-view" && el.id !== "mc-bills-view" && el.id !== "mc-admin-view" && el.id !== "mc-app-dock" && !el.querySelector("#mc-app-dock")
+  );
+
+  if (tabId === "bills") {
+    nativeBlocks.forEach((el) => (el.style.display = "none"));
+    if (billsView) {
+      billsView.style.display = "block";
+      if (typeof window.renderBillsWorkspace === "function") window.renderBillsWorkspace();
+    }
+    return;
+  }
+  if (tabId === "admin") {
+    nativeBlocks.forEach((el) => (el.style.display = "none"));
+    if (adminView) {
+      adminView.style.display = "block";
+      if (typeof window.renderAdminWorkspace === "function") window.renderAdminWorkspace();
+    }
+    return;
+  }
+  if (tabId === "secondhand") {
+    nativeBlocks.forEach((el) => (el.style.display = "none"));
+    if (shView) { shView.style.display = "block"; renderSecondHandWorkspace(); }
+    enforceTop5RowsLimit();
+    return;
+  }
+  if (tabId === "folders") {
+    nativeBlocks.forEach((el) => (el.style.display = "none"));
+    if (ffView) { ffView.style.display = "block"; renderFolderFinderWorkspace(); }
+    return;
+  }
+
+  nativeBlocks.forEach((el) => (el.style.display = ""));
+  if (tabId === "khata") {
+    if (khataTopBtn) khataTopBtn.click();
+    hideRedundantTopBar();
+    setTimeout(() => {
+      enforceTop5RowsLimit();
+      enableMobileKhataRowTaps();
+    }, 120);
+    return;
+  }
+
+  if (invTopBtn) invTopBtn.click();
+  setTimeout(() => {
+    hideRedundantTopBar();
+    applyStrictTabVisibility(tabId);
+    if (tabId === "stock") {
+      const allBtn = Array.from(document.querySelectorAll("button")).find((b) => (b.textContent || "").trim() === "All Stock");
+      if (allBtn) allBtn.click();
+    } else if (tabId === "delhi") {
+      const delhiBtn = Array.from(document.querySelectorAll("button")).find((b) => (b.textContent || "").includes("Delhi Purchase List"));
+      if (delhiBtn) delhiBtn.click();
+    }
+    enforceNoSellButtonsAndAestheticCategories();
+    enforceTop5RowsLimit();
+  }, 60);
+};
+
+// =========================================================
+// 5. ADD & DELETE CATEGORIES & SUB-CATEGORIES + OPTIONAL BOX #
+// =========================================================
+function renderSubTypePopoverForCategory(cat, targetContainer, onPick) {
+  const old = document.getElementById("mc-subtype-popover");
+  if (old) old.remove();
+  const tree = getCategoryTree();
+  const subs = tree[cat] || [];
+
+  const pop = document.createElement("div");
+  pop.id = "mc-subtype-popover";
+  pop.style.cssText = "width:100%; flex-basis:100%; margin-top:8px; padding:12px 14px; border-radius:16px; background:#fff; border:1px solid #cbd5e1; box-shadow:0 14px 30px rgba(15,23,42,0.12); z-index:50;";
+  pop.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:9px;">
+      <strong style="font-size:11px; color:#4f46e5; text-transform:uppercase;">SELECT ${cat} SUB-TYPE (${subs.length})</strong>
+      <button type="button" onclick="this.closest('#mc-subtype-popover').remove()" style="border:none; background:#f1f5f9; width:24px; height:24px; border-radius:50%; cursor:pointer; font-weight:900;">✕</button>
+    </div>
+    <div style="display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; gap:7px; width:100%;">
+      <button type="button" data-sub="General" style="border:none; padding:6px 13px; border-radius:999px; font-size:11.5px; font-weight:800; cursor:pointer; background:#0f766e; color:#fff; white-space:nowrap;">General</button>
+      ${subs.map((s) => `
+        <span style="display:inline-flex; align-items:center; gap:4px; border:1px solid #cbd5e1; padding:4px 10px; border-radius:999px; background:#f8fafc;">
+          <button type="button" data-sub="${s}" style="border:none; background:transparent; padding:2px 2px; font-size:11.5px; font-weight:800; cursor:pointer; color:#0f172a; white-space:nowrap;">${s}</button>
+          <button type="button" data-del-sub="${s}" title="Delete sub-category" style="border:none; background:#fee2e2; color:#dc2626; width:18px; height:18px; border-radius:50%; font-size:10px; font-weight:900; cursor:pointer; line-height:1;">×</button>
+        </span>`).join("")}
+      <button type="button" id="mc-pop-add-new" style="border:1.5px dashed #10b981; padding:6px 12px; border-radius:999px; font-size:11.5px; font-weight:900; cursor:pointer; background:#ecfdf5; color:#059669; white-space:nowrap;">+ Add New</button>
+    </div>
+  `;
+  targetContainer.appendChild(pop);
+
+  pop.querySelectorAll("button[data-sub]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (typeof onPick === "function") onPick(btn.dataset.sub);
+      pop.remove();
+    });
+  });
+
+  pop.querySelectorAll("button[data-del-sub]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const subName = btn.dataset.delSub;
+      if (!confirm(`Delete sub-category "${subName}" from "${cat}"?`)) return;
+      deleteSubcategoryFromTree(cat, subName);
+      renderSubTypePopoverForCategory(cat, targetContainer, onPick);
+    });
+  });
+
+  pop.querySelector("#mc-pop-add-new").addEventListener("click", () => {
+    const name = prompt(`Add new sub-type inside "${cat}":`);
+    if (name && name.trim()) {
+      addSubcategoryToTree(cat, name.trim());
+      renderSubTypePopoverForCategory(cat, targetContainer, onPick);
+    }
+  });
+}
+
+function getAllSalersList() {
+  let custom = [];
+  try { custom = JSON.parse(localStorage.getItem(MC_CUSTOM_SALERS_KEY) || "[]"); } catch (e) { custom = []; }
+  const out = [];
+  const seen = new Set();
+  [...DEFAULT_FIXED_SALERS, ...(Array.isArray(custom) ? custom : [])].forEach((s) => {
+    const clean = String(s || "").trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  });
+  return out;
+}
+
+function getCustomSalersSet() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MC_CUSTOM_SALERS_KEY) || "[]");
+    return new Set((Array.isArray(arr) ? arr : []).map((s) => String(s || "").trim().toLowerCase()));
+  } catch (e) {
+    return new Set();
+  }
+}
+
+function saveCustomSalerName(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return;
+  let custom = [];
+  try { custom = JSON.parse(localStorage.getItem(MC_CUSTOM_SALERS_KEY) || "[]"); } catch (e) { custom = []; }
+  const exists = [...DEFAULT_FIXED_SALERS, ...custom].some((s) => String(s || "").trim().toLowerCase() === clean.toLowerCase());
+  if (!exists) {
+    custom.push(clean);
+    localStorage.setItem(MC_CUSTOM_SALERS_KEY, JSON.stringify(custom));
+  }
+}
+
+function removeCustomSalerName(name) {
+  const key = String(name || "").trim().toLowerCase();
+  let custom = [];
+  try { custom = JSON.parse(localStorage.getItem(MC_CUSTOM_SALERS_KEY) || "[]"); } catch (e) { custom = []; }
+  custom = custom.filter((s) => String(s || "").trim().toLowerCase() !== key);
+  localStorage.setItem(MC_CUSTOM_SALERS_KEY, JSON.stringify(custom));
+}
+
+function getItemSalersMap() {
+  try { return JSON.parse(localStorage.getItem(MC_ITEM_SALERS_KEY) || "{}"); } catch (e) { return {}; }
+}
+
+function recordItemSaler(itemName, salerName) {
+  const itemKey = String(itemName || "").trim().toLowerCase();
+  const saler = String(salerName || "").trim();
+  if (!itemKey || !saler) return;
+  const map = getItemSalersMap();
+  map[itemKey] = { saler, updatedAt: new Date().toISOString() };
+  localStorage.setItem(MC_ITEM_SALERS_KEY, JSON.stringify(map));
+}
+
+function syncNativeCategorySelect(catLabel) {
+  const sel = document.getElementById("item-category");
+  if (!sel) return;
+  const low = String(catLabel || "").toLowerCase();
+  let targetVal = "Other";
+  if (low.includes("mobile") || low.includes("phone")) targetVal = "Mobile Phones";
+  else if (low.includes("folder") || low.includes("display")) targetVal = "Folder";
+  else if (low.includes("batter")) targetVal = "Battery";
+  else if (low.includes("cable") || low.includes("charger")) targetVal = "Cables";
+  else if (low.includes("headphone") || low.includes("earphone") || low.includes("neckband") || low.includes("accessories")) targetVal = "Headphones";
+  if (Array.from(sel.options).some((o) => o.value === targetVal)) {
+    sel.value = targetVal;
+    if (typeof window.toggleCategoryFields === "function") {
+      try { window.toggleCategoryFields(); } catch (e) {}
+    }
+  }
+}
+
+function renderAddRestockSalerPills() {
+  const existing = document.getElementById("mc-saler-pills-wrapper");
+  if (existing) existing.remove();
+}
+
+window.recordItemSaler = recordItemSaler;
+window.decorateInventoryRowsWithSaler = decorateInventoryRowsWithSaler;
+
+function decorateInventoryRowsWithSaler() {
+  const tbody = document.getElementById("inventory-list");
+  if (!tbody) return;
+  const map = getItemSalersMap();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  tbody.querySelectorAll("tr").forEach((tr) => {
+    const nameCell = tr.children[1];
+    if (!nameCell) return;
+    const strong = nameCell.querySelector("strong");
+    if (!strong) return;
+    const key = (strong.textContent || "").trim().toLowerCase();
+    const info = map[key];
+    const existingBadge = nameCell.querySelector(".mc-item-saler-badge");
+    if (!info || !info.saler) {
+      if (existingBadge) existingBadge.remove();
+      return;
+    }
+    const label = `🏪 ${info.saler}`;
+    if (existingBadge) {
+      if (existingBadge.textContent !== label) existingBadge.textContent = label;
+    } else {
+      const badge = document.createElement("span");
+      badge.className = "mc-item-saler-badge";
+      badge.style.cssText = `display:inline-block; margin-top:4px; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800; background:${dark ? "rgba(15,118,110,0.22)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; border:1px solid ${dark ? "rgba(94,234,212,0.35)" : "rgba(15,118,110,0.25)"};`;
+      badge.textContent = label;
+      nameCell.appendChild(document.createElement("br"));
+      nameCell.appendChild(badge);
+    }
+  });
+}
+
+function renderRestockCategoryPills(forceRebuild = false) {
+  const addCard = findAddRestockCard();
+  if (!addCard) return;
+  const existing = document.getElementById("mc-restock-cat-wrapper");
+  if (existing && !forceRebuild) {
+    renderAddRestockSalerPills(false);
+    return;
+  }
+  if (existing) existing.remove();
+
+  addCard.querySelectorAll("select").forEach((sel) => sel.style.setProperty("display", "none", "important"));
+  const tree = getCategoryTree();
+  const icons = getCategoryIcons();
+  const cats = Object.keys(tree);
+  const firstCat = cats[0] || "";
+  syncNativeCategorySelect(firstCat);
+
+  const wrap = document.createElement("div");
+  wrap.id = "mc-restock-cat-wrapper";
+  wrap.style.cssText = "width:100%; grid-column:1/-1; margin:2px 0 4px; display:flex; flex-direction:column; gap:8px;";
+  wrap.innerHTML = `
+    <div id="mc-restock-cat-pills" style="display:flex; flex-wrap:wrap; gap:7px; align-items:center;">
+      ${cats.map((c, idx) => `
+        <span style="display:inline-flex; align-items:center; gap:3px; padding:4px 6px 4px 12px; border-radius:999px;
+          border:${idx === 0 ? "none" : "1px solid #cbd5e1"};
+          background:${idx === 0 ? "#0f766e" : "#f8fafc"};">
+          <button type="button" class="mc-restock-cat-pill" data-cat="${c}"
+            style="border:none; background:transparent; padding:3px 4px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;
+            color:${idx === 0 ? "#fff" : "#0f172a"};">
+            ${icons[c] || "📦"} ${c}
+          </button>
+          <button type="button" class="mc-del-cat-btn" data-del-cat="${c}" title="Delete category"
+            style="border:none; background:rgba(255,255,255,0.85); color:#dc2626; width:19px; height:19px; border-radius:50%; font-size:11px; font-weight:900; cursor:pointer; line-height:1;">×</button>
+        </span>`).join("")}
+      <button type="button" id="mc-add-new-cat-btn"
+        style="border:1.5px dashed #10b981; padding:7px 14px; border-radius:999px; font-size:12px; font-weight:900; cursor:pointer; background:#ecfdf5; color:#059669; white-space:nowrap;">
+        + Add Category
+      </button>
+    </div>
+    <div id="mc-restock-sub-holder" style="width:100%;"></div>
+    <input type="hidden" id="mc-restock-cat-sel" value="${firstCat}" />
+    <span id="mc-restock-sub-badge" style="font-size:12px; font-weight:800; color:#4f46e5;"></span>
+    <input type="text" id="mc-restock-box-num" placeholder="📦 Box Number (Optional)"
+      style="display:${firstCat === "Mobile phones" ? "none" : "block"}; max-width:240px; padding:8px 12px; border-radius:10px; border:1.5px solid #cbd5e1; font-weight:800; font-size:12px; background:#fff;" />
+  `;
+
+  // Exact form field order: 1. Item Name -> 2. Type -> 3. Saler -> 4. Current Stock -> 5. Alert Limit -> 6. Buy -> 7. Sell -> 8. IMEI
+  const form = document.getElementById("item-form") || addCard.querySelector("form") || addCard;
+  const itemNameInput = form.querySelector("#item-name");
+  if (itemNameInput) {
+    itemNameInput.insertAdjacentElement("afterend", wrap);
+  } else {
+    form.insertBefore(wrap, form.firstChild);
+  }
+
+  renderAddRestockSalerPills(forceRebuild);
+
+  const subHolder = wrap.querySelector("#mc-restock-sub-holder");
+  wrap.querySelectorAll(".mc-restock-cat-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cat = btn.dataset.cat;
+      document.getElementById("mc-restock-cat-sel").value = cat;
+      syncNativeCategorySelect(cat);
+      const boxInput = document.getElementById("mc-restock-box-num");
+      if (boxInput) boxInput.style.display = (cat === "Mobile phones") ? "none" : "block";
+
+      wrap.querySelectorAll(".mc-restock-cat-pill").forEach((b) => {
+        const active = b.dataset.cat === cat;
+        const pillWrap = b.parentElement;
+        pillWrap.style.background = active ? "#0f766e" : "#f8fafc";
+        pillWrap.style.border = active ? "none" : "1px solid #cbd5e1";
+        b.style.color = active ? "#fff" : "#0f172a";
+      });
+      subHolder.innerHTML = "";
+      renderSubTypePopoverForCategory(cat, subHolder, (sub) => {
+        document.getElementById("mc-restock-sub-badge").textContent = `Selected: ${cat} → ${sub}`;
+      });
+    });
+  });
+
+  wrap.querySelectorAll(".mc-del-cat-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cat = btn.dataset.delCat;
+      if (!confirm(`Delete entire category "${cat}"?`)) return;
+      deleteTopCategory(cat);
+      renderRestockCategoryPills(true);
+      const oldBar = document.getElementById("mc-stock-ig-rings-bar");
+      if (oldBar) oldBar.remove();
+      enforceNoSellButtonsAndAestheticCategories();
+    });
+  });
+
+  document.getElementById("mc-add-new-cat-btn").addEventListener("click", () => {
+    const newName = prompt("Enter new category name (e.g. Tempered Glass, Covers, Batteries):");
+    if (!newName || !newName.trim()) return;
+    const newIcon = prompt("Optional emoji icon for this category (e.g. 🔋, 🛡️, 🔌):", "📦") || "📦";
+    addNewTopCategory(newName.trim(), newIcon);
+    renderRestockCategoryPills(true);
+    const oldBar = document.getElementById("mc-stock-ig-rings-bar");
+    if (oldBar) oldBar.remove();
+    enforceNoSellButtonsAndAestheticCategories();
+  });
+}
+
+function enforceNoSellButtonsAndAestheticCategories() {
+  const activeTab = sessionStorage.getItem("mc_active_workspace_tab") || "khata";
+  applyStrictTabVisibility(activeTab);
+
+  document.querySelectorAll("button").forEach((btn) => {
+    if (btn.closest("#mc-app-dock, #mc-secondhand-view, #mc-folder-finder-view, #mc-restock-cat-wrapper, #mc-saler-pills-wrapper, #mc-stock-ig-rings-bar, #mc-subtype-popover")) return;
+    const txt = (btn.textContent || "").trim();
+    if (/^Sell\s*\d*$/i.test(txt) || /^\+\s*1$/.test(txt)) {
+      btn.dataset.mcHiddenAction = "1";
+      btn.style.setProperty("display", "none", "important");
+    }
+  });
+
+  Array.from(document.querySelectorAll("div")).forEach((div) => {
+    if (div.id === "mc-stock-ig-rings-bar") return;
+    const t = div.textContent || "";
+    if (t.includes("All Categories") && t.includes("Battery") && t.includes("Headphones") && div.children.length <= 12) {
+      div.style.setProperty("display", "none", "important");
+    }
+  });
+
+  renderRestockCategoryPills(false);
+  decorateInventoryRowsWithSaler();
+
+  const tree = getCategoryTree();
+  const icons = getCategoryIcons();
+  const stockTable = Array.from(document.querySelectorAll("table")).find((t) => {
+    const h = (t.querySelector("thead")?.textContent || t.querySelector("thead")?.innerText || "").toUpperCase();
+    return h.includes("STOCK") && h.includes("ALERT");
+  });
+  if (stockTable && !document.getElementById("mc-stock-ig-rings-bar")) {
+    const bar = document.createElement("div");
+    bar.id = "mc-stock-ig-rings-bar";
+    bar.style.cssText = "padding:12px; margin-bottom:12px; border-radius:20px; background:linear-gradient(135deg,rgba(255,255,255,0.95),rgba(238,242,255,0.9)); border:1px solid rgba(99,102,241,0.22);";
+    const wrap = stockTable.closest(".table-wrap, .table-responsive") || stockTable;
+    wrap.parentNode.insertBefore(bar, wrap);
+    bar.innerHTML = `
+      <div style="display:flex; gap:10px; overflow-x:auto; scrollbar-width:none;">
+        <button type="button" class="mc-ig-ring-btn active" onclick="filterStockByCat('ALL', this)">
+          <div class="mc-ig-ring-circle">✨</div><span style="font-size:10.5px; font-weight:900;">All</span>
+        </button>
+        ${Object.keys(tree).map((cat) => `
+          <button type="button" class="mc-ig-ring-btn" onclick="filterStockByCat('${cat.replace(/'/g, "\\'")}', this)">
+            <div class="mc-ig-ring-circle">${icons[cat] || "📦"}</div><span style="font-size:10.5px; font-weight:900; white-space:nowrap;">${cat}</span>
+          </button>`).join("")}
+      </div>
+      <div id="mc-stock-subtype-holder"></div>`;
+  }
+}
+
+window.filterStockByCat = function (cat, btnEl) {
+  document.querySelectorAll("#mc-stock-ig-rings-bar .mc-ig-ring-btn").forEach((b) => b.classList.remove("active"));
+  if (btnEl) btnEl.classList.add("active");
+
+  document.querySelectorAll("table").forEach((t) => {
+    const h = (t.querySelector("thead")?.textContent || t.querySelector("thead")?.innerText || "").toUpperCase();
+    if (!h.includes("STOCK") || !h.includes("ALERT")) return;
+    t.querySelectorAll("tbody tr").forEach((tr) => {
+      const match = (cat === "ALL" || (tr.innerText || "").toLowerCase().includes(cat.toLowerCase()));
+      tr.dataset.mcCatHidden = match ? "" : "1";
+      tr.style.display = match ? "" : "none";
+    });
+  });
+  enforceTop5RowsLimit();
+
+  const holder = document.getElementById("mc-stock-subtype-holder");
+  if (holder) {
+    holder.innerHTML = "";
+    const tree = getCategoryTree();
+    if (cat !== "ALL" && (tree[cat] || []).length > 0) {
+      renderSubTypePopoverForCategory(cat, holder, (sub) => {
+        document.querySelectorAll("table").forEach((t) => {
+          const h = (t.querySelector("thead")?.textContent || t.querySelector("thead")?.innerText || "").toUpperCase();
+          if (!h.includes("STOCK") || !h.includes("ALERT")) return;
+          t.querySelectorAll("tbody tr").forEach((tr) => {
+            const match = (sub === "General")
+              ? (tr.innerText || "").toLowerCase().includes(cat.toLowerCase())
+              : (tr.innerText || "").toLowerCase().includes(sub.toLowerCase());
+            tr.dataset.mcCatHidden = match ? "" : "1";
+            tr.style.display = match ? "" : "none";
+          });
+        });
+        enforceTop5RowsLimit();
+      });
+    }
+  }
+};
+
+// =========================================================
+// 6. FOLDER FINDER (EDITABLE CARDS, VARIANTS BUY/SELL & DELETE + BOX #)
+// =========================================================
+function getFolderOverrides() {
+  try { return JSON.parse(localStorage.getItem(MC_FOLDER_OVERRIDES_KEY) || "{}"); } catch (e) { return {}; }
+}
+
+function saveFolderOverrides(map) {
+  localStorage.setItem(MC_FOLDER_OVERRIDES_KEY, JSON.stringify(map || {}));
+}
+
+function getDeletedFolderIds() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MC_DELETED_FOLDERS_KEY) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function getCustomFolderQualities() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_QUALITIES_KEY) || "[]");
+    return Array.isArray(arr) ? arr.filter((x) => String(x || "").trim()) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveCustomFolderQuality(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return clean;
+  const custom = getCustomFolderQualities();
+  const exists = [...FOLDER_VARIANTS, ...custom].some((q) => q.toLowerCase() === clean.toLowerCase());
+  if (!exists) {
+    custom.push(clean);
+    localStorage.setItem(MC_CUSTOM_FOLDER_QUALITIES_KEY, JSON.stringify(custom));
+  }
+  return clean;
+}
+
+function getAllFolderQualitiesList(card = null) {
+  const out = [];
+  const seen = new Set();
+  const addUnique = (q) => {
+    const clean = String(q || "").trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  };
+  FOLDER_VARIANTS.forEach(addUnique);
+  getCustomFolderQualities().forEach(addUnique);
+  if (card && card.variants && typeof card.variants === "object") {
+    Object.keys(card.variants).forEach(addUnique);
+  }
+  return out;
+}
+
+function getCardDefaultVariantsMap(card) {
+  const existing = (card && card.variants && typeof card.variants === "object") ? card.variants : {};
+  const existingLower = {};
+  Object.keys(existing).forEach((k) => { existingLower[k.toLowerCase()] = existing[k]; });
+  const typeUpper = String(card?.type || "").toUpperCase();
+  const out = {};
+  getAllFolderQualitiesList(card).forEach((v) => {
+    const prev = existing[v] || existingLower[v.toLowerCase()];
+    if (prev && typeof prev === "object") {
+      out[v] = {
+        enabled: !!prev.enabled || Number(prev.buy) > 0 || Number(prev.sell) > 0,
+        buy: prev.buy !== "" && prev.buy !== undefined && prev.buy !== null ? Number(prev.buy) : "",
+        sell: prev.sell !== "" && prev.sell !== undefined && prev.sell !== null ? Number(prev.sell) : ""
+      };
+    } else {
+      const autoHit = typeUpper.includes(v.toUpperCase());
+      out[v] = { enabled: autoHit, buy: "", sell: "" };
+    }
+  });
+  return out;
+}
+
+function getAllMergedFolderCards() {
+  let custom = [];
+  try { custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]"); } catch (e) { custom = []; }
+  const deletedSet = new Set(getDeletedFolderIds());
+  const overrides = getFolderOverrides();
+
+  return [...(Array.isArray(custom) ? custom : []), ...FULL_FOLDER_DATABASE]
+    .filter((c) => c && !deletedSet.has(c.id))
+    .map((c) => {
+      const ov = overrides[c.id];
+      const merged = ov ? { ...c, ...ov, exactModels: ov.exactModels || c.exactModels, variants: ov.variants || c.variants } : { ...c };
+      return merged;
+    });
+}
+
+function formatVariantPrice(val) {
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? `₹${n.toLocaleString("en-IN")}` : "—";
+}
+
+function seedSampleFoldersIfNeeded() {
+  try {
+    if (localStorage.getItem(MC_DEMO_FOLDERS_SEEDED_KEY)) return;
+    const boxes = getFolderBoxes();
+    const overrides = getFolderOverrides();
+    if (Object.keys(boxes).length === 0 && Object.keys(overrides).length === 0) {
+      saveFolderBoxes({ sam_i_2: "14", ip_4: "22", sam_i_1: "11" });
+      saveFolderOverrides({
+        sam_i_2: {
+          variants: {
+            Incell: { enabled: true, buy: 680, sell: 1200 },
+            DD: { enabled: true, buy: 920, sell: 1550 },
+          },
+        },
+        ip_4: {
+          variants: {
+            GX: { enabled: true, buy: 2100, sell: 3200 },
+            OLED: { enabled: true, buy: 3400, sell: 4800 },
+          },
+        },
+      });
+    }
+    localStorage.setItem(MC_DEMO_FOLDERS_SEEDED_KEY, "1");
+  } catch (_) {}
+}
+
+function renderFolderFinderWorkspace() {
+  const container = document.getElementById("mc-folder-finder-view");
+  if (!container) return;
+
+  seedSampleFoldersIfNeeded();
+  const prevQuery = document.getElementById("mc-ff-search")?.value || "";
+  const prevBrand = container.dataset.mcActiveBrand || "All";
+  const all = getAllMergedFolderCards();
+  const deletedIds = getDeletedFolderIds();
+  const brands = ["All", ...Array.from(new Set(all.map((c) => c.brand).filter(Boolean)))];
+  const activeInitialBrand = brands.includes(prevBrand) ? prevBrand : "All";
+  const boxes = getFolderBoxes();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+
+  container.innerHTML = `
+    <div style="background:var(--card,${dark ? "#111827" : "#fff"}); border-radius:16px; padding:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <h2 style="margin:0; font-size:18px; font-weight:800;">🔍 Display Folder Finder (${all.length} Groups)</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          ${deletedIds.length > 0 ? `<button type="button" onclick="window.mcRestoreDeletedFolders()" style="border:1px solid #cbd5e1; padding:8px 12px; border-radius:10px; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#cbd5e1" : "#334155"}; font-weight:700; font-size:12px; cursor:pointer;">↺ Restore Deleted (${deletedIds.length})</button>` : ""}
+          <button type="button" onclick="window.mcAddCustomFolderCard()" style="border:none; padding:9px 14px; border-radius:10px; background:#0f766e; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">+ Add Folder Card</button>
+        </div>
+      </div>
+      <input type="search" id="mc-ff-search" value="${mcEsc(prevQuery)}" placeholder="🔍 Search phone model (e.g. M31, Y20, A15, C55, Nord 3, iPhone 14)..."
+        style="width:100%; padding:11px 14px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; margin-bottom:10px; font-weight:600; font-size:13.5px; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"};" />
+      <div id="mc-ff-brand-pills" style="display:flex; gap:6px; overflow-x:auto; padding-bottom:10px; margin-bottom:10px;">
+        ${brands.map((b) => {
+          const active = b === activeInitialBrand;
+          return `
+          <button type="button" class="mc-ff-brand-btn" data-brand="${mcEsc(b)}"
+            style="border:1px solid ${active ? "#0f766e" : (dark ? "#334155" : "#cbd5e1")}; padding:6px 12px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;
+            background:${active ? "#0f766e" : (dark ? "#1e293b" : "#fff")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#334155")};">${mcEsc(b)}</button>`;
+        }).join("")}
+      </div>
+      <div id="mc-ff-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(275px,1fr)); gap:12px;"></div>
+    </div>
+  `;
+
+  let activeBrand = activeInitialBrand;
+  const paint = () => {
+    container.dataset.mcActiveBrand = activeBrand;
+    const query = (document.getElementById("mc-ff-search").value || "").trim().toLowerCase();
+    const list = all.filter((c) => {
+      const boxStr = (boxes[c.id] || "").toLowerCase();
+      const brandOk = activeBrand === "All" || c.brand === activeBrand;
+      const cardQualities = getAllFolderQualitiesList(c);
+      const vMap = getCardDefaultVariantsMap(c);
+      const activeVariantNames = cardQualities
+        .filter((v) => vMap[v]?.enabled || Number(vMap[v]?.buy) > 0 || Number(vMap[v]?.sell) > 0)
+        .map((v) => v.toLowerCase())
+        .join(" ");
+      const textOk =
+        !query ||
+        (c.title || "").toLowerCase().includes(query) ||
+        (c.brand || "").toLowerCase().includes(query) ||
+        boxStr.includes(query) ||
+        (c.type || "").toLowerCase().includes(query) ||
+        activeVariantNames.includes(query) ||
+        (c.exactModels || []).some((m) => String(m).toLowerCase().includes(query));
+      return brandOk && textOk;
+    });
+
+    document.getElementById("mc-ff-grid").innerHTML = list.length ? list.map((c) => {
+      const cardQualities = getAllFolderQualitiesList(c);
+      const vMap = getCardDefaultVariantsMap(c);
+      const configuredVariants = cardQualities.filter((v) => {
+        const entry = vMap[v];
+        return entry && (entry.enabled || Number(entry.buy) > 0 || Number(entry.sell) > 0);
+      });
+
+      const variantsBlockHtml = configuredVariants.length > 0 ? `
+        <div style="margin-top:9px; padding:8px 10px; border-radius:10px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; display:flex; flex-direction:column; gap:5px;">
+          <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800; text-transform:uppercase; color:${dark ? "#94a3b8" : "#64748b"}; letter-spacing:0.03em;">
+            <span>Quality</span>
+            <span>Buy / Sell Price</span>
+          </div>
+          ${configuredVariants.map((v) => {
+            const entry = vMap[v];
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums;">
+                <span style="padding:2px 7px; border-radius:6px; font-size:10.5px; font-weight:800; background:${dark ? "rgba(15,118,110,0.2)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">${mcEsc(v)}</span>
+                <span style="color:${dark ? "#e2e8f0" : "#0f172a"};">
+                  <span class="mc-cost-sensitive" style="color:#b45309;">B: ${formatVariantPrice(entry.buy)}</span>
+                  <span style="opacity:0.45; margin:0 3px;">|</span>
+                  <span style="color:#059669;">S: ${formatVariantPrice(entry.sell)}</span>
+                </span>
+              </div>`;
+          }).join("")}
+        </div>` : "";
+
+      return `
+      <div style="padding:14px; border-radius:14px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"};">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; margin-bottom:4px;">
+          <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
+            <strong style="font-size:14px; word-break:break-word; color:${dark ? "#f8fafc" : "#0f172a"};">${mcEsc(c.title)}</strong>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:700;">
+              ${c.brand ? `<span>${mcEsc(c.brand)}</span>` : ""}
+              ${c.type ? `<span>· ${mcEsc(c.type)}</span>` : ""}
+              ${boxes[c.id] ? `<span style="color:#0f766e;">· 📦 Box #${mcEsc(boxes[c.id])}</span>` : ""}
+            </div>
+          </div>
+          <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+            <button type="button" onclick="window.mcEditFolderCard('${mcEsc(c.id)}')" title="Edit Folder, Box #, Phones & Quality Prices"
+              style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#334155"}; padding:4px 9px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">
+              ✏️ Edit
+            </button>
+            <button type="button" class="delete-btn" onclick="window.mcDeleteFolderCard('${mcEsc(c.id)}')" title="Delete Folder Card"
+              style="border:1px solid ${dark ? "rgba(248,113,113,0.35)" : "#fecaca"}; background:${dark ? "rgba(220,38,38,0.18)" : "#fee2e2"}; color:${dark ? "#fca5a5" : "#dc2626"}; padding:4px 7px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer;">
+              🗑️
+            </button>
+          </div>
+        </div>
+        <div style="margin-top:8px; font-size:12px; font-weight:600; color:${dark ? "#cbd5e1" : "#334155"}; line-height:1.5;">
+          ${(c.exactModels || []).map((m) => mcEsc(m)).join(" · ")}
+        </div>
+        ${variantsBlockHtml}
+      </div>`;
+    }).join("") : `<div style="grid-column:1/-1; text-align:center; padding:18px; font-weight:700; color:#64748b;">No matching folder found.</div>`;
+  };
+  paint();
+  document.getElementById("mc-ff-search").addEventListener("input", paint);
+  container.querySelectorAll(".mc-ff-brand-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeBrand = btn.dataset.brand;
+      container.querySelectorAll(".mc-ff-brand-btn").forEach((b) => {
+        const active = b.dataset.brand === activeBrand;
+        b.style.background = active ? "#0f766e" : (dark ? "#1e293b" : "#fff");
+        b.style.color = active ? "#fff" : (dark ? "#e2e8f0" : "#334155");
+        b.style.borderColor = active ? "#0f766e" : (dark ? "#334155" : "#cbd5e1");
+      });
+      paint();
+    });
+  });
+}
+window.mcQuickAddFolderQuality = function (folderId) {
+  const card = getAllMergedFolderCards().find((c) => c.id === folderId);
+  if (!card) return;
+  const old = document.getElementById("mc-quick-quality-modal");
+  if (old) old.remove();
+
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const qualities = getAllFolderQualitiesList(card);
+  const vMap = getCardDefaultVariantsMap(card);
+  const initialQ = qualities.includes("DD") ? "DD" : (qualities[0] || "DD");
+
+  const modal = document.createElement("div");
+  modal.id = "mc-quick-quality-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10085; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px;";
+  modal.innerHTML = `
+    <div style="max-width:420px; width:100%; background:${dark ? "#0f172a" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:24px; padding:18px 20px; border:1px solid ${dark ? "rgba(148,163,184,0.24)" : "rgba(15,23,42,0.08)"}; box-shadow:0 24px 60px rgba(0,0,0,0.35);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0; font-size:16px; font-weight:900; color:${dark ? "#34d399" : "#059669"};">💎 Add / Update Quality</h3>
+          <div style="font-size:11.5px; font-weight:700; opacity:0.78; margin-top:2px;">${mcEsc(card.title)}</div>
+        </div>
+        <button type="button" onclick="document.getElementById('mc-quick-quality-modal').remove()" style="border:none; width:30px; height:30px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
+      </div>
+
+      <div style="font-size:11px; font-weight:800; opacity:0.8; margin-bottom:6px;">Tap Quality or Type New:</div>
+      <div id="qq-pills-row" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+        ${qualities.map((q) => {
+          const active = q === initialQ;
+          return `
+            <button type="button" class="qq-pill-btn" data-quality="${mcEsc(q)}"
+              style="border:1px solid ${active ? "transparent" : (dark ? "rgba(148,163,184,0.3)" : "#cbd5e1")}; padding:5px 11px; border-radius:999px; font-size:11.5px; font-weight:800; cursor:pointer;
+              background:${active ? "#0f766e" : (dark ? "#1e293b" : "#f8fafc")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#0f172a")};">
+              ${mcEsc(q)}
+            </button>`;
+        }).join("")}
+      </div>
+
+      <label style="display:block; font-size:11px; font-weight:800; opacity:0.8; margin-bottom:4px;">Quality Name</label>
+      <input type="text" id="qq-name-input" value="${mcEsc(initialQ)}" placeholder="e.g. DD, GX, OLED, OG, Diamond"
+        style="width:100%; padding:9px 12px; border-radius:11px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800; font-size:13px; margin-bottom:10px;" />
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px;">
+        <div>
+          <label style="display:block; font-size:11px; font-weight:800; opacity:0.8; margin-bottom:4px;">Buy Price ₹ (Optional)</label>
+          <input type="number" min="0" id="qq-buy-input" value="${vMap[initialQ]?.buy !== "" && vMap[initialQ]?.buy !== undefined ? mcEsc(vMap[initialQ].buy) : ""}" placeholder="Buy ₹"
+            style="width:100%; padding:9px 11px; border-radius:11px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800;" />
+        </div>
+        <div>
+          <label style="display:block; font-size:11px; font-weight:800; opacity:0.8; margin-bottom:4px;">Sell Price ₹ (Optional)</label>
+          <input type="number" min="0" id="qq-sell-input" value="${vMap[initialQ]?.sell !== "" && vMap[initialQ]?.sell !== undefined ? mcEsc(vMap[initialQ].sell) : ""}" placeholder="Sell ₹"
+            style="width:100%; padding:9px 11px; border-radius:11px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800;" />
+        </div>
+      </div>
+
+      <button type="button" id="qq-save-btn"
+        style="width:100%; padding:11px; border-radius:12px; border:none; background:linear-gradient(135deg,#10b981,#059669); color:#fff; font-weight:900; font-size:13.5px; cursor:pointer;">
+        💾 Save Quality to Folder
+      </button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.remove();
+  });
+
+  modal.querySelectorAll(".qq-pill-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const q = btn.dataset.quality || "";
+      document.getElementById("qq-name-input").value = q;
+      const prev = vMap[q] || { buy: "", sell: "" };
+      document.getElementById("qq-buy-input").value = prev.buy !== "" && prev.buy !== undefined ? prev.buy : "";
+      document.getElementById("qq-sell-input").value = prev.sell !== "" && prev.sell !== undefined ? prev.sell : "";
+      modal.querySelectorAll(".qq-pill-btn").forEach((b) => {
+        const active = b.dataset.quality === q;
+        b.style.background = active ? "#0f766e" : (dark ? "#1e293b" : "#f8fafc");
+        b.style.color = active ? "#fff" : (dark ? "#e2e8f0" : "#0f172a");
+        b.style.borderColor = active ? "transparent" : (dark ? "rgba(148,163,184,0.3)" : "#cbd5e1");
+      });
+    });
+  });
+
+  document.getElementById("qq-save-btn").onclick = () => {
+    const qRaw = document.getElementById("qq-name-input").value.trim();
+    if (!qRaw) return;
+    const qName = saveCustomFolderQuality(qRaw);
+    const buyRaw = document.getElementById("qq-buy-input").value.trim();
+    const sellRaw = document.getElementById("qq-sell-input").value.trim();
+    const buyNum = buyRaw !== "" ? Math.max(0, Number(buyRaw) || 0) : "";
+    const sellNum = sellRaw !== "" ? Math.max(0, Number(sellRaw) || 0) : "";
+
+    const updatedVariants = { ...vMap };
+    updatedVariants[qName] = { enabled: true, buy: buyNum, sell: sellNum };
+
+    const enabledList = getAllFolderQualitiesList({ variants: updatedVariants })
+      .filter((k) => updatedVariants[k]?.enabled)
+      .map((k) => k.toUpperCase());
+    const newType = enabledList.length > 0 ? enabledList.join("/") : (card.type || "");
+
+    const overrides = getFolderOverrides();
+    overrides[folderId] = {
+      title: card.title,
+      brand: card.brand,
+      type: newType,
+      exactModels: card.exactModels || [],
+      variants: updatedVariants
+    };
+    saveFolderOverrides(overrides);
+
+    try {
+      const custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]");
+      const idx = custom.findIndex((x) => x.id === folderId);
+      if (idx >= 0) {
+        custom[idx] = { ...custom[idx], type: newType, variants: updatedVariants };
+        localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(custom));
+      }
+    } catch (e) {}
+
+    modal.remove();
+    renderFolderFinderWorkspace();
+  };
+};
+
+function buildVariantEditRowHtml(v, entry, prefix, dark) {
+  return `
+    <div class="${prefix}-var-row" data-variant="${mcEsc(v)}" style="display:grid; grid-template-columns:108px 1fr 1fr; gap:7px; align-items:center;">
+      <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:900; cursor:pointer;">
+        <input type="checkbox" class="${prefix}-var-check" data-variant="${mcEsc(v)}" ${entry?.enabled ? "checked" : ""} style="width:16px; height:16px; accent-color:#6366f1;" />
+        <span>${mcEsc(v)}</span>
+      </label>
+      <input type="number" min="0" class="${prefix}-var-buy" data-variant="${mcEsc(v)}" value="${entry?.buy !== "" && entry?.buy !== undefined ? mcEsc(entry.buy) : ""}" placeholder="Buy ₹"
+        style="width:100%; padding:7px 9px; border-radius:10px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12.5px; font-weight:800; font-variant-numeric:tabular-nums;" />
+      <input type="number" min="0" class="${prefix}-var-sell" data-variant="${mcEsc(v)}" value="${entry?.sell !== "" && entry?.sell !== undefined ? mcEsc(entry.sell) : ""}" placeholder="Sell ₹"
+        style="width:100%; padding:7px 9px; border-radius:10px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12.5px; font-weight:800; font-variant-numeric:tabular-nums;" />
+    </div>`;
+}
+
+window.mcEditFolderCard = function (folderId) {
+  const card = getAllMergedFolderCards().find((c) => c.id === folderId);
+  if (!card) return;
+  const old = document.getElementById("mc-edit-folder-modal");
+  if (old) old.remove();
+
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const boxes = getFolderBoxes();
+  const cardQualities = getAllFolderQualitiesList(card);
+  const vMap = getCardDefaultVariantsMap(card);
+
+  const modal = document.createElement("div");
+  modal.id = "mc-edit-folder-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10082; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px;";
+  modal.innerHTML = `
+    <div style="max-width:500px; width:100%; max-height:90vh; overflow-y:auto; background:${dark ? "#0f172a" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:24px; padding:20px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"}; box-shadow:0 24px 60px rgba(0,0,0,0.35);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3 style="margin:0; font-size:17px; font-weight:900; color:${dark ? "#a5b4fc" : "#4f46e5"};">✏️ Edit Folder Card</h3>
+        <button type="button" onclick="document.getElementById('mc-edit-folder-modal').remove()" style="border:none; width:30px; height:30px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
+      </div>
+
+      <label style="display:block; font-size:11.5px; font-weight:800; margin-bottom:4px; opacity:0.85;">Folder Name</label>
+      <input type="text" id="ef-title" value="${mcEsc(card.title)}" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:10px; font-weight:800; font-size:13.5px;" />
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+        <div>
+          <label style="display:block; font-size:11.5px; font-weight:800; margin-bottom:4px; opacity:0.85;">Brand</label>
+          <input type="text" id="ef-brand" value="${mcEsc(card.brand || "")}" style="width:100%; padding:9px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:700;" />
+        </div>
+        <div>
+          <label style="display:block; font-size:11.5px; font-weight:800; margin-bottom:4px; opacity:0.85;">Box #</label>
+          <input type="text" id="ef-box" value="${mcEsc(boxes[card.id] || "")}" placeholder="Optional" style="width:100%; padding:9px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:700;" />
+        </div>
+      </div>
+
+      <label style="display:block; font-size:11.5px; font-weight:800; margin-bottom:4px; opacity:0.85;">Compatible Phone Names (comma separated)</label>
+      <textarea id="ef-models" rows="2" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:12px; font-weight:700; font-size:13px; resize:vertical;">${mcEsc((card.exactModels || []).join(", "))}</textarea>
+
+      <div style="padding:11px; border-radius:14px; background:${dark ? "#1e293b" : "#f8fafc"}; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "#e2e8f0"}; margin-bottom:14px;">
+        <div style="font-size:12px; font-weight:900; margin-bottom:8px; color:${dark ? "#c7d2fe" : "#4338ca"};">
+          💎 Quality Variants — Separate Buy & Sell Price
+        </div>
+        <div id="ef-variants-list" style="display:flex; flex-direction:column; gap:7px;">
+          ${cardQualities.map((v) => buildVariantEditRowHtml(v, vMap[v], "ef", dark)).join("")}
+        </div>
+        <div style="display:flex; gap:6px; margin-top:9px; padding-top:8px; border-top:1px dashed ${dark ? "rgba(148,163,184,0.2)" : "#cbd5e1"};">
+          <input type="text" id="ef-new-qual-name" placeholder="Add new quality (e.g. OG, Diamond)" style="flex:1; padding:7px 10px; border-radius:10px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
+          <button type="button" id="ef-add-qual-btn" style="border:1.5px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:7px 12px; border-radius:10px; font-size:11.5px; font-weight:900; cursor:pointer; white-space:nowrap;">+ Add Quality</button>
+        </div>
+      </div>
+
+      <button type="button" id="ef-save-btn" style="width:100%; padding:12px; border-radius:13px; border:none; background:#0f766e; color:#fff; font-weight:900; font-size:14px; cursor:pointer;">💾 Save Folder Changes</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const wireAutoCheck = (rootEl) => {
+    rootEl.querySelectorAll(".ef-var-buy, .ef-var-sell").forEach((inp) => {
+      if (inp.dataset.mcWired === "1") return;
+      inp.dataset.mcWired = "1";
+      inp.addEventListener("input", () => {
+        const v = inp.dataset.variant;
+        const buyVal = modal.querySelector(`.ef-var-buy[data-variant="${CSS.escape(v)}"]`)?.value.trim() || "";
+        const sellVal = modal.querySelector(`.ef-var-sell[data-variant="${CSS.escape(v)}"]`)?.value.trim() || "";
+        const chk = modal.querySelector(`.ef-var-check[data-variant="${CSS.escape(v)}"]`);
+        if (chk && (buyVal !== "" || sellVal !== "")) chk.checked = true;
+      });
+    });
+  };
+  wireAutoCheck(modal);
+
+  document.getElementById("ef-add-qual-btn").onclick = () => {
+    const raw = document.getElementById("ef-new-qual-name").value.trim();
+    if (!raw) return;
+    const clean = saveCustomFolderQuality(raw);
+    const listEl = document.getElementById("ef-variants-list");
+    const already = Array.from(listEl.querySelectorAll(".ef-var-row")).some(
+      (r) => (r.dataset.variant || "").toLowerCase() === clean.toLowerCase()
+    );
+    if (!already) {
+      listEl.insertAdjacentHTML("beforeend", buildVariantEditRowHtml(clean, { enabled: true, buy: "", sell: "" }, "ef", dark));
+      wireAutoCheck(listEl);
+    }
+    document.getElementById("ef-new-qual-name").value = "";
+  };
+
+  document.getElementById("ef-save-btn").onclick = () => {
+    const newTitle = document.getElementById("ef-title").value.trim();
+    if (!newTitle) return;
+    const newBrand = document.getElementById("ef-brand").value.trim() || card.brand || "Custom";
+    const newBox = document.getElementById("ef-box").value.trim();
+    const newModels = document.getElementById("ef-models").value.split(",").map((s) => s.trim()).filter(Boolean);
+
+    const newVariants = {};
+    const enabledList = [];
+    modal.querySelectorAll(".ef-var-row").forEach((row) => {
+      const v = row.dataset.variant;
+      if (!v) return;
+      const chk = row.querySelector(".ef-var-check")?.checked || false;
+      const buyRaw = row.querySelector(".ef-var-buy")?.value.trim() || "";
+      const sellRaw = row.querySelector(".ef-var-sell")?.value.trim() || "";
+      const buyNum = buyRaw !== "" ? Math.max(0, Number(buyRaw) || 0) : "";
+      const sellNum = sellRaw !== "" ? Math.max(0, Number(sellRaw) || 0) : "";
+      const enabled = chk || buyRaw !== "" || sellRaw !== "";
+      newVariants[v] = { enabled, buy: buyNum, sell: sellNum };
+      if (enabled) enabledList.push(v.toUpperCase());
+    });
+
+    const newType = enabledList.length > 0 ? enabledList.join("/") : (card.type || "");
+
+    const boxesNow = getFolderBoxes();
+    if (newBox) boxesNow[folderId] = newBox;
+    else delete boxesNow[folderId];
+    localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(boxesNow));
+
+    const overrides = getFolderOverrides();
+    overrides[folderId] = {
+      title: newTitle,
+      brand: newBrand,
+      type: newType,
+      exactModels: newModels,
+      variants: newVariants
+    };
+    saveFolderOverrides(overrides);
+
+    try {
+      const custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]");
+      const idx = custom.findIndex((x) => x.id === folderId);
+      if (idx >= 0) {
+        custom[idx] = { ...custom[idx], title: newTitle, brand: newBrand, type: newType, exactModels: newModels, variants: newVariants };
+        localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(custom));
+      }
+    } catch (e) {}
+
+    modal.remove();
+    renderFolderFinderWorkspace();
+  };
+};
+
+window.mcDeleteFolderCard = async function (folderId) {
+  if (typeof window.mcCanPerform === "function" && !window.mcCanPerform("canDelete")) {
+    if (typeof showBrandAlert === "function") showBrandAlert("Only Admin can delete folder cards.", "Admin Only", "🔒");
+    return;
+  }
+  const card = getAllMergedFolderCards().find((c) => c.id === folderId);
+  const label = card ? card.title : folderId;
+  const ok = await window.mcConfirmAction(`Delete folder card "${label}"?`);
+  if (!ok) return;
+
+  try {
+    const custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]");
+    const nextCustom = custom.filter((c) => c.id !== folderId);
+    if (nextCustom.length !== custom.length) {
+      localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(nextCustom));
+    }
+  } catch (e) {}
+
+  const isBuiltIn = FULL_FOLDER_DATABASE.some((c) => c.id === folderId);
+  if (isBuiltIn) {
+    const del = getDeletedFolderIds();
+    if (!del.includes(folderId)) {
+      del.push(folderId);
+      localStorage.setItem(MC_DELETED_FOLDERS_KEY, JSON.stringify(del));
+    }
+  }
+  renderFolderFinderWorkspace();
+};
+
+window.mcRestoreDeletedFolders = function () {
+  localStorage.removeItem(MC_DELETED_FOLDERS_KEY);
+  renderFolderFinderWorkspace();
+};
+
+window.mcAddCustomFolderCard = function () {
+  const old = document.getElementById("mc-custom-folder-modal");
+  if (old) old.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const allQualities = getAllFolderQualitiesList(null);
+
+  const modal = document.createElement("div");
+  modal.id = "mc-custom-folder-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10080; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:14px;";
+  modal.innerHTML = `
+    <div style="max-width:480px; width:100%; max-height:90vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:24px; padding:20px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3 style="margin:0; font-size:18px; font-weight:900; color:${dark ? "#a5b4fc" : "#4f46e5"};">✨ Create Custom Folder Card</h3>
+        <button type="button" onclick="document.getElementById('mc-custom-folder-modal').remove()" style="border:none; width:30px; height:30px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
+      </div>
+      <input type="text" id="cf-brand" placeholder="Brand (e.g. Samsung, Vivo, Oppo)" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
+      <input type="text" id="cf-title" placeholder="Folder Name" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
+      <input type="text" id="cf-box" placeholder="Box Number (Optional)" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
+      <input type="text" id="cf-models" placeholder="Compatible Models (comma separated)" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:10px; font-weight:700;" />
+      <div style="padding:10px; border-radius:14px; background:${dark ? "#1e293b" : "#f8fafc"}; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "#e2e8f0"}; margin-bottom:14px;">
+        <div style="font-size:11.5px; font-weight:900; margin-bottom:7px; color:${dark ? "#c7d2fe" : "#4338ca"};">💎 Variant Buy & Sell Prices (Optional)</div>
+        <div id="cf-variants-list" style="display:flex; flex-direction:column; gap:6px;">
+          ${allQualities.map((v) => buildVariantEditRowHtml(v, { enabled: false, buy: "", sell: "" }, "cf", dark)).join("")}
+        </div>
+        <div style="display:flex; gap:6px; margin-top:9px; padding-top:8px; border-top:1px dashed ${dark ? "rgba(148,163,184,0.2)" : "#cbd5e1"};">
+          <input type="text" id="cf-new-qual-name" placeholder="Add new quality (e.g. OG, Diamond)" style="flex:1; padding:7px 10px; border-radius:10px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
+          <button type="button" id="cf-add-qual-btn" style="border:1.5px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:7px 12px; border-radius:10px; font-size:11.5px; font-weight:900; cursor:pointer; white-space:nowrap;">+ Add Quality</button>
+        </div>
+      </div>
+      <button type="button" id="cf-save-btn" style="width:100%; padding:12px; border-radius:13px; border:none; background:#0f766e; color:#fff; font-weight:900; cursor:pointer;">💾 Save Folder Card</button>
+    </div>`;
+  document.body.appendChild(modal);
+
+  const wireCfAutoCheck = (rootEl) => {
+    rootEl.querySelectorAll(".cf-var-buy, .cf-var-sell").forEach((inp) => {
+      if (inp.dataset.mcWired === "1") return;
+      inp.dataset.mcWired = "1";
+      inp.addEventListener("input", () => {
+        const v = inp.dataset.variant;
+        const chk = modal.querySelector(`.cf-var-check[data-variant="${CSS.escape(v)}"]`);
+        if (chk && inp.value.trim() !== "") chk.checked = true;
+      });
+    });
+  };
+  wireCfAutoCheck(modal);
+
+  document.getElementById("cf-add-qual-btn").onclick = () => {
+    const raw = document.getElementById("cf-new-qual-name").value.trim();
+    if (!raw) return;
+    const clean = saveCustomFolderQuality(raw);
+    const listEl = document.getElementById("cf-variants-list");
+    const already = Array.from(listEl.querySelectorAll(".cf-var-row")).some(
+      (r) => (r.dataset.variant || "").toLowerCase() === clean.toLowerCase()
+    );
+    if (!already) {
+      listEl.insertAdjacentHTML("beforeend", buildVariantEditRowHtml(clean, { enabled: true, buy: "", sell: "" }, "cf", dark));
+      wireCfAutoCheck(listEl);
+    }
+    document.getElementById("cf-new-qual-name").value = "";
+  };
+
+  document.getElementById("cf-save-btn").onclick = () => {
+    const title = document.getElementById("cf-title").value.trim();
+    if (!title) return;
+    const id = "cf_" + Date.now();
+    const boxVal = document.getElementById("cf-box").value.trim();
+    if (boxVal) {
+      const boxes = getFolderBoxes();
+      boxes[id] = boxVal;
+      localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(boxes));
+    }
+    const brand = document.getElementById("cf-brand").value.trim() || "Custom";
+    const exactModels = document.getElementById("cf-models").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const variants = {};
+    const enabledList = [];
+    modal.querySelectorAll(".cf-var-row").forEach((row) => {
+      const v = row.dataset.variant;
+      if (!v) return;
+      const chk = row.querySelector(".cf-var-check")?.checked || false;
+      const buyRaw = row.querySelector(".cf-var-buy")?.value.trim() || "";
+      const sellRaw = row.querySelector(".cf-var-sell")?.value.trim() || "";
+      const enabled = chk || buyRaw !== "" || sellRaw !== "";
+      variants[v] = {
+        enabled,
+        buy: buyRaw !== "" ? Math.max(0, Number(buyRaw) || 0) : "",
+        sell: sellRaw !== "" ? Math.max(0, Number(sellRaw) || 0) : ""
+      };
+      if (enabled) enabledList.push(v.toUpperCase());
+    });
+    const type = enabledList.length > 0 ? enabledList.join("/") : "CUSTOM";
+    const custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]");
+    custom.unshift({ id, brand, type, title, exactModels, variants });
+    localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(custom));
+    modal.remove();
+    renderFolderFinderWorkspace();
+  };
+};
+
+// =========================================================
+// 7. TOP 5 ROWS LIMIT, MOBILE KHATA TAPS & BIOMETRIC/PIN UNLOCK
+// =========================================================
+function enforceTop5RowsLimit() {
+  document.querySelectorAll("table").forEach((tbl) => {
+    // Do not cap modal-internal tables (like Kist ledger schedules inside passbook/receive kist)
+    if (tbl.closest("#mc-full-passbook-modal, #mc-kist-modal-overlay, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-fallback-passbook-modal")) {
+      return;
+    }
+    const tbody = tbl.querySelector("tbody");
+    if (!tbody) return;
+
+    if (!tbl.dataset.mcTblKey) {
+      window._mcTblSeq = (window._mcTblSeq || 0) + 1;
+      tbl.dataset.mcTblKey = tbl.id || ("mc_tbl_" + window._mcTblSeq);
+    }
+
+    const rows = Array.from(tbody.querySelectorAll("tr")).filter(
+      (r) => !r.dataset.mcCatHidden && !r.dataset.mcFilterHidden
+    );
+    const btnId = `mc-show-all-rows-${tbl.dataset.mcTblKey}`;
+    let toggleBtn = document.getElementById(btnId);
+
+    const isExpanded = tbl.dataset.mcExpanded === "1";
+    rows.forEach((tr, i) => {
+      if (!isExpanded && i >= 5) tr.style.setProperty("display", "none", "important");
+      else if (tr.style.display === "none" && !tr.dataset.mcCatHidden && !tr.dataset.mcFilterHidden) {
+        tr.style.removeProperty("display");
+      }
+    });
+
+    if (rows.length > 5) {
+      if (!toggleBtn) {
+        toggleBtn = document.createElement("button");
+        toggleBtn.id = btnId;
+        toggleBtn.type = "button";
+        toggleBtn.style.cssText = "display:block; margin:10px auto 4px; border:1px solid #0f766e; background:#f0fdfa; color:#0f766e; padding:6px 16px; border-radius:999px; font-size:11.5px; font-weight:800; cursor:pointer;";
+        tbl.parentNode.insertBefore(toggleBtn, tbl.nextSibling);
+        toggleBtn.addEventListener("click", () => {
+          tbl.dataset.mcExpanded = tbl.dataset.mcExpanded === "1" ? "0" : "1";
+          enforceTop5RowsLimit();
+        });
+      }
+      toggleBtn.textContent = isExpanded ? "▲ Show Top 5 Rows" : `▼ Show All (${rows.length} Rows)`;
+      toggleBtn.style.display = "block";
+    } else if (toggleBtn) {
+      toggleBtn.style.display = "none";
+    }
+  });
+}
+window.enforceTop5RowsLimit = enforceTop5RowsLimit;
+
+function isAnyModalCurrentlyOpen() {
+  const selectors =
+    "[role=\"dialog\"], [aria-modal=\"true\"], [class*=\"modal\"], [id*=\"modal\"], [class*=\"popup\"], [id*=\"popup\"], [class*=\"drawer\"], [id*=\"drawer\"], [class*=\"passbook\"], [id*=\"kist\"]";
+  return Array.from(document.querySelectorAll(selectors)).some((el) => {
+    if (
+      el.id === "mc-app-dock" ||
+      el.id === "mc-secondhand-view" ||
+      el.id === "mc-folder-finder-view" ||
+      el.id === "mc-bg-pattern-bar" ||
+      el.id === "mc-fallback-passbook-modal" ||
+      el.id === "mc-wa-share-modal"
+    ) {
+      return false;
+    }
+    const st = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return (
+      st.display !== "none" &&
+      st.visibility !== "hidden" &&
+      Number(st.opacity) > 0.05 &&
+      rect.width > 140 &&
+      rect.height > 140
+    );
+  });
+}
+
+function findKhataTapTargets() {
+  const targets = new Set();
+
+  document.querySelectorAll("table").forEach((tbl) => {
+    if (tbl.closest("#mc-folder-finder-view, #mc-secondhand-view")) return;
+    const headerText = (tbl.querySelector("thead")?.textContent || tbl.querySelector("thead")?.innerText || "").toUpperCase();
+    const isKhataOrKist =
+      Boolean(tbl.querySelector("#customer-list") || tbl.closest("#view-customers")) ||
+      headerText.includes("KHATA") ||
+      headerText.includes("KIST") ||
+      headerText.includes("CUSTOMER") ||
+      headerText.includes("EMI");
+    if (!isKhataOrKist) return;
+    tbl.querySelectorAll("tbody tr").forEach((tr) => targets.add(tr));
+  });
+
+  const rawCards = Array.from(document.querySelectorAll("main div, main article, main section")).filter((el) => {
+    if (
+      el.id === "mc-app-dock" ||
+      el.id === "mc-secondhand-view" ||
+      el.id === "mc-folder-finder-view" ||
+      el.id === "mc-bg-pattern-bar" ||
+      el.id === "mc-fallback-passbook-modal" ||
+      el.closest("#mc-app-dock, #mc-secondhand-view, #mc-folder-finder-view, #mc-fallback-passbook-modal")
+    ) {
+      return false;
+    }
+
+    const txt = (el.innerText || "").trim();
+    const hasDueOrKist =
+      /\bDue\s*:/i.test(txt) ||
+      /\+\s*Receive\s*Kist/i.test(txt) ||
+      /\bKists?\s*left\b/i.test(txt);
+    const rect = el.getBoundingClientRect();
+
+    return (
+      hasDueOrKist &&
+      txt.length > 15 &&
+      txt.length < 500 &&
+      rect.height >= 70 &&
+      rect.height <= 360 &&
+      rect.width >= 180
+    );
+  });
+
+  rawCards.forEach((el) => {
+    const hasMatchingAncestor = rawCards.some((other) => other !== el && other.contains(el));
+    if (!hasMatchingAncestor) {
+      el.dataset.mcKhataCard = "1";
+      targets.add(el);
+    }
+  });
+
+  return Array.from(targets);
+}
+
+function extractCleanCardLines(cardEl) {
+  const rawLines = (cardEl.innerText || "")
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const noisePatterns = [
+    /^call$/i,
+    /^\+?\s*receive\s*kist$/i,
+    /^delete$/i,
+    /^🗑️$/,
+    /^📖\s*passbook$/i,
+    /^passbook$/i
+  ];
+
+  return Array.from(
+    new Set(
+      rawLines.filter((line) => !noisePatterns.some((rx) => rx.test(line)))
+    )
+  );
+}
+
+function openFallbackKhataPassbookModal(cardEl) {
+  const existing = document.getElementById("mc-fallback-passbook-modal");
+  if (existing) existing.remove();
+
+  const cleanLines = extractCleanCardLines(cardEl);
+  if (!cleanLines.length) return;
+
+  const dateLine = cleanLines.find((l) => /^\d{1,2}\s+[A-Za-z]{3}\s+\d{4}$/.test(l)) || "";
+  const phoneMatch = cleanLines.join(" ").match(/\b\d{10}\b/);
+  const phoneText = phoneMatch ? phoneMatch[0] : "";
+
+  const detailLines = cleanLines.filter((l) => l !== dateLine);
+  const customerName =
+    detailLines.find((l) => /[A-Za-z]{2,}/.test(l) && !/₹/.test(l) && !/kists?\s*left/i.test(l)) ||
+    detailLines[0] ||
+    "Customer Passbook";
+
+  const bodyItems = detailLines.filter((l) => l !== customerName);
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : true;
+
+  const modal = document.createElement("div");
+  modal.id = "mc-fallback-passbook-modal";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.style.cssText = `
+    position:fixed; inset:0; z-index:10120; display:flex; align-items:center; justify-content:center;
+    background:rgba(9,12,24,0.78); backdrop-filter:blur(6px); padding:14px;
+  `;
+
+  modal.innerHTML = `
+    <div style="max-width:460px; width:100%; max-height:85vh; overflow-y:auto; border-radius:22px; padding:18px;
+      background:${dark ? "#111629" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"};
+      border:1.5px solid rgba(129,140,248,0.4); box-shadow:0 24px 60px rgba(0,0,0,0.55);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:14px;">
+        <div>
+          <span style="font-size:10px; font-weight:900; padding:3px 9px; border-radius:999px; background:#312e81; color:#c7d2fe;">KHATA / KIST PASSBOOK</span>
+          <h3 style="margin:6px 0 2px; font-size:20px; font-weight:900;">${customerName}</h3>
+          ${dateLine ? `<div style="font-size:11.5px; opacity:0.75;">${dateLine}</div>` : ""}
+          ${phoneText && customerName !== phoneText ? `<div style="font-size:12px; opacity:0.85;">📞 ${phoneText}</div>` : ""}
+        </div>
+        <button type="button" id="mc-fb-passbook-close" style="border:none; width:34px; height:34px; border-radius:50%; background:#1e293b; color:#f8fafc; font-weight:900; cursor:pointer;">✕</button>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+        ${bodyItems.map((item) => `
+          <div style="padding:10px 13px; border-radius:14px; background:${dark ? "rgba(30,41,59,0.75)" : "rgba(99,102,241,0.08)"}; border:1px solid rgba(129,140,248,0.25); font-size:13px; font-weight:700;">${item}</div>
+        `).join("")}
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" id="mc-fb-passbook-wa" style="flex:1; padding:11px 12px; border-radius:12px; border:none; background:#16a34a; color:#fff; font-weight:900; font-size:12.5px; cursor:pointer;">💬 WhatsApp</button>
+        <button type="button" id="mc-fb-passbook-done" style="flex:1; padding:11px 12px; border-radius:12px; border:1.5px solid #6366f1; background:transparent; color:${dark ? "#e0e7ff" : "#4f46e5"}; font-weight:900; font-size:12.5px; cursor:pointer;">Close</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  const closeModal = () => modal.remove();
+  document.getElementById("mc-fb-passbook-close").onclick = closeModal;
+  document.getElementById("mc-fb-passbook-done").onclick = closeModal;
+  modal.addEventListener("click", (ev) => {
+    if (ev.target === modal) closeModal();
+  });
+  document.getElementById("mc-fb-passbook-wa").onclick = () => {
+    const shareText = [
+      "*MOBILE CLINIC — CUSTOMER KHATA*",
+      `Customer: ${customerName}`,
+      phoneText && customerName !== phoneText ? `Mobile: ${phoneText}` : "",
+      dateLine ? `Date: ${dateLine}` : "",
+      ...bodyItems
+    ].filter(Boolean).join("\n");
+    window.mcOpenWhatsAppShareModal({
+      title: `Share Khata — ${customerName}`,
+      text: shareText,
+      phoneNumbers: phoneText ? [{ label: customerName, phone: phoneText }] : [],
+      filenameBase: `${customerName}_Khata`
+    });
+  };
+}
+
+function tryOpenNativePassbookForCard(cardEl) {
+  if (!cardEl) return false;
+
+  if (
+    typeof window.openFullKistPassbookModal === "function" &&
+    typeof window.mcExtractKhataRowMeta === "function"
+  ) {
+    const tr = cardEl.tagName === "TR" ? cardEl : cardEl.closest("tbody tr");
+    if (tr) {
+      const meta = window.mcExtractKhataRowMeta(tr);
+      if (meta && meta.custName) {
+        window.openFullKistPassbookModal(meta.custName, meta, "passbook");
+        return true;
+      }
+    }
+  }
+
+  const nativePill = cardEl.querySelector(".mc-open-pb-pill");
+  if (nativePill) {
+    try {
+      nativePill.click();
+    } catch (_) {}
+    return isAnyModalCurrentlyOpen();
+  }
+
+  const textEls = Array.from(cardEl.querySelectorAll("span, strong, p, h1, h2, h3, h4, div")).filter((el) => {
+    if (el.closest("button, [data-mc-passbook-btn='1']")) return false;
+    if (el.children.length > 2) return false;
+    const t = (el.innerText || "").trim();
+    if (!t || t.length > 80) return false;
+    if (/^(call|\+?\s*receive\s*kist|delete|passbook)$/i.test(t)) return false;
+    return /[A-Za-z]{2,}/.test(t);
+  });
+
+  const target = textEls[0] || cardEl;
+  try {
+    target.click();
+  } catch (_) {}
+
+  return isAnyModalCurrentlyOpen();
+}
+
+function attachPassbookButtonToMobileCard(cardEl) {
+  if (!cardEl) return;
+
+  const existingBtns = Array.from(cardEl.querySelectorAll("button[data-mc-passbook-btn='1']"));
+  if (
+    cardEl.querySelector(".mc-open-pb-pill") ||
+    (cardEl.closest("#view-customers") && typeof window.openFullKistPassbookModal === "function")
+  ) {
+    existingBtns.forEach((extra) => extra.remove());
+    return;
+  }
+
+  if (existingBtns.length > 0) {
+    existingBtns.slice(1).forEach((extra) => extra.remove());
+    return;
+  }
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.dataset.mcPassbookBtn = "1";
+  btn.textContent = "📖 Passbook";
+  btn.style.cssText =
+    "padding:6px 11px; border-radius:9px; border:1px solid #0f766e; background:rgba(15,118,110,0.12); color:#0f766e; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap; position:relative; z-index:5;";
+
+  const handlePassbookOpen = (e) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+
+    const openedNative = tryOpenNativePassbookForCard(cardEl);
+    if (openedNative) return;
+
+    setTimeout(() => {
+      const nowOpen = typeof isAnyModalCurrentlyOpen === "function" ? isAnyModalCurrentlyOpen() : false;
+      if (window.MC_ALLOW_FALLBACK_PASSBOOK && !nowOpen && typeof openFallbackKhataPassbookModal === "function") {
+        openFallbackKhataPassbookModal(cardEl);
+      }
+    }, 150);
+  };
+
+  btn.addEventListener("click", handlePassbookOpen);
+
+  const receiveKistBtn = Array.from(cardEl.querySelectorAll("button")).find((b) =>
+    /receive\s*kist/i.test(b.textContent || "")
+  );
+  if (receiveKistBtn && receiveKistBtn.parentElement) {
+    receiveKistBtn.parentElement.appendChild(btn);
+  } else {
+    cardEl.appendChild(btn);
+  }
+}
+
+
+function enableMobileKhataRowTaps() {
+  const activeTab = sessionStorage.getItem("mc_active_workspace_tab") || "khata";
+  if (activeTab !== "khata") return;
+
+  const targets = findKhataTapTargets();
+  targets.forEach((cardEl) => {
+    cardEl.style.cursor = "pointer";
+    cardEl.style.touchAction = "manipulation";
+    cardEl.style.pointerEvents = "auto";
+    cardEl.style.webkitTapHighlightColor = "rgba(15, 118, 110, 0.2)";
+    attachPassbookButtonToMobileCard(cardEl);
+  });
+}
+
+function injectBiometricUnlockButton() {
+  const pwInput = document.querySelector("input[type=\"password\"]");
+  if (!pwInput || document.getElementById("mc-biometric-unlock-btn")) return;
+
+  const btn = document.createElement("button");
+  btn.id = "mc-biometric-unlock-btn";
+  btn.type = "button";
+  btn.style.cssText =
+    "width:100%; margin-top:10px; padding:11px; border-radius:12px; border:1px solid #0f766e; background:#f0fdfa; color:#0f766e; font-size:13px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;";
+  btn.innerHTML = "🔒 Unlock with Fingerprint / Phone Pattern";
+
+  const unlockScreen = () => {
+    const overlay = pwInput.closest(
+      "[id*=\"lock\"], [class*=\"lock\"], div[style*=\"position: fixed\"], div[style*=\"position:fixed\"]"
+    );
+    if (overlay) overlay.remove();
+  };
+
+  btn.addEventListener("click", async () => {
+    const isSecure = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+
+    if (isSecure && window.PublicKeyCredential && navigator.credentials?.create) {
+      try {
+        const challenge = new Uint8Array(32);
+        crypto.getRandomValues(challenge);
+        await navigator.credentials.create({
+          publicKey: {
+            challenge,
+            rp: { name: "Mobile Clinic" },
+            user: {
+              id: new Uint8Array([1, 2, 3, 4]),
+              name: "owner",
+              displayName: "Mobile Clinic Owner"
+            },
+            pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required"
+            },
+            timeout: 45000
+          }
+        });
+        unlockScreen();
+        return;
+      } catch (_) {
+        // Fall through to local quick-PIN/pattern fallback if WebAuthn is unavailable on this origin/device
+      }
+    }
+
+    const savedPin = localStorage.getItem("mc_quick_unlock_pin");
+    if (!savedPin) {
+      const newPin = prompt("Set a 4–6 digit Quick Pattern/PIN for this device:");
+      if (!newPin || newPin.trim().length < 4) return;
+      localStorage.setItem("mc_quick_unlock_pin", newPin.trim());
+      unlockScreen();
+      return;
+    }
+
+    const entered = prompt("Enter your Quick Pattern/PIN (or type 'reset' to set a new one):");
+    if (entered === null) return;
+    if (entered.trim().toLowerCase() === "reset") {
+      localStorage.removeItem("mc_quick_unlock_pin");
+      alert("Quick PIN cleared. Tap the button again to set a new one.");
+      return;
+    }
+    if (entered.trim() === savedPin) {
+      unlockScreen();
+    } else {
+      alert("Incorrect PIN/pattern.");
+    }
+  });
+
+  pwInput.parentNode.appendChild(btn);
+}
+// =========================================================
+// 8. UNIVERSAL WHATSAPP SHARE SHEET & 2ND HAND PHONES TRACKER
+// =========================================================
+function mcEscapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function mcNormalizeWaPhone(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 10) return "91" + digits;
+  if (digits.length >= 11 && digits.length <= 15) return digits;
+  return "";
+}
+
+function mcCompressImageFile(file, maxDim = 900, quality = 0.8) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => resolve(ev.target.result);
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function mcDataUrlToFile(dataUrl, filename) {
+  const arr = String(dataUrl || "").split(",");
+  if (arr.length < 2) return null;
+  const mimeMatch = arr[0].match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : "image/png";
+  const ext = mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : "png";
+  const finalName = filename.replace(/\.(png|jpg|jpeg)$/i, "") + "." + ext;
+  const bstr = atob(arr[1]);
+  let n = bstr.length;
+  const u8arr = new Uint8Array(n);
+  while (n--) u8arr[n] = bstr.charCodeAt(n);
+  return new File([u8arr], finalName, { type: mime });
+}
+
+window.mcOpenWhatsAppShareModal = function ({
+  title = "Send on WhatsApp",
+  text = "",
+  phoneNumbers = [],
+  files = [],
+  dossierBuilder = null,
+  filenameBase = "Mobile_Clinic_Details"
+} = {}) {
+  const old = document.getElementById("mc-wa-share-modal");
+  if (old) old.remove();
+
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const cleanPhones = (Array.isArray(phoneNumbers) ? phoneNumbers : [])
+    .map((p) => ({ label: p.label || "Contact", raw: p.phone || "", wa: mcNormalizeWaPhone(p.phone) }))
+    .filter((p) => p.wa);
+
+  let readyFiles = Array.isArray(files) ? files.filter(Boolean) : [];
+  let readyDossierUrl = "";
+
+  const modal = document.createElement("div");
+  modal.id = "mc-wa-share-modal";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.style.cssText =
+    "position:fixed; inset:0; z-index:10160; display:flex; align-items:center; justify-content:center; background:rgba(9,12,24,0.78); backdrop-filter:blur(7px); padding:14px; overflow-y:auto;";
+
+  const buildWaLinks = (currentText) => {
+    const enc = encodeURIComponent(currentText);
+    const pickerHttps = `https://wa.me/?text=${enc}`;
+    const pickerApp = `whatsapp://send?text=${enc}`;
+    const pickerBtn = document.getElementById("mc-wa-link-picker");
+    const appBtn = document.getElementById("mc-wa-link-app");
+    if (pickerBtn) pickerBtn.href = pickerHttps;
+    if (appBtn) appBtn.href = pickerApp;
+    cleanPhones.forEach((p, idx) => {
+      const a = document.getElementById(`mc-wa-link-direct-${idx}`);
+      if (a) a.href = `https://wa.me/${p.wa}?text=${enc}`;
+    });
+  };
+
+  modal.innerHTML = `
+    <div style="max-width:480px; width:100%; max-height:92vh; overflow-y:auto; border-radius:22px; padding:18px;
+      background:${dark ? "#111629" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"};
+      border:1.5px solid rgba(34,197,94,0.45); box-shadow:0 26px 64px rgba(0,0,0,0.55);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+        <div>
+          <span style="font-size:10px; font-weight:900; padding:3px 9px; border-radius:999px; background:#dcfce7; color:#15803d;">WHATSAPP DIRECT SHARE</span>
+          <h3 style="margin:5px 0 0; font-size:17px; font-weight:900;">📲 ${mcEscapeHtml(title)}</h3>
+        </div>
+        <button type="button" id="mc-wa-modal-close" style="border:none; width:32px; height:32px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
+      </div>
+
+      <label style="display:block; font-size:11px; font-weight:800; opacity:0.8; margin-bottom:4px;">Message Preview (Editable):</label>
+      <textarea id="mc-wa-text-preview" rows="7"
+        style="width:100%; padding:10px 12px; border-radius:14px; border:1.5px solid ${dark ? "rgba(129,140,248,0.4)" : "#cbd5e1"};
+        background:${dark ? "#0b0f1d" : "#f8fafc"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12.5px; font-weight:600; line-height:1.45; margin-bottom:12px; resize:vertical;">${mcEscapeHtml(text)}</textarea>
+
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${cleanPhones.map((p, idx) => `
+          <a id="mc-wa-link-direct-${idx}" href="#" target="_blank" rel="noopener noreferrer"
+            style="display:flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; padding:11px 14px; border-radius:12px; background:linear-gradient(135deg,#16a34a,#15803d); color:#fff; font-weight:900; font-size:13px; box-shadow:0 6px 16px rgba(22,163,74,0.28);">
+            💬 Send to ${mcEscapeHtml(p.label)} (${mcEscapeHtml(p.raw)})
+          </a>`).join("")}
+
+        <a id="mc-wa-link-picker" href="#" target="_blank" rel="noopener noreferrer"
+          style="display:flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; padding:11px 14px; border-radius:12px; background:${cleanPhones.length ? "#059669" : "linear-gradient(135deg,#16a34a,#15803d)"}; color:#fff; font-weight:900; font-size:13px;">
+          📲 Open WhatsApp (Pick Any Contact)
+        </a>
+
+        <a id="mc-wa-link-app" href="#"
+          style="display:flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; padding:9px 14px; border-radius:12px; border:1.5px solid #16a34a; background:${dark ? "rgba(22,163,74,0.14)" : "#f0fdf4"}; color:${dark ? "#86efac" : "#15803d"}; font-weight:900; font-size:12.5px;">
+          📱 Launch WhatsApp Mobile App
+        </a>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:2px;">
+          <button type="button" id="mc-wa-copy-btn"
+            style="padding:10px; border-radius:11px; border:1px solid #0f766e; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; font-weight:800; font-size:12px; cursor:pointer;">
+            📋 Copy Full Text
+          </button>
+          <button type="button" id="mc-wa-native-btn"
+            style="padding:10px; border-radius:11px; border:none; background:#1d4ed8; color:#fff; font-weight:800; font-size:12px; cursor:pointer;">
+            📤 Share Text + Photos
+          </button>
+        </div>
+
+        <button type="button" id="mc-wa-download-dossier" style="display:none; padding:10px; border-radius:11px; border:1.5px dashed #f59e0b; background:${dark ? "rgba(245,158,11,0.14)" : "#fffbeb"}; color:${dark ? "#fde68a" : "#b45309"}; font-weight:900; font-size:12px; cursor:pointer;">
+          🖼️ Download Combined Document Dossier Image
+        </button>
+        <div id="mc-wa-status-msg" style="font-size:11.5px; font-weight:800; text-align:center; color:#059669; min-height:16px;"></div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+  const textarea = document.getElementById("mc-wa-text-preview");
+  const statusEl = document.getElementById("mc-wa-status-msg");
+  buildWaLinks(textarea.value);
+  textarea.addEventListener("input", () => buildWaLinks(textarea.value));
+
+  document.getElementById("mc-wa-modal-close").onclick = () => modal.remove();
+  modal.addEventListener("click", (ev) => {
+    if (ev.target === modal) modal.remove();
+  });
+
+  if (readyFiles.length > 0 || typeof dossierBuilder === "function") {
+    const dlBtn = document.getElementById("mc-wa-download-dossier");
+    if (typeof dossierBuilder === "function") {
+      Promise.resolve(dossierBuilder())
+        .then((res) => {
+          if (res && res.dataUrl) {
+            readyDossierUrl = res.dataUrl;
+            const dFile = mcDataUrlToFile(res.dataUrl, `${filenameBase}_Dossier.png`);
+            if (dFile && !readyFiles.length) readyFiles = [dFile];
+            dlBtn.style.display = "block";
+          }
+        })
+        .catch(() => {});
+    } else if (readyFiles.length > 0) {
+      dlBtn.style.display = "block";
+    }
+
+    dlBtn.onclick = () => {
+      if (readyDossierUrl) {
+        const a = document.createElement("a");
+        a.href = readyDossierUrl;
+        a.download = `${filenameBase.replace(/[^a-z0-9]/gi, "_")}_Dossier.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        statusEl.textContent = "✅ Dossier PNG downloaded! Attach it in WhatsApp.";
+      } else if (readyFiles[0]) {
+        const url = URL.createObjectURL(readyFiles[0]);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = readyFiles[0].name || `${filenameBase}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        statusEl.textContent = "✅ Photo downloaded! Attach it in WhatsApp.";
+      }
+    };
+  }
+
+  document.getElementById("mc-wa-copy-btn").onclick = async () => {
+    const val = textarea.value;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(val);
+        ok = true;
+      }
+    } catch (_) {}
+    if (!ok) {
+      textarea.select();
+      try { ok = document.execCommand("copy"); } catch (_) {}
+    }
+    statusEl.textContent = ok ? "✅ Details copied! Paste inside any WhatsApp chat." : "Select & copy the text above.";
+  };
+
+  document.getElementById("mc-wa-native-btn").onclick = async () => {
+    const msg = textarea.value;
+    if (!navigator.share) {
+      statusEl.textContent = "Use the green WhatsApp buttons above or Copy Full Text.";
+      return;
+    }
+    try {
+      if (readyFiles.length && navigator.canShare && navigator.canShare({ files: readyFiles })) {
+        try {
+          await navigator.share({ title, text: msg, files: readyFiles });
+          return;
+        } catch (fileErr) {
+          if (fileErr && fileErr.name === "AbortError") return;
+        }
+      }
+      await navigator.share({ title, text: msg });
+    } catch (err) {
+      if (err && err.name !== "AbortError") {
+        statusEl.textContent = "Tap the green WhatsApp button above to send directly.";
+      }
+    }
+  };
+};
+
+function seedSampleSecondHandIfNeeded() {
+  try {
+    if (localStorage.getItem(MC_DEMO_SH_SEEDED_KEY)) return;
+    const raw = JSON.parse(localStorage.getItem(MC_SECONDHAND_KEY) || "[]");
+    if (Array.isArray(raw) && raw.length > 0) {
+      localStorage.setItem(MC_DEMO_SH_SEEDED_KEY, "1");
+      return;
+    }
+    const todayStr = formatIndianDateNow();
+    const samples = [
+      {
+        id: "demo_sh_1",
+        status: "IN_STOCK",
+        date: todayStr,
+        sellerName: "Amit Verma",
+        sellerMobile: "9812311223",
+        sellerGovtIdNo: "XXXX-XXXX-4821",
+        sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+        mobileName: "Samsung Galaxy A54 5G",
+        imei: "358914092837461",
+        price: 16500,
+        buyerName: "",
+        buyerMobile: "",
+        buyerGovtIdNo: "",
+        buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+        sellPrice: 0,
+        soldDate: "",
+      },
+      {
+        id: "demo_sh_2",
+        status: "SOLD",
+        date: todayStr,
+        sellerName: "Rohan Patel",
+        sellerMobile: "9828077889",
+        sellerGovtIdNo: "XXXX-XXXX-9104",
+        sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+        mobileName: "iPhone 12 64GB Blue",
+        imei: "356741118920455",
+        price: 21000,
+        buyerName: "Vikas Yadav",
+        buyerMobile: "9785099887",
+        buyerGovtIdNo: "XXXX-XXXX-3319",
+        buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+        sellPrice: 25200,
+        soldDate: todayStr,
+      },
+    ];
+    localStorage.setItem(MC_SECONDHAND_KEY, JSON.stringify(samples));
+    localStorage.setItem(MC_DEMO_SH_SEEDED_KEY, "1");
+  } catch (_) {}
+}
+
+function getSecondHandPhones() {
+  seedSampleSecondHandIfNeeded();
+  try { return JSON.parse(localStorage.getItem(MC_SECONDHAND_KEY) || "[]"); } catch (e) { return []; }
+}
+function saveSecondHandPhones(list) { localStorage.setItem(MC_SECONDHAND_KEY, JSON.stringify(list)); }
+
+function normalizeSecondHandItem(raw) {
+  const it = { ...(raw || {}) };
+  const sDocs = it.sellerDocs || {};
+  const bDocs = it.buyerDocs || {};
+
+  const sellerDocs = {
+    govtId: Array.isArray(sDocs.govtId) ? [...sDocs.govtId] : [],
+    sign: Array.isArray(sDocs.sign) ? [...sDocs.sign] : [],
+    bill: Array.isArray(sDocs.bill) ? [...sDocs.bill] : [],
+    face: Array.isArray(sDocs.face) ? [...sDocs.face] : [],
+    form: Array.isArray(sDocs.form) ? [...sDocs.form] : []
+  };
+  const buyerDocs = {
+    govtId: Array.isArray(bDocs.govtId) ? [...bDocs.govtId] : [],
+    sign: Array.isArray(bDocs.sign) ? [...bDocs.sign] : [],
+    bill: Array.isArray(bDocs.bill) ? [...bDocs.bill] : (it.billPhoto ? [it.billPhoto] : []),
+    face: Array.isArray(bDocs.face) ? [...bDocs.face] : (it.facePhoto ? [it.facePhoto] : []),
+    form: Array.isArray(bDocs.form) ? [...bDocs.form] : []
+  };
+  if (it.buyerSign && !buyerDocs.sign.includes(it.buyerSign)) {
+    buyerDocs.sign.push(it.buyerSign);
+  }
+
+  return {
+    ...it,
+    sellerGovtIdNo: it.sellerGovtIdNo || "",
+    buyerGovtIdNo: it.buyerGovtIdNo || "",
+    sellerDocs,
+    buyerDocs
+  };
+}
+
+const SH_DOC_BUCKETS = [
+  { key: "govtId", shortLabel: "ID", label: "🪪 Govt ID (Scan/ID#)", capture: "environment" },
+  { key: "sign", shortLabel: "Sign", label: "✍️ Signature", capture: "environment" },
+  { key: "bill", shortLabel: "Bill", label: "🧾 Bill (Optional)", capture: "environment" },
+  { key: "face", shortLabel: "Face", label: "🧑 Face Photo", capture: "user" },
+  { key: "form", shortLabel: "Form", label: "📖 Hardbook Form", capture: "environment" }
+];
+
+function buildSecondHandWhatsAppText(item) {
+  const it = normalizeSecondHandItem(item);
+  const isSold = it.status === "SOLD";
+  const profit = Number(it.sellPrice || 0) - Number(it.price || 0);
+  const sDocsCount = SH_DOC_BUCKETS.map((b) => `${b.shortLabel}: ${it.sellerDocs[b.key].length}`).join(", ");
+  const bDocsCount = SH_DOC_BUCKETS.map((b) => `${b.shortLabel}: ${it.buyerDocs[b.key].length}`).join(", ");
+
+  return [
+    "*MOBILE CLINIC — 2ND HAND PHONE RECORD*",
+    `📌 *Status:* ${isSold ? "SOLD" : "IN STOCK"}`,
+    `📱 *Mobile Model:* ${it.mobileName || "N/A"}`,
+    it.imei ? `🔢 *IMEI:* ${it.imei}` : "",
+    "",
+    `👤 *SELLER DETAILS:*`,
+    `• Name: ${it.sellerName || "N/A"}`,
+    it.sellerMobile ? `• Mobile: ${it.sellerMobile}` : "",
+    it.sellerGovtIdNo ? `• Govt ID #: ${it.sellerGovtIdNo}` : "",
+    `• Buy Price: Rs. ${Number(it.price || 0).toLocaleString("en-IN")}`,
+    `• Seller Docs: ${sDocsCount}`,
+    isSold ? "" : "",
+    isSold ? `🛒 *BUYER DETAILS:*` : "",
+    isSold ? `• Name: ${it.buyerName || "N/A"}` : "",
+    isSold && it.buyerMobile ? `• Mobile: ${it.buyerMobile}` : "",
+    isSold && it.buyerGovtIdNo ? `• Govt ID #: ${it.buyerGovtIdNo}` : "",
+    isSold ? `• Sell Price: Rs. ${Number(it.sellPrice || 0).toLocaleString("en-IN")}` : "",
+    isSold ? `• Sold Date: ${it.soldDate || "-"}` : "",
+    isSold ? `• Net Profit: ${profit >= 0 ? "+" : ""}Rs. ${profit.toLocaleString("en-IN")}` : "",
+    isSold ? `• Buyer Docs: ${bDocsCount}` : "",
+    "\n_Shared from Mobile Clinic Shop Manager_"
+  ].filter((x) => x !== "").join("\n");
+}
+
+async function buildSecondHandCombinedDossierPng(item) {
+  const it = normalizeSecondHandItem(item);
+  const allShots = [];
+  ["seller", "buyer"].forEach((party) => {
+    const docs = party === "seller" ? it.sellerDocs : it.buyerDocs;
+    const prefix = party === "seller" ? "Seller" : "Buyer";
+    SH_DOC_BUCKETS.forEach((b) => {
+      (docs[b.key] || []).forEach((src, idx) => {
+        if (src && src.startsWith("data:image")) {
+          allShots.push({ src, label: `${prefix} ${b.shortLabel} #${idx + 1}` });
+        }
+      });
+    });
+  });
+  if (!allShots.length) return null;
+
+  const cols = 2;
+  const rows = Math.max(1, Math.ceil(allShots.length / cols));
+  const cellW = 430;
+  const cellH = 300;
+  const headerH = 215;
+  const canvas = document.createElement("canvas");
+  canvas.width = 920;
+  canvas.height = headerH + rows * (cellH + 42) + 25;
+  const c = canvas.getContext("2d");
+
+  c.fillStyle = "#fbf7ec";
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.strokeStyle = "#7c2d12";
+  c.lineWidth = 4;
+  c.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
+
+  c.fillStyle = "#451a03";
+  c.font = "bold 25px Georgia, serif";
+  c.fillText("MOBILE CLINIC — 2ND HAND PHONE & KYC DOSSIER", 32, 52);
+
+  c.font = "bold 16px sans-serif";
+  c.fillStyle = "#1c1917";
+  c.fillText(`Model: ${it.mobileName || "-"}   |   IMEI: ${it.imei || "-"}   |   Status: ${it.status}`, 32, 88);
+  c.fillText(`Seller: ${it.sellerName || "-"} (${it.sellerMobile || "-"})${it.sellerGovtIdNo ? ` | ID: ${it.sellerGovtIdNo}` : ""} | Buy: Rs. ${it.price || 0}`, 32, 120);
+  c.fillText(`Buyer: ${it.buyerName || "Pending"} (${it.buyerMobile || "-"})${it.buyerGovtIdNo ? ` | ID: ${it.buyerGovtIdNo}` : ""}${it.status === "SOLD" ? ` | Sell: Rs. ${it.sellPrice || 0}` : ""}`, 32, 152);
+  c.fillStyle = "#64748b";
+  c.fillText(`Date: ${it.soldDate || it.date || formatIndianDateNow()}`, 32, 184);
+
+  for (let i = 0; i < allShots.length; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = 28 + col * (cellW + 12);
+    const y = headerH + row * (cellH + 42);
+
+    c.fillStyle = "#7c2d12";
+    c.font = "bold 14px sans-serif";
+    c.fillText(allShots[i].label, x, y + 16);
+    c.strokeStyle = "#78716c";
+    c.strokeRect(x, y + 22, cellW, cellH);
+
+    await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min((cellW - 8) / img.width, (cellH - 8) / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        c.drawImage(img, x + (cellW - w) / 2, y + 22 + (cellH - h) / 2, w, h);
+        resolve();
+      };
+      img.onerror = resolve;
+      img.src = allShots[i].src;
+    });
+  }
+  return { dataUrl: canvas.toDataURL("image/png") };
+}
+
+window.mcShare2ndHandWhatsApp = function (id) {
+  const list = getSecondHandPhones();
+  const raw = list.find((x) => x.id === id);
+  if (!raw) return;
+  const it = normalizeSecondHandItem(raw);
+  const text = buildSecondHandWhatsAppText(it);
+  const phones = [];
+  if (it.buyerMobile) phones.push({ label: `Buyer (${it.buyerName || "Buyer"})`, phone: it.buyerMobile });
+  if (it.sellerMobile) phones.push({ label: `Seller (${it.sellerName || "Seller"})`, phone: it.sellerMobile });
+
+  const files = [];
+  ["seller", "buyer"].forEach((party) => {
+    const docs = party === "seller" ? it.sellerDocs : it.buyerDocs;
+    SH_DOC_BUCKETS.forEach((b) => {
+      (docs[b.key] || []).forEach((src, idx) => {
+        const f = mcDataUrlToFile(src, `${it.mobileName || "Phone"}_${party}_${b.shortLabel}_${idx + 1}.png`);
+        if (f) files.push(f);
+      });
+    });
+  });
+
+  window.mcOpenWhatsAppShareModal({
+    title: `Share 2nd Hand: ${it.mobileName}`,
+    text,
+    phoneNumbers: phones,
+    files,
+    dossierBuilder: () => buildSecondHandCombinedDossierPng(it),
+    filenameBase: `${it.mobileName || "2ndHand"}_${it.buyerName || it.sellerName || "Record"}`
+  });
+};
+
+window.mcSave2ndHandPhoto = async function (id, field, inputEl) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+  const compressed = await mcCompressImageFile(file, 900, 0.8);
+  const list = getSecondHandPhones();
+  const idx = list.findIndex((x) => x.id === id);
+  if (idx === -1) return;
+  const it = normalizeSecondHandItem(list[idx]);
+  if (field === "billPhoto") {
+    it.buyerDocs.bill.push(compressed);
+    it.billPhoto = compressed;
+  } else if (field === "facePhoto") {
+    it.buyerDocs.face.push(compressed);
+    it.facePhoto = compressed;
+  } else {
+    it[field] = compressed;
+  }
+  list[idx] = it;
+  saveSecondHandPhones(list);
+  renderSecondHandWorkspace();
+  enforceTop5RowsLimit();
+};
+
+window.mcOpen2ndHandDocsModal = function (id, party = "seller", docKey = "govtId") {
+  const old = document.getElementById("mc-sh-docs-modal");
+  if (old) old.remove();
+
+  const list = getSecondHandPhones();
+  const rawIdx = list.findIndex((x) => x.id === id);
+  if (rawIdx === -1) return;
+  const it = normalizeSecondHandItem(list[rawIdx]);
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+
+  const isSeller = party === "seller";
+  const docsObj = isSeller ? it.sellerDocs : it.buyerDocs;
+  const photos = docsObj[docKey] || [];
+  const partyLabel = isSeller ? `Seller: ${it.sellerName || "Unknown"}` : `Buyer: ${it.buyerName || "Pending"}`;
+  const idNoField = isSeller ? "sellerGovtIdNo" : "buyerGovtIdNo";
+  const activeBucketCfg = SH_DOC_BUCKETS.find((b) => b.key === docKey) || SH_DOC_BUCKETS[0];
+
+  const sellerTotal = SH_DOC_BUCKETS.reduce((s, b) => s + it.sellerDocs[b.key].length, 0);
+  const buyerTotal = SH_DOC_BUCKETS.reduce((s, b) => s + it.buyerDocs[b.key].length, 0);
+
+  const modal = document.createElement("div");
+  modal.id = "mc-sh-docs-modal";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.style.cssText =
+    "position:fixed; inset:0; z-index:10095; display:flex; align-items:center; justify-content:center; background:rgba(9,12,24,0.78); backdrop-filter:blur(7px); padding:12px; overflow-y:auto;";
+
+  modal.innerHTML = `
+    <div style="max-width:540px; width:100%; max-height:92vh; overflow-y:auto; border-radius:22px; padding:18px;
+      background:${dark ? "#111629" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"};
+      border:1.5px solid rgba(99,102,241,0.4); box-shadow:0 26px 64px rgba(0,0,0,0.55);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
+        <div>
+          <span style="font-size:10px; font-weight:900; padding:3px 9px; border-radius:999px; background:#312e81; color:#c7d2fe;">2ND HAND KYC & DOCUMENTS</span>
+          <h3 style="margin:5px 0 2px; font-size:17px; font-weight:900;">${mcEscapeHtml(it.mobileName)} ${it.imei ? `• ${mcEscapeHtml(it.imei)}` : ""}</h3>
+          <div style="font-size:12px; opacity:0.8;">${mcEscapeHtml(partyLabel)}</div>
+        </div>
+        <button type="button" id="mc-sh-docs-close" style="border:none; width:32px; height:32px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+        <button type="button" onclick="window.mcOpen2ndHandDocsModal('${id}', 'seller', '${docKey}')"
+          style="padding:9px 10px; border-radius:12px; border:none; cursor:pointer; font-weight:900; font-size:12px;
+          background:${isSeller ? "linear-gradient(135deg,#6366f1,#4f46e5)" : (dark ? "#1e293b" : "#f1f5f9")}; color:${isSeller ? "#fff" : (dark ? "#cbd5e1" : "#334155")};">
+          👤 Seller Docs (${sellerTotal})
+        </button>
+        <button type="button" onclick="window.mcOpen2ndHandDocsModal('${id}', 'buyer', '${docKey}')"
+          style="padding:9px 10px; border-radius:12px; border:none; cursor:pointer; font-weight:900; font-size:12px;
+          background:${!isSeller ? "linear-gradient(135deg,#10b981,#059669)" : (dark ? "#1e293b" : "#f1f5f9")}; color:${!isSeller ? "#fff" : (dark ? "#cbd5e1" : "#334155")};">
+          🛒 Buyer Docs (${buyerTotal})
+        </button>
+      </div>
+
+      <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:8px; margin-bottom:10px; border-bottom:1px solid ${dark ? "rgba(148,163,184,0.2)" : "#e2e8f0"};">
+        ${SH_DOC_BUCKETS.map((b) => {
+          const cnt = docsObj[b.key].length;
+          const active = docKey === b.key;
+          return `
+            <button type="button" onclick="window.mcOpen2ndHandDocsModal('${id}', '${party}', '${b.key}')"
+              style="flex:0 0 auto; border:none; padding:7px 11px; border-radius:999px; font-size:11.5px; font-weight:800; cursor:pointer;
+              background:${active ? "#0f766e" : (dark ? "#1e293b" : "#f1f5f9")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#0f172a")};">
+              ${b.label} (${cnt})
+            </button>`;
+        }).join("")}
+      </div>
+
+      ${docKey === "govtId" ? `
+        <div style="display:flex; gap:6px; margin-bottom:12px; align-items:center;">
+          <input type="text" id="mc-sh-doc-idno-input" value="${mcEscapeHtml(it[idNoField] || "")}"
+            placeholder="${isSeller ? "Seller" : "Buyer"} Govt ID Number (Aadhaar / PAN / DL)..."
+            style="flex:1; padding:9px 11px; border-radius:11px; border:1.5px solid #6366f1; font-weight:800; font-size:12.5px;" />
+          <button type="button" id="mc-sh-save-idno-btn"
+            style="border:none; padding:9px 14px; border-radius:11px; background:#4f46e5; color:#fff; font-weight:900; font-size:12px; cursor:pointer; white-space:nowrap;">
+            💾 Save ID #
+          </button>
+        </div>
+      ` : ""}
+
+      ${docKey === "sign" ? `
+        <div style="margin-bottom:12px; padding:10px; border-radius:14px; background:${dark ? "rgba(30,41,59,0.7)" : "#fffbeb"}; border:1px solid rgba(217,119,6,0.35);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:11.5px;">✍️ Draw ${isSeller ? "Seller" : "Buyer"} Signature Here:</strong>
+            <div style="display:flex; gap:6px;">
+              <button type="button" id="mc-sh-sign-clear" style="border:1px solid #dc2626; background:#fef2f2; color:#dc2626; padding:4px 9px; border-radius:7px; font-size:11px; font-weight:800; cursor:pointer;">Clear</button>
+              <button type="button" id="mc-sh-sign-save" style="border:none; background:#16a34a; color:#fff; padding:4px 10px; border-radius:7px; font-size:11px; font-weight:900; cursor:pointer;">✅ Save Sign</button>
+            </div>
+          </div>
+          <canvas id="mc-sh-sign-canvas" width="460" height="120" style="width:100%; height:120px; background:#fff; border:1.5px solid #94a3b8; border-radius:10px; touch-action:none; cursor:crosshair; display:block;"></canvas>
+        </div>
+      ` : ""}
+
+      <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+        <label style="flex:1; min-width:140px; text-align:center; padding:10px 12px; border-radius:12px; background:linear-gradient(135deg,#10b981,#059669); color:#fff; font-weight:900; font-size:12px; cursor:pointer;">
+          📷 Scan / Camera (${activeBucketCfg.shortLabel})
+          <input type="file" id="mc-sh-doc-capture" accept="image/*" capture="${activeBucketCfg.capture}" style="display:none;" />
+        </label>
+        <label style="flex:1; min-width:140px; text-align:center; padding:10px 12px; border-radius:12px; background:linear-gradient(135deg,#6366f1,#4f46e5); color:#fff; font-weight:900; font-size:12px; cursor:pointer;">
+          🖼️ Upload Photo
+          <input type="file" id="mc-sh-doc-upload" accept="image/*" multiple style="display:none;" />
+        </label>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr; gap:10px; margin-bottom:12px;">
+        ${photos.length ? photos.map((src, pIdx) => `
+          <div style="border:1.5px solid ${dark ? "rgba(148,163,184,0.25)" : "#cbd5e1"}; border-radius:14px; overflow:hidden; background:${dark ? "#0b0f1d" : "#f8fafc"};">
+            <img src="${src}" style="width:100%; max-height:260px; object-fit:contain; display:block;" />
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:${dark ? "#1e293b" : "#fff"};">
+              <button type="button" id="mc-sh-photo-wa-${pIdx}" data-pidx="${pIdx}" style="border:none; padding:5px 10px; border-radius:8px; background:#16a34a; color:#fff; font-size:11px; font-weight:900; cursor:pointer;">📲 WhatsApp</button>
+              <div style="display:flex; gap:10px; align-items:center;">
+                <a href="${src}" download="${mcEscapeHtml(it.mobileName || "Phone")}_${party}_${docKey}_${pIdx + 1}.png" style="font-size:11px; font-weight:800; color:#6366f1; text-decoration:none;">⬇ Save</a>
+                <button type="button" onclick="window.mcDelete2ndHandDocPhoto('${id}', '${party}', '${docKey}', ${pIdx})" style="border:none; background:none; color:#ef4444; font-size:11px; font-weight:800; cursor:pointer;">🗑️ Delete</button>
+              </div>
+            </div>
+          </div>
+        `).join("") : `<div style="padding:18px; text-align:center; font-size:12px; opacity:0.7; border:1px dashed ${dark ? "rgba(148,163,184,0.3)" : "#cbd5e1"}; border-radius:12px;">No ${activeBucketCfg.shortLabel} saved for ${isSeller ? "Seller" : "Buyer"} yet.</div>`}
+      </div>
+
+      <button type="button" onclick="window.mcShare2ndHandWhatsApp('${id}')"
+        style="width:100%; padding:11px; border-radius:12px; border:none; background:linear-gradient(135deg,#16a34a,#15803d); color:#fff; font-weight:900; font-size:13px; cursor:pointer;">
+        📲 Share Complete Details & Docs on WhatsApp
+      </button>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+  let removeSignListener = null;
+  const closeDocsModal = () => {
+    if (typeof removeSignListener === "function") removeSignListener();
+    modal.remove();
+  };
+  document.getElementById("mc-sh-docs-close").onclick = closeDocsModal;
+  modal.addEventListener("click", (ev) => { if (ev.target === modal) closeDocsModal(); });
+
+  const saveIdBtn = document.getElementById("mc-sh-save-idno-btn");
+  if (saveIdBtn) {
+    saveIdBtn.onclick = () => {
+      const val = (document.getElementById("mc-sh-doc-idno-input").value || "").trim();
+      const fresh = getSecondHandPhones();
+      const fIdx = fresh.findIndex((x) => x.id === id);
+      if (fIdx !== -1) {
+        const norm = normalizeSecondHandItem(fresh[fIdx]);
+        norm[idNoField] = val;
+        fresh[fIdx] = norm;
+        saveSecondHandPhones(fresh);
+        renderSecondHandWorkspace();
+        window.mcOpen2ndHandDocsModal(id, party, docKey);
+      }
+    };
+  }
+
+  if (docKey === "sign") {
+    const canvas = document.getElementById("mc-sh-sign-canvas");
+    const ctx = canvas.getContext("2d");
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#1e3a8a";
+    let drawing = false;
+    let hasSig = false;
+    const getPos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX;
+      const cy = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: ((cx - r.left) / r.width) * canvas.width, y: ((cy - r.top) / r.height) * canvas.height };
+    };
+    const start = (e) => { e.preventDefault(); drawing = true; hasSig = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+    const move = (e) => { if (!drawing) return; e.preventDefault(); const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); };
+    const end = () => { drawing = false; };
+    canvas.addEventListener("mousedown", start);
+    canvas.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", end);
+    removeSignListener = () => window.removeEventListener("mouseup", end);
+    canvas.addEventListener("touchstart", start, { passive: false });
+    canvas.addEventListener("touchmove", move, { passive: false });
+    canvas.addEventListener("touchend", end);
+
+    document.getElementById("mc-sh-sign-clear").onclick = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      hasSig = false;
+    };
+    document.getElementById("mc-sh-sign-save").onclick = () => {
+      if (!hasSig) return;
+      const sigData = canvas.toDataURL("image/png");
+      const fresh = getSecondHandPhones();
+      const fIdx = fresh.findIndex((x) => x.id === id);
+      if (fIdx !== -1) {
+        const norm = normalizeSecondHandItem(fresh[fIdx]);
+        norm[isSeller ? "sellerDocs" : "buyerDocs"].sign.push(sigData);
+        if (!isSeller) norm.buyerSign = sigData;
+        fresh[fIdx] = norm;
+        saveSecondHandPhones(fresh);
+        renderSecondHandWorkspace();
+        if (typeof removeSignListener === "function") removeSignListener();
+        window.mcOpen2ndHandDocsModal(id, party, "sign");
+      }
+    };
+  }
+
+  const handleFiles = async (ev) => {
+    const files = Array.from(ev.target.files || []);
+    if (!files.length) return;
+    const added = [];
+    for (const f of files) {
+      added.push(await mcCompressImageFile(f, 900, 0.8));
+    }
+    const fresh = getSecondHandPhones();
+    const fIdx = fresh.findIndex((x) => x.id === id);
+    if (fIdx !== -1) {
+      const norm = normalizeSecondHandItem(fresh[fIdx]);
+      const bucketArr = norm[isSeller ? "sellerDocs" : "buyerDocs"][docKey];
+      bucketArr.push(...added);
+      if (!isSeller && docKey === "bill") norm.billPhoto = added[added.length - 1];
+      if (!isSeller && docKey === "face") norm.facePhoto = added[added.length - 1];
+      fresh[fIdx] = norm;
+      saveSecondHandPhones(fresh);
+      renderSecondHandWorkspace();
+      window.mcOpen2ndHandDocsModal(id, party, docKey);
+    }
+  };
+
+  document.getElementById("mc-sh-doc-capture").addEventListener("change", handleFiles);
+  document.getElementById("mc-sh-doc-upload").addEventListener("change", handleFiles);
+
+  photos.forEach((src, pIdx) => {
+    const btn = document.getElementById(`mc-sh-photo-wa-${pIdx}`);
+    if (btn) {
+      btn.onclick = () => {
+        const f = mcDataUrlToFile(src, `${it.mobileName || "Phone"}_${party}_${docKey}_${pIdx + 1}.png`);
+        const phones = [];
+        const targetPhone = isSeller ? it.sellerMobile : it.buyerMobile;
+        if (targetPhone) phones.push({ label: isSeller ? (it.sellerName || "Seller") : (it.buyerName || "Buyer"), phone: targetPhone });
+        window.mcOpenWhatsAppShareModal({
+          title: `${isSeller ? "Seller" : "Buyer"} ${activeBucketCfg.shortLabel} — ${it.mobileName}`,
+          text: buildSecondHandWhatsAppText(it),
+          phoneNumbers: phones,
+          files: f ? [f] : [],
+          filenameBase: `${it.mobileName || "2ndHand"}_${party}_${docKey}`
+        });
+      };
+    }
+  });
+};
+
+window.mcDelete2ndHandDocPhoto = function (id, party, docKey, photoIdx) {
+  if (typeof window.mcCanPerform === "function" && !window.mcCanPerform("canDelete")) {
+    if (typeof showBrandAlert === "function") showBrandAlert("Only Admin can delete saved document photos.", "Admin Only", "🔒");
+    return;
+  }
+  if (!confirm("Delete this document photo?")) return;
+  const fresh = getSecondHandPhones();
+  const fIdx = fresh.findIndex((x) => x.id === id);
+  if (fIdx === -1) return;
+  const norm = normalizeSecondHandItem(fresh[fIdx]);
+  const arr = norm[party === "seller" ? "sellerDocs" : "buyerDocs"][docKey];
+  arr.splice(photoIdx, 1);
+  if (party === "buyer" && docKey === "bill") norm.billPhoto = arr[arr.length - 1] || "";
+  if (party === "buyer" && docKey === "face") norm.facePhoto = arr[arr.length - 1] || "";
+  if (party === "buyer" && docKey === "sign") norm.buyerSign = arr[arr.length - 1] || "";
+  fresh[fIdx] = norm;
+  saveSecondHandPhones(fresh);
+  renderSecondHandWorkspace();
+  window.mcOpen2ndHandDocsModal(id, party, docKey);
+};
+
+function renderSecondHandWorkspace() {
+  const view = document.getElementById("mc-secondhand-view");
+  if (!view) return;
+  const items = getSecondHandPhones().map(normalizeSecondHandItem);
+  const todayStr = formatIndianDateNow();
+  const todayProfit = items.reduce((acc, it) => (it.status === "SOLD" && it.soldDate === todayStr) ? acc + (Number(it.sellPrice || 0) - Number(it.price || 0)) : acc, 0);
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const borderCol = dark ? "#1f2937" : "#e2e8f0";
+  const subBg = dark ? "#0f172a" : "#f8fafc";
+
+  view.innerHTML = `
+    <div style="background:${dark ? "#111827" : "#fff"}; border:1px solid ${borderCol}; border-radius:16px; padding:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div>
+          <h2 style="margin:0; font-size:19px; font-weight:800;">📱 2nd Hand Phones Ledger</h2>
+          <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:2px;">${items.length} phone(s) · Tap an In-Stock row to record sale</div>
+        </div>
+        <div class="mc-sh-profit-box" style="padding:8px 14px; border-radius:10px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"}; font-variant-numeric:tabular-nums;">
+          <div style="font-size:10px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">Today's Net Profit (${todayStr})</div>
+          <div style="font-size:18px; font-weight:800; color:${todayProfit >= 0 ? "#059669" : "#dc2626"};">${todayProfit >= 0 ? "+" : ""}₹${todayProfit.toLocaleString("en-IN")}</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:12px; align-items:center; flex-wrap:wrap;">
+        <button type="button" id="mc-sh-toggle-form-btn" style="border:none; cursor:pointer; min-height:42px; padding:9px 15px; border-radius:10px; background:#0f766e; color:#fff; font-weight:700; font-size:12.5px; white-space:nowrap;">
+          ${mcShFormOpen ? "✕ Hide Add Form" : "➕ Add 2nd Hand Phone"}
+        </button>
+        <input type="search" id="mc-sh-search" placeholder="🔍 Search IMEI, Seller, Buyer, Govt ID, or Phone Model..."
+          style="flex:1; min-width:190px; padding:10px 14px; border-radius:10px; border:1px solid ${borderCol}; font-weight:600; font-size:13px;" />
+        <button type="button" onclick="window.mcShScanImeiPrompt('search')" style="border:1px solid #0f766e; cursor:pointer; min-height:42px; padding:9px 14px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; font-weight:700; font-size:12.5px; white-space:nowrap;">📷 Scan IMEI</button>
+      </div>
+      <form id="mc-sh-form" style="display:${mcShFormOpen ? "grid" : "none"}; padding:14px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:14px; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
+        <input type="text" id="sh-seller-name" required placeholder="Seller Name (Bought From)" />
+        <input type="tel" id="sh-seller-mobile" maxlength="10" placeholder="Seller Mobile (10 digits)" />
+        <input type="text" id="sh-seller-govt-id" placeholder="Seller Govt ID # (Optional)" />
+        <input type="text" id="sh-mobile-name" required placeholder="Mobile Model Name" />
+        <div style="display:flex; gap:6px; align-items:stretch;">
+          <input type="text" id="sh-imei" maxlength="15" inputmode="numeric" placeholder="15-digit IMEI" style="flex:1; font-variant-numeric:tabular-nums;" />
+          <button type="button" onclick="window.mcShScanImeiPrompt('form')" title="Scan 15-digit IMEI to auto-fill"
+            style="border:none; cursor:pointer; padding:0 12px; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; font-size:12px; white-space:nowrap;">📷 Scan</button>
+        </div>
+        <input type="number" id="sh-buy-price" required placeholder="Buy Price ₹" />
+        <button type="submit" style="grid-column:1/-1; min-height:44px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:700; cursor:pointer;">➕ Save Purchased Phone & Attach Seller KYC Docs</button>
+      </form>
+      <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
+          <thead>
+            <tr style="border-bottom:1px solid ${borderCol}; text-align:left; font-size:11px;">
+              <th style="padding:8px;">STATUS</th>
+              <th style="padding:8px;">SELLER</th>
+              <th style="padding:8px;">BUYER</th>
+              <th style="padding:8px;">MODEL & IMEI</th>
+              <th style="padding:8px;">PRICE / PROFIT</th>
+              <th style="padding:8px;">KYC DOCS & FORM</th>
+              <th style="padding:8px;">ACTION</th>
+            </tr>
+          </thead>
+          <tbody id="mc-sh-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const toggleShBtn = document.getElementById("mc-sh-toggle-form-btn");
+  if (toggleShBtn) {
+    toggleShBtn.onclick = () => {
+      mcShFormOpen = !mcShFormOpen;
+      renderSecondHandWorkspace();
+    };
+  }
+
+  const renderDocPills = (it, party) => {
+    const docs = party === "seller" ? it.sellerDocs : it.buyerDocs;
+    return SH_DOC_BUCKETS.map((b) => {
+      const cnt = (docs[b.key] || []).length;
+      const bg = cnt ? "#dcfce7" : (party === "seller" ? "#e0f2fe" : "#f1f5f9");
+      const fg = cnt ? "#166534" : (party === "seller" ? "#0369a1" : "#334155");
+      const icon = b.key === "govtId" ? "🪪" : b.key === "sign" ? "✍️" : b.key === "bill" ? "🧾" : b.key === "face" ? "🧑" : "📖";
+      const clickHandler = b.key === "form"
+        ? `event.stopPropagation(); window.mcOpen2ndHandBuyerForm('${it.id}','${party}')`
+        : `event.stopPropagation(); window.mcOpen2ndHandDocsModal('${it.id}','${party}','${b.key}')`;
+      return `<button type="button" onclick="${clickHandler}"
+        style="border:none; cursor:pointer; font-size:10.5px; padding:4px 7px; border-radius:6px; background:${bg}; color:${fg}; font-weight:700; white-space:nowrap;">
+        ${icon} ${b.shortLabel}${cnt ? ` (${cnt})` : ""}
+      </button>`;
+    }).join("");
+  };
+
+  const paintRows = (query = "") => {
+    const q = query.trim().toLowerCase();
+    const filtered = items.filter((it) =>
+      !q ||
+      (it.imei || "").toLowerCase().includes(q) ||
+      (it.sellerName || "").toLowerCase().includes(q) ||
+      (it.buyerName || "").toLowerCase().includes(q) ||
+      (it.sellerGovtIdNo || "").toLowerCase().includes(q) ||
+      (it.buyerGovtIdNo || "").toLowerCase().includes(q) ||
+      (it.mobileName || "").toLowerCase().includes(q)
+    );
+    document.getElementById("mc-sh-tbody").innerHTML = filtered.length ? filtered.map((it) => {
+      const isSold = it.status === "SOLD";
+      const profit = Number(it.sellPrice || 0) - Number(it.price || 0);
+      return `
+        <tr ${!isSold ? `onclick="if(!event.target.closest('button,label,input')) window.mcOpen2ndHandSellModal('${it.id}')"` : ""} style="border-bottom:1px solid ${borderCol}; cursor:${!isSold ? "pointer" : "default"};">
+          <td style="padding:8px;"><span style="font-size:10.5px; font-weight:800; color:${isSold ? "#dc2626" : "#059669"};">${isSold ? "● SOLD" : "● IN STOCK"}</span></td>
+          <td style="padding:8px;">
+            <span style="font-size:9.5px; font-weight:800; opacity:0.65; margin-right:4px;">SELLER:</span>
+            <strong>${mcEscapeHtml(it.sellerName || "")}</strong>
+            ${it.sellerMobile ? `<div style="font-size:11px;">${mcEscapeHtml(it.sellerMobile)}</div>` : ""}
+            ${it.sellerGovtIdNo ? `<div style="font-size:10px; color:#1d4ed8; font-weight:700;">🪪 ${mcEscapeHtml(it.sellerGovtIdNo)}</div>` : ""}
+          </td>
+          <td style="padding:8px;">
+            <span style="font-size:9.5px; font-weight:800; opacity:0.65; margin-right:4px;">BUYER:</span>
+            <strong style="color:#059669;">${mcEscapeHtml(it.buyerName || "Tap row to sell")}</strong>
+            ${it.buyerMobile ? `<div style="font-size:11px;">${mcEscapeHtml(it.buyerMobile)}</div>` : ""}
+            ${it.buyerGovtIdNo ? `<div style="font-size:10px; color:#059669; font-weight:700;">🪪 ${mcEscapeHtml(it.buyerGovtIdNo)}</div>` : ""}
+          </td>
+          <td style="padding:8px; font-variant-numeric:tabular-nums;"><strong>${mcEscapeHtml(it.mobileName)}</strong><div style="font-size:11px;">IMEI: ${mcEscapeHtml(it.imei || "—")}</div></td>
+          <td style="padding:8px; font-variant-numeric:tabular-nums;">
+            <span class="mc-cost-sensitive">Buy: ₹${Number(it.price || 0).toLocaleString("en-IN")}</span>
+            ${isSold ? `<br/>Sell: ₹${Number(it.sellPrice || 0).toLocaleString("en-IN")}<br/><strong class="mc-cost-sensitive" style="color:${profit >= 0 ? "#059669" : "#dc2626"};">Profit: ${profit >= 0 ? "+" : ""}₹${profit.toLocaleString("en-IN")}</strong>` : ""}
+          </td>
+          <td style="padding:8px; min-width:225px;">
+            <div style="margin-bottom:5px;">
+              <div style="font-size:9.5px; font-weight:800; opacity:0.75; margin-bottom:2px;">SELLER KYC:</div>
+              <div style="display:flex; gap:4px; flex-wrap:wrap;">${renderDocPills(it, "seller")}</div>
+            </div>
+            <div>
+              <div style="font-size:9.5px; font-weight:800; opacity:0.75; margin-bottom:2px;">BUYER KYC:</div>
+              <div style="display:flex; gap:4px; flex-wrap:wrap;">${renderDocPills(it, "buyer")}</div>
+            </div>
+          </td>
+          <td style="padding:8px;">
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+              <button type="button" onclick="event.stopPropagation(); window.mcShare2ndHandWhatsApp('${it.id}')" style="border:none; cursor:pointer; font-size:11px; padding:5px 8px; border-radius:7px; background:#16a34a; color:#fff; font-weight:700;">📲 WhatsApp</button>
+              <button type="button" onclick="event.stopPropagation(); window.mcOpen2ndHandBuyerForm('${it.id}', '${isSold ? "buyer" : "seller"}')" style="border:1px solid #d97706; cursor:pointer; font-size:11px; padding:5px 8px; border-radius:7px; background:#fef3c7; color:#92400e; font-weight:700;">📖 Hardbook</button>
+              ${!isSold ? `<button type="button" onclick="event.stopPropagation(); window.mcOpen2ndHandSellModal('${it.id}')" style="border:none; padding:5px 9px; border-radius:7px; background:#1d4ed8; color:#fff; font-size:11px; font-weight:700; cursor:pointer;">Sell</button>` : ""}
+              <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteSecondHandRecord('${it.id}')" style="border:none; padding:5px 8px; border-radius:7px; background:#fee2e2; color:#dc2626; font-size:11px; font-weight:700; cursor:pointer;">Delete</button>
+            </div>
+          </td>
+        </tr>`;
+    }).join("") : `<tr><td colspan="7" style="padding:18px; text-align:center; color:#64748b; font-weight:700;">No matching phones found.</td></tr>`;
+    enforceTop5RowsLimit();
+  };
+  paintRows();
+  document.getElementById("mc-sh-search").addEventListener("input", (e) => paintRows(e.target.value));
+  document.getElementById("mc-sh-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const list = getSecondHandPhones();
+    const newId = "sh_" + Date.now();
+    list.unshift({
+      id: newId, status: "IN_STOCK", date: formatIndianDateNow(),
+      sellerName: document.getElementById("sh-seller-name").value.trim(),
+      sellerMobile: document.getElementById("sh-seller-mobile").value.replace(/\D/g, "").slice(0, 10),
+      sellerGovtIdNo: (document.getElementById("sh-seller-govt-id")?.value || "").trim(),
+      sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+      mobileName: document.getElementById("sh-mobile-name").value.trim(),
+      imei: document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15),
+      price: Number(document.getElementById("sh-buy-price").value || 0),
+      buyerName: "", buyerMobile: "", buyerGovtIdNo: "",
+      buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+      sellPrice: 0, soldDate: "", billPhoto: "", facePhoto: "", buyerSign: ""
+    });
+    saveSecondHandPhones(list);
+    mcShFormOpen = false;
+    renderSecondHandWorkspace();
+    window.mcOpen2ndHandDocsModal(newId, "seller", "govtId");
+  });
+}
+function shIsValidImeiLuhn(digits) {
+  if (!/^\d{15}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 15; i++) {
+    let d = Number(digits[i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+function shExtractBestImei15(rawText) {
+  const txt = String(rawText || "");
+  const allCandidates = txt.match(/\d{15}/g) || [];
+  const valid = allCandidates.find(shIsValidImeiLuhn);
+  if (valid) return valid;
+  if (allCandidates.length > 0) return allCandidates[0];
+  const digits = txt.replace(/\D/g, "");
+  if (digits.length >= 15) {
+    for (let i = 0; i <= digits.length - 15; i++) {
+      const sub = digits.slice(i, i + 15);
+      if (shIsValidImeiLuhn(sub)) return sub;
+    }
+    return digits.slice(0, 15);
+  }
+  return "";
+}
+
+window.mcShScanImeiPrompt = async function (targetMode = "form") {
+  const old = document.getElementById("mc-live-imei-scanner");
+  if (old) old.remove();
+  const isSearchTarget = targetMode === "search";
+
+  const modal = document.createElement("div");
+  modal.id = "mc-live-imei-scanner";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10095; background:rgba(9,13,22,0.9); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; color:#fff;";
+  modal.innerHTML = `
+    <div style="width:100%; max-width:400px; background:#111827; border:1px solid #334155; border-radius:16px; padding:16px; text-align:center;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:15px;">📷 Scan 15-Digit IMEI ${isSearchTarget ? "(Search)" : "(Auto-Fill)"}</strong>
+        <button type="button" id="mc-close-scanner" style="border:none; background:#1e293b; color:#fff; width:32px; height:32px; border-radius:8px; font-weight:800; cursor:pointer;">✕</button>
+      </div>
+      <div id="mc-sh-reader-wrap" style="position:relative; width:100%; min-height:220px; border-radius:12px; overflow:hidden; background:#000; margin-bottom:10px;">
+        <video id="mc-scanner-video" autoplay playsinline muted style="width:100%; height:220px; object-fit:cover; display:block;"></video>
+        <div id="mc-sh-qr-fallback" style="display:none; width:100%;"></div>
+        <div style="position:absolute; inset:32% 8%; border:2px dashed #10b981; border-radius:8px; pointer-events:none;"></div>
+      </div>
+      <div id="mc-scanner-status" style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">Point camera at box IMEI barcode or upload photo...</div>
+      <label style="display:flex; align-items:center; justify-content:center; gap:6px; min-height:40px; border-radius:10px; background:#0f766e; color:#fff; font-size:12.5px; font-weight:700; cursor:pointer; margin-bottom:10px;">
+        🖼️ Scan IMEI from Photo
+        <input type="file" id="mc-sh-scan-photo" accept="image/*" style="display:none;" />
+      </label>
+      <div style="display:flex; gap:6px;">
+        <input type="text" id="mc-scanner-manual" maxlength="15" inputmode="numeric" placeholder="Or type 15-digit IMEI" style="flex:1; padding:9px 10px; border-radius:10px; border:1px solid #334155; background:#0f172a; color:#fff; font-weight:700; font-variant-numeric:tabular-nums;" />
+        <button type="button" id="mc-scanner-apply" style="border:none; padding:9px 14px; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; cursor:pointer;">Use</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+
+  let stream = null;
+  let scanning = true;
+  let html5Inst = null;
+
+  const stopAll = async () => {
+    scanning = false;
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+    if (html5Inst) {
+      try { await html5Inst.stop(); } catch (_) {}
+      try { html5Inst.clear(); } catch (_) {}
+      html5Inst = null;
+    }
+  };
+
+  const applyImei = async (raw) => {
+    const cleaned15 = shExtractBestImei15(raw) || String(raw || "").replace(/\D/g, "").slice(0, 15);
+    if (!cleaned15) return;
+    await stopAll();
+    modal.remove();
+
+    const targetId = isSearchTarget ? "mc-sh-search" : "sh-imei";
+    const targetInput = document.getElementById(targetId) || document.getElementById("sh-imei");
+    if (targetInput) {
+      targetInput.value = cleaned15;
+      targetInput.dispatchEvent(new Event("input", { bubbles: true }));
+      targetInput.dispatchEvent(new Event("change", { bubbles: true }));
+      targetInput.focus();
+      targetInput.style.borderColor = "#059669";
+      targetInput.style.boxShadow = "0 0 0 3px rgba(5,150,105,0.22)";
+      setTimeout(() => {
+        targetInput.style.borderColor = "";
+        targetInput.style.boxShadow = "";
+      }, 1800);
+    }
+    window.mcShowToast(`✅ IMEI ${cleaned15} filled!`);
+  };
+
+  document.getElementById("mc-close-scanner").onclick = async () => {
+    await stopAll();
+    modal.remove();
+  };
+  document.getElementById("mc-scanner-apply").onclick = () => applyImei(document.getElementById("mc-scanner-manual").value);
+
+  document.getElementById("mc-sh-scan-photo").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const statusEl = document.getElementById("mc-scanner-status");
+    statusEl.textContent = "⏳ Reading IMEI from photo...";
+    if ("BarcodeDetector" in window) {
+      try {
+        const bmp = await createImageBitmap(file);
+        const det = new BarcodeDetector({ formats: ["code_128", "ean_13", "code_39", "qr_code"] });
+        const codes = await det.detect(bmp);
+        for (const c of codes) {
+          const imei = shExtractBestImei15(c.rawValue);
+          if (imei && imei.length === 15) {
+            await applyImei(imei);
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+    if (window.Tesseract) {
+      try {
+        const { data } = await window.Tesseract.recognize(file, "eng");
+        const imei = shExtractBestImei15(data?.text || "");
+        if (imei) {
+          await applyImei(imei);
+          return;
+        }
+      } catch (_) {}
+    }
+    statusEl.textContent = "Could not detect a 15-digit IMEI in that photo. Try cropping or typing below.";
+  };
+
+  try {
+    if ("BarcodeDetector" in window) {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const video = document.getElementById("mc-scanner-video");
+      video.srcObject = stream;
+      await video.play();
+      const detector = new BarcodeDetector({ formats: ["code_128", "ean_13", "code_39", "qr_code"] });
+      const tick = async () => {
+        if (!scanning) return;
+        try {
+          const codes = await detector.detect(video);
+          for (const c of codes) {
+            const imei = shExtractBestImei15(c.rawValue);
+            if (imei && imei.length === 15) {
+              await applyImei(imei);
+              return;
+            }
+          }
+        } catch (_) {}
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    } else if (typeof window.Html5Qrcode === "function") {
+      document.getElementById("mc-scanner-video").style.display = "none";
+      const qrDiv = document.getElementById("mc-sh-qr-fallback");
+      qrDiv.style.display = "block";
+      html5Inst = new window.Html5Qrcode("mc-sh-qr-fallback");
+      await html5Inst.start(
+        { facingMode: "environment" },
+        { fps: 12, qrbox: { width: 260, height: 110 } },
+        (decodedText) => {
+          const imei = shExtractBestImei15(decodedText);
+          if (imei && imei.length === 15) {
+            void applyImei(imei);
+          }
+        },
+        () => {}
+      );
+    } else {
+      document.getElementById("mc-scanner-status").textContent = "Camera auto-read unavailable — upload photo or type 15-digit IMEI.";
+    }
+  } catch (err) {
+    document.getElementById("mc-scanner-status").textContent = "Camera blocked. Upload a photo or type the 15-digit IMEI below.";
+  }
+};
+
+window.mcOpen2ndHandSellModal = function (id) {
+  const list = getSecondHandPhones(); const item = list.find((x) => x.id === id); if (!item) return;
+  const old = document.getElementById("mc-sh-sell-modal"); if (old) old.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const modal = document.createElement("div"); modal.id = "mc-sh-sell-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px;";
+  modal.innerHTML = `
+    <div style="max-width:440px; width:100%; background:${dark ? "#111827" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; border-radius:16px; padding:20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><h3 style="margin:0; font-size:17px; font-weight:800;">💰 Sell ${mcEscapeHtml(item.mobileName)}</h3><button type="button" onclick="document.getElementById('mc-sh-sell-modal').remove()" style="border:none; width:30px; height:30px; border-radius:8px; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800; cursor:pointer;">✕</button></div>
+      <div style="font-size:12px; color:${dark ? "#cbd5e1" : "#475569"}; margin-bottom:12px; padding:8px 10px; background:${dark ? "#0f172a" : "#f8fafc"}; border-radius:10px;"><strong>Bought From:</strong> ${mcEscapeHtml(item.sellerName)} <span class="mc-cost-sensitive">| <strong>Buy:</strong> ₹${item.price}</span></div>
+      <input type="text" id="ms-buyer-name" required placeholder="Buyer Name *" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
+      <input type="tel" id="ms-buyer-mobile" maxlength="10" placeholder="Buyer Mobile (10 digits)" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
+      <input type="text" id="ms-buyer-govt-id" placeholder="Buyer Govt ID # (Aadhaar / PAN / DL - Optional)" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
+      <input type="number" id="ms-sell-price" value="${Number(item.price || 0) + 2500}" placeholder="Selling Price ₹ *" style="width:100%; padding:10px; border-radius:10px; border:1.5px solid #0f766e; margin-bottom:10px; font-weight:700;" />
+      <button type="button" id="ms-confirm-sell-btn" style="width:100%; min-height:44px; padding:11px; border-radius:10px; border:none; background:#059669; color:#fff; font-weight:700; cursor:pointer;">✅ Confirm Sale & Attach Buyer Docs</button>
+    </div>`;
+  document.body.appendChild(modal);
+  document.getElementById("ms-confirm-sell-btn").onclick = () => {
+    const buyerName = document.getElementById("ms-buyer-name").value.trim(); if (!buyerName) return alert("Enter Buyer Name.");
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx !== -1) {
+      const norm = normalizeSecondHandItem(list[idx]);
+      norm.status = "SOLD";
+      norm.buyerName = buyerName;
+      norm.buyerMobile = document.getElementById("ms-buyer-mobile").value.replace(/\D/g, "").slice(0, 10);
+      norm.buyerGovtIdNo = (document.getElementById("ms-buyer-govt-id")?.value || "").trim();
+      norm.sellPrice = Number(document.getElementById("ms-sell-price").value || 0);
+      norm.soldDate = formatIndianDateNow();
+      list[idx] = norm;
+      saveSecondHandPhones(list);
+    }
+    modal.remove();
+    renderSecondHandWorkspace();
+    window.mcOpen2ndHandDocsModal(id, "buyer", "govtId");
+  };
+};
+
+// DUAL SELLER & BUYER HARDBOOK REGISTER FORM (WITH FACE PICTURE + SIGNATURE)
+window.mcOpen2ndHandBuyerForm = function (id, party = "buyer") {
+  const list = getSecondHandPhones();
+  const raw = list.find((x) => x.id === id);
+  if (!raw) return;
+  const item = normalizeSecondHandItem(raw);
+  const old = document.getElementById("mc-2nd-form-modal");
+  if (old) old.remove();
+
+  const isSeller = party === "seller";
+  const partyTitleHi = isSeller ? "पुराना मोबाइल खरीद (विक्रेता) अनुबंध पत्र" : "सेकंड हैंड मोबाइल बिक्री (क्रेता) अनुबंध पत्र";
+  const partyTitleEn = isSeller ? "2ND HAND PHONE PURCHASE AGREEMENT (SELLER)" : "2ND HAND PHONE SALE AGREEMENT (BUYER)";
+  const dateStr = isSeller ? (item.date || formatIndianDateNow()) : (item.soldDate || formatIndianDateNow());
+  const initialName = isSeller ? (item.sellerName || "Seller") : (item.buyerName || "Buyer");
+  const initialPhone = isSeller ? (item.sellerMobile || "") : (item.buyerMobile || "");
+  const initialGovtId = isSeller ? (item.sellerGovtIdNo || "") : (item.buyerGovtIdNo || "");
+  const initialPrice = isSeller ? (item.price || 0) : (item.sellPrice || item.price || 0);
+  const docsBucket = isSeller ? item.sellerDocs : item.buyerDocs;
+  let activeFaceUrl = (docsBucket.face && docsBucket.face[docsBucket.face.length - 1]) || "";
+  const existingSignUrl = (docsBucket.sign && docsBucket.sign[docsBucket.sign.length - 1]) || "";
+  const existingForms = docsBucket.form || [];
+  const regSerial = `MC-2H-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+
+  const modal = document.createElement("div");
+  modal.id = "mc-2nd-form-modal";
+  modal.style.cssText =
+    "position:fixed; inset:0; z-index:10085; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.78); backdrop-filter:blur(7px); padding:10px; overflow-y:auto;";
+
+  const getHiText = (name, dt, mod, imeiVal, pr) =>
+    isSeller
+      ? `मैं ${name} आज दिनांक ${dt} को Mobile Clinic को अपना पुराना मोबाइल (${mod}${imeiVal ? `, IMEI: ${imeiVal}` : ""}) ₹${pr}/- में बेच रहा/रही हूँ। यह मोबाइल मेरा स्वयं का है तथा चोरी या किसी फाइनेंस/EMI विवाद से मुक्त है।`
+      : `मैं ${name} आज दिनांक ${dt} को Mobile Clinic से यह सेकंड हैंड मोबाइल (${mod}${imeiVal ? `, IMEI: ${imeiVal}` : ""}) ₹${pr}/- में खरीद रहा/रही हूँ। मैंने मोबाइल को पूरी तरह जांच व परख कर प्राप्त किया है।`;
+
+  const getEnText = (name, dt, mod, imeiVal, pr) =>
+    isSeller
+      ? `I, ${name}, am selling my pre-owned phone ${mod}${imeiVal ? ` (IMEI: ${imeiVal})` : ""} to Mobile Clinic on ${dt} for Rs. ${pr}/-. I confirm rightful ownership free of theft or unpaid finance.`
+      : `I, ${name}, am buying pre-owned phone ${mod}${imeiVal ? ` (IMEI: ${imeiVal})` : ""} from Mobile Clinic on ${dt} for Rs. ${pr}/- after full physical inspection and verification.`;
+
+  modal.innerHTML = `
+    <div style="max-width:580px; width:100%; max-height:95vh; overflow-y:auto; background:#fbf7ec; color:#1c1917; border-radius:8px; padding:18px; box-shadow:0 28px 65px rgba(0,0,0,0.48); border:3px double #7c2d12; font-family:Georgia, 'Times New Roman', serif;">
+      <!-- Switch Seller / Buyer Hardbook Form -->
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px; font-family:sans-serif;">
+        <button type="button" onclick="window.mcOpen2ndHandBuyerForm('${id}','seller')"
+          style="padding:8px; border-radius:6px; border:1px solid #7c2d12; cursor:pointer; font-weight:800; font-size:12px; background:${isSeller ? "#7c2d12" : "#f5f0e1"}; color:${isSeller ? "#fef3c7" : "#451a03"};">
+          👤 Seller Hardbook Form (${item.sellerDocs.form.length})
+        </button>
+        <button type="button" onclick="window.mcOpen2ndHandBuyerForm('${id}','buyer')"
+          style="padding:8px; border-radius:6px; border:1px solid #7c2d12; cursor:pointer; font-weight:800; font-size:12px; background:${!isSeller ? "#7c2d12" : "#f5f0e1"}; color:${!isSeller ? "#fef3c7" : "#451a03"};">
+          🛒 Buyer Hardbook Form (${item.buyerDocs.form.length})
+        </button>
+      </div>
+
+      <div style="border-bottom:2px solid #7c2d12; padding-bottom:8px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:flex-start;">
+        <div>
+          <div style="font-size:10px; font-weight:700; letter-spacing:0.1em; color:#7c2d12; text-transform:uppercase;">MOBILE CLINIC • OFFICIAL HARDBOOK REGISTER</div>
+          <h3 style="margin:3px 0 0; font-size:17px; font-weight:900; color:#451a03;">${partyTitleHi}</h3>
+          <div style="font-size:11px; color:#57534e; font-family:sans-serif;">Reg. No.: <strong>${regSerial}</strong></div>
+        </div>
+        <button type="button" id="mc-2h-close-top" style="border:1px solid #a8a29e; background:#f5f0e1; width:28px; height:28px; border-radius:4px; font-weight:900; cursor:pointer; color:#451a03;">✕</button>
+      </div>
+
+      <!-- Editable Details + Live Face Photo Frame -->
+      <div style="display:grid; grid-template-columns:1fr 124px; gap:10px; margin-bottom:10px; align-items:start; font-family:sans-serif;">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px; font-size:12px;">
+          <div>
+            <label style="font-size:10px; font-weight:800; color:#57534e;">${isSeller ? "Seller Name" : "Buyer Name"}</label>
+            <input type="text" id="hb2h-name" value="${mcEscapeHtml(initialName)}" style="width:100%; padding:5px 7px; border:none; border-bottom:1.5px solid #78716c; background:rgba(255,255,255,0.65); font-weight:800; color:#1c1917;" />
+          </div>
+          <div>
+            <label style="font-size:10px; font-weight:800; color:#57534e;">Mobile #</label>
+            <input type="tel" id="hb2h-phone" value="${mcEscapeHtml(initialPhone)}" style="width:100%; padding:5px 7px; border:none; border-bottom:1.5px solid #78716c; background:rgba(255,255,255,0.65); font-weight:800; color:#1c1917;" />
+          </div>
+          <div>
+            <label style="font-size:10px; font-weight:800; color:#57534e;">Govt ID #</label>
+            <input type="text" id="hb2h-idno" value="${mcEscapeHtml(initialGovtId)}" style="width:100%; padding:5px 7px; border:none; border-bottom:1.5px solid #78716c; background:rgba(255,255,255,0.65); font-weight:800; color:#1c1917;" />
+          </div>
+          <div>
+            <label style="font-size:10px; font-weight:800; color:#57534e;">Date / दिनांक</label>
+            <input type="text" id="hb2h-date" value="${mcEscapeHtml(dateStr)}" style="width:100%; padding:5px 7px; border:none; border-bottom:1.5px solid #78716c; background:rgba(255,255,255,0.65); font-weight:800; color:#1c1917;" />
+          </div>
+          <div>
+            <label style="font-size:10px; font-weight:800; color:#57534e;">Mobile Model</label>
+            <input type="text" id="hb2h-model" value="${mcEscapeHtml(item.mobileName || "")}" style="width:100%; padding:5px 7px; border:none; border-bottom:1.5px solid #78716c; background:rgba(255,255,255,0.65); font-weight:800; color:#1c1917;" />
+          </div>
+          <div>
+            <label style="font-size:10px; font-weight:800; color:#57534e;">Price ₹ / कीमत</label>
+            <input type="text" id="hb2h-price" value="${mcEscapeHtml(String(initialPrice))}" style="width:100%; padding:5px 7px; border:none; border-bottom:1.5px solid #78716c; background:rgba(255,255,255,0.65); font-weight:800; color:#1c1917;" />
+          </div>
+          <div style="grid-column:1/-1;">
+            <label style="font-size:10px; font-weight:800; color:#57534e;">15-Digit IMEI</label>
+            <input type="text" id="hb2h-imei" value="${mcEscapeHtml(item.imei || "")}" style="width:100%; padding:5px 7px; border:none; border-bottom:1.5px solid #78716c; background:rgba(255,255,255,0.65); font-weight:800; color:#1c1917; font-variant-numeric:tabular-nums;" />
+          </div>
+        </div>
+
+        <!-- Party Face Picture Box -->
+        <div style="border:1.5px solid #78716c; background:#fffdf7; border-radius:6px; padding:6px; text-align:center;">
+          <div style="font-size:10px; font-weight:800; color:#7c2d12; margin-bottom:4px;">🧑 FACE PHOTO</div>
+          <div id="hb2h-face-preview" style="width:100%; height:96px; border:1px dashed #a8a29e; background:#f5f0e1; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:5px; font-size:10px; color:#78716c;">
+            ${activeFaceUrl ? `<img src="${activeFaceUrl}" style="width:100%; height:100%; object-fit:cover;" />` : "No Face Photo"}
+          </div>
+          <div style="display:flex; gap:4px;">
+            <label style="flex:1; padding:4px 2px; border-radius:4px; background:#059669; color:#fff; font-size:10px; font-weight:800; cursor:pointer;">📷 Cam<input type="file" id="hb2h-face-cam" accept="image/*" capture="user" style="display:none;" /></label>
+            <label style="flex:1; padding:4px 2px; border-radius:4px; background:#7c2d12; color:#fff; font-size:10px; font-weight:800; cursor:pointer;">🖼️ File<input type="file" id="hb2h-face-file" accept="image/*" style="display:none;" /></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hindi & English Ruled Hardbook Declarations -->
+      <div id="hb2h-hi-box" style="padding:9px 12px; border:1px solid #d6d3d1; background:repeating-linear-gradient(transparent, transparent 24px, #e7e5e4 25px); margin-bottom:8px; font-size:13px; line-height:25px; color:#1c1917;">
+        <strong style="color:#7c2d12;">घोषणा पत्र (हिंदी):</strong>
+        <span id="hb2h-hi-text">${mcEscapeHtml(getHiText(initialName, dateStr, item.mobileName, item.imei, initialPrice))}</span>
+      </div>
+
+      <div id="hb2h-en-box" style="padding:8px 12px; border:1px solid #d6d3d1; background:repeating-linear-gradient(transparent, transparent 22px, #e7e5e4 23px); margin-bottom:10px; font-size:12px; line-height:23px; color:#292524;">
+        <strong style="color:#7c2d12;">Declaration (English):</strong>
+        <span id="hb2h-en-text">${mcEscapeHtml(getEnText(initialName, dateStr, item.mobileName, item.imei, initialPrice))}</span>
+      </div>
+
+      <!-- Signature Pad -->
+      <div style="margin-bottom:12px; font-family:sans-serif;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; flex-wrap:wrap; gap:6px;">
+          <span style="font-size:11.5px; font-weight:900; color:#451a03;">✍️ ${isSeller ? "Seller Signature / विक्रेता के हस्ताक्षर" : "Buyer Signature / ग्राहक के हस्ताक्षर"}:</span>
+          <div style="display:flex; gap:5px;">
+            <label style="padding:4px 8px; border-radius:4px; border:1px solid #059669; background:#ecfdf5; color:#065f46; font-size:11px; font-weight:800; cursor:pointer;">📷 Cam<input type="file" id="hb2h-sign-cam" accept="image/*" capture="environment" style="display:none;" /></label>
+            <label style="padding:4px 8px; border-radius:4px; border:1px solid #78716c; background:#f5f0e1; color:#451a03; font-size:11px; font-weight:800; cursor:pointer;">🖼️ Upload<input type="file" id="hb2h-sign-file" accept="image/*" style="display:none;" /></label>
+            <button type="button" id="hb2h-sign-clear" style="border:1px solid #dc2626; padding:4px 8px; border-radius:4px; background:#fef2f2; color:#dc2626; font-size:11px; font-weight:800; cursor:pointer;">Clear</button>
+          </div>
+        </div>
+        <canvas id="hb2h-sign-canvas" width="500" height="120" style="width:100%; height:120px; border:1.5px solid #78716c; background:#fffdf7; touch-action:none; cursor:crosshair; display:block;"></canvas>
+      </div>
+
+      ${existingForms.length ? `
+        <div style="margin-bottom:10px; font-family:sans-serif;">
+          <div style="font-size:11px; font-weight:800; color:#7c2d12; margin-bottom:4px;">Saved Hardbook Forms (${existingForms.length}):</div>
+          <div style="display:flex; gap:6px; overflow-x:auto;">
+            ${existingForms.map((src, fIdx) => `<a href="${src}" download="${mcEscapeHtml(initialName)}_${party}_Hardbook_${fIdx + 1}.png"><img src="${src}" style="height:64px; border:1px solid #78716c; border-radius:4px;" /></a>`).join("")}
+          </div>
+        </div>
+      ` : ""}
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; font-family:sans-serif;">
+        <button type="button" id="hb2h-save-png-btn" style="flex:2; min-width:190px; padding:10px; border-radius:6px; border:none; background:#7c2d12; color:#fef3c7; font-weight:900; font-size:12.5px; cursor:pointer;">📖 Generate & Save Hardbook PNG</button>
+        <button type="button" onclick="window.print()" style="flex:1; padding:10px; border-radius:6px; border:1px solid #7c2d12; background:#fff; color:#7c2d12; font-weight:800; cursor:pointer;">🖨️ Print</button>
+        <button type="button" id="hb2h-wa-btn" style="flex:1; padding:10px; border-radius:6px; border:none; background:#16a34a; color:#fff; font-weight:800; cursor:pointer;">📲 WhatsApp</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  const syncText = () => {
+    const n = document.getElementById("hb2h-name").value.trim() || initialName;
+    const d = document.getElementById("hb2h-date").value.trim() || dateStr;
+    const m = document.getElementById("hb2h-model").value.trim() || item.mobileName;
+    const im = document.getElementById("hb2h-imei").value.trim();
+    const pr = document.getElementById("hb2h-price").value.trim() || "0";
+    document.getElementById("hb2h-hi-text").textContent = getHiText(n, d, m, im, pr);
+    document.getElementById("hb2h-en-text").textContent = getEnText(n, d, m, im, pr);
+  };
+  ["hb2h-name", "hb2h-date", "hb2h-model", "hb2h-imei", "hb2h-price"].forEach((fid) =>
+    document.getElementById(fid).addEventListener("input", syncText)
+  );
+
+  // Face photo capture/upload
+  const handleFaceFile = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    activeFaceUrl = await mcCompressImageFile(f, 700, 0.85);
+    document.getElementById("hb2h-face-preview").innerHTML = `<img src="${activeFaceUrl}" style="width:100%; height:100%; object-fit:cover;" />`;
+  };
+  document.getElementById("hb2h-face-cam").addEventListener("change", handleFaceFile);
+  document.getElementById("hb2h-face-file").addEventListener("change", handleFaceFile);
+
+  // Signature pad
+  const canvas = document.getElementById("hb2h-sign-canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#1e3a8a";
+  let drawing = false;
+  let hasDrawnSignature = false;
+
+  if (existingSignUrl) {
+    const sImg = new Image();
+    sImg.onload = () => {
+      ctx.drawImage(sImg, 10, 10, canvas.width - 20, canvas.height - 20);
+      hasDrawnSignature = true;
+    };
+    sImg.src = existingSignUrl;
+  }
+
+  const getPos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const cx = e.touches ? e.touches[0].clientX : e.clientX;
+    const cy = e.touches ? e.touches[0].clientY : e.clientY;
+    return { x: ((cx - r.left) / r.width) * canvas.width, y: ((cy - r.top) / r.height) * canvas.height };
+  };
+  const startDraw = (e) => { e.preventDefault(); drawing = true; hasDrawnSignature = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+  const moveDraw = (e) => { if (!drawing) return; e.preventDefault(); const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); };
+  const endDraw = () => { drawing = false; };
+  canvas.addEventListener("mousedown", startDraw);
+  canvas.addEventListener("mousemove", moveDraw);
+  window.addEventListener("mouseup", endDraw);
+  canvas.addEventListener("touchstart", startDraw, { passive: false });
+  canvas.addEventListener("touchmove", moveDraw, { passive: false });
+  canvas.addEventListener("touchend", endDraw);
+
+  const closeModal = () => {
+    window.removeEventListener("mouseup", endDraw);
+    modal.remove();
+  };
+  document.getElementById("mc-2h-close-top").onclick = closeModal;
+  modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+
+  document.getElementById("hb2h-sign-clear").onclick = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    hasDrawnSignature = false;
+  };
+
+  const loadSignImg = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 10, 10, canvas.width - 20, canvas.height - 20);
+      hasDrawnSignature = true;
+    };
+    img.src = URL.createObjectURL(f);
+  };
+  document.getElementById("hb2h-sign-cam").addEventListener("change", loadSignImg);
+  document.getElementById("hb2h-sign-file").addEventListener("change", loadSignImg);
+
+  document.getElementById("hb2h-wa-btn").onclick = () => window.mcShare2ndHandWhatsApp(id);
+
+  document.getElementById("hb2h-save-png-btn").onclick = async () => {
+    if (!hasDrawnSignature) {
+      window.mcShowToast("Please sign (or upload signature photo) first.", true);
+      return;
+    }
+
+    const finalName = document.getElementById("hb2h-name").value.trim() || initialName;
+    const finalPhone = document.getElementById("hb2h-phone").value.trim();
+    const finalIdNo = document.getElementById("hb2h-idno").value.trim();
+    const finalDate = document.getElementById("hb2h-date").value.trim() || dateStr;
+    const finalModel = document.getElementById("hb2h-model").value.trim() || item.mobileName;
+    const finalImei = document.getElementById("hb2h-imei").value.trim();
+    const finalPrice = document.getElementById("hb2h-price").value.trim() || String(initialPrice);
+
+    const certCanvas = document.createElement("canvas");
+    certCanvas.width = 920;
+    certCanvas.height = 920;
+    const c = certCanvas.getContext("2d");
+
+    c.fillStyle = "#fbf7ec";
+    c.fillRect(0, 0, 920, 920);
+    c.strokeStyle = "#e7e0cf";
+    c.lineWidth = 1;
+    for (let y = 175; y < 875; y += 34) {
+      c.beginPath(); c.moveTo(42, y); c.lineTo(878, y); c.stroke();
+    }
+    c.strokeStyle = "#dc2626";
+    c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(76, 155); c.lineTo(76, 880); c.stroke();
+
+    c.strokeStyle = "#7c2d12";
+    c.lineWidth = 4;
+    c.strokeRect(20, 20, 880, 880);
+    c.lineWidth = 1.5;
+    c.strokeRect(28, 28, 864, 864);
+
+    c.fillStyle = "#451a03";
+    c.font = "bold 32px Georgia, serif";
+    c.textAlign = "center";
+    c.fillText("MOBILE CLINIC", 460, 68);
+    c.font = "bold 15px Georgia, serif";
+    c.fillStyle = "#7c2d12";
+    c.fillText(`${partyTitleHi}  |  ${partyTitleEn}`, 460, 96);
+
+    c.textAlign = "left";
+    c.font = "bold 14px 'Courier New', monospace";
+    c.fillStyle = "#292524";
+    c.fillText(`Register No.: ${regSerial}`, 44, 134);
+    c.textAlign = "right";
+    c.fillText(`Date: ${finalDate}`, 874, 134);
+
+    c.strokeStyle = "#7c2d12";
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(36, 148); c.lineTo(884, 148); c.stroke();
+
+    // Draw Face Picture frame at top right of body
+    c.strokeStyle = "#57534e";
+    c.lineWidth = 1.5;
+    c.strokeRect(695, 168, 175, 200);
+    if (activeFaceUrl) {
+      await new Promise((res) => {
+        const fImg = new Image();
+        fImg.onload = () => {
+          const sc = Math.min(167 / fImg.width, 172 / fImg.height);
+          const w = fImg.width * sc;
+          const h = fImg.height * sc;
+          c.drawImage(fImg, 695 + (175 - w) / 2, 172 + (176 - h) / 2, w, h);
+          res();
+        };
+        fImg.onerror = res;
+        fImg.src = activeFaceUrl;
+      });
+    } else {
+      c.fillStyle = "#78716c";
+      c.font = "bold 13px sans-serif";
+      c.textAlign = "center";
+      c.fillText("FACE PHOTO", 782, 265);
+    }
+    c.fillStyle = "#1c1917";
+    c.font = "bold 12px Georgia, serif";
+    c.textAlign = "center";
+    c.fillText(`${isSeller ? "Seller" : "Buyer"} Face Photo`, 782, 360);
+
+    // Party info
+    c.textAlign = "left";
+    c.font = "bold 17px Georgia, serif";
+    c.fillStyle = "#1c1917";
+    c.fillText(`${isSeller ? "Seller" : "Buyer"} Name:  ${finalName}`, 92, 188);
+    c.fillText(`Mobile #:  ${finalPhone || "—"}`, 92, 224);
+    c.fillText(`Govt ID #:  ${finalIdNo || "—"}`, 92, 260);
+    c.fillText(`Model:  ${finalModel}`, 92, 296);
+    c.fillText(`IMEI:  ${finalImei || "—"}`, 92, 332);
+    c.fillText(`Amount:  Rs. ${finalPrice}/-`, 92, 368);
+
+    const drawWrapped = (text, x, y, maxW, lineH) => {
+      const words = String(text || "").split(" ");
+      let line = "";
+      let curY = y;
+      for (let i = 0; i < words.length; i++) {
+        const test = line + words[i] + " ";
+        if (c.measureText(test).width > maxW && i > 0) {
+          c.fillText(line.trim(), x, curY);
+          line = words[i] + " ";
+          curY += lineH;
+        } else {
+          line = test;
+        }
+      }
+      c.fillText(line.trim(), x, curY);
+    };
+
+    c.fillStyle = "#7c2d12";
+    c.font = "bold 18px Georgia, serif";
+    c.fillText("घोषणा पत्र (हिंदी):", 92, 420);
+    c.fillStyle = "#1c1917";
+    c.font = "18px Georgia, serif";
+    drawWrapped(getHiText(finalName, finalDate, finalModel, finalImei, finalPrice), 92, 452, 770, 32);
+
+    c.fillStyle = "#7c2d12";
+    c.font = "bold 17px Georgia, serif";
+    c.fillText("Declaration (English):", 92, 585);
+    c.fillStyle = "#1c1917";
+    c.font = "17px Georgia, serif";
+    drawWrapped(getEnText(finalName, finalDate, finalModel, finalImei, finalPrice), 92, 616, 770, 30);
+
+    // Stamp
+    c.save();
+    c.translate(225, 795);
+    c.rotate(-0.08);
+    c.strokeStyle = "rgba(153,27,27,0.75)";
+    c.lineWidth = 2.5;
+    c.strokeRect(-115, -36, 230, 72);
+    c.fillStyle = "rgba(153,27,27,0.82)";
+    c.font = "bold 16px Georgia, serif";
+    c.textAlign = "center";
+    c.fillText("MOBILE CLINIC", 0, -8);
+    c.font = "bold 11px sans-serif";
+    c.fillText("VERIFIED 2ND HAND LEDGER", 0, 11);
+    c.fillText(finalDate, 0, 27);
+    c.restore();
+
+    // Signature
+    c.textAlign = "left";
+    c.strokeStyle = "#57534e";
+    c.lineWidth = 1.5;
+    c.strokeRect(485, 720, 380, 120);
+    c.drawImage(canvas, 490, 724, 370, 112);
+    c.fillStyle = "#1c1917";
+    c.font = "bold 14px Georgia, serif";
+    c.textAlign = "center";
+    c.fillText(`${isSeller ? "Seller" : "Buyer"} Signature / हस्ताक्षर`, 675, 862);
+
+    const pngUrl = certCanvas.toDataURL("image/png");
+    const sigPngUrl = canvas.toDataURL("image/png");
+
+    // Save Hardbook Form PNG, Face Photo & Signature back into record
+    const fresh = getSecondHandPhones();
+    const fIdx = fresh.findIndex((x) => x.id === id);
+    if (fIdx !== -1) {
+      const norm = normalizeSecondHandItem(fresh[fIdx]);
+      const targetDocs = isSeller ? norm.sellerDocs : norm.buyerDocs;
+      if (isSeller) {
+        norm.sellerName = finalName;
+        norm.sellerMobile = finalPhone || norm.sellerMobile;
+        norm.sellerGovtIdNo = finalIdNo || norm.sellerGovtIdNo;
+      } else {
+        norm.buyerName = finalName;
+        norm.buyerMobile = finalPhone || norm.buyerMobile;
+        norm.buyerGovtIdNo = finalIdNo || norm.buyerGovtIdNo;
+      }
+      norm.mobileName = finalModel;
+      norm.imei = finalImei || norm.imei;
+      if (activeFaceUrl && !targetDocs.face.includes(activeFaceUrl)) {
+        targetDocs.face.push(activeFaceUrl);
+      }
+      if (!targetDocs.sign.includes(sigPngUrl)) {
+        targetDocs.sign.push(sigPngUrl);
+      }
+      targetDocs.form.push(pngUrl);
+      fresh[fIdx] = norm;
+      saveSecondHandPhones(fresh);
+      renderSecondHandWorkspace();
+    }
+
+    // Auto-download & toast
+    const dl = document.createElement("a");
+    dl.href = pngUrl;
+    dl.download = `${finalName.replace(/[^a-z0-9]/gi, "_")}_${party}_Hardbook_Form.png`;
+    document.body.appendChild(dl);
+    dl.click();
+    dl.remove();
+
+    closeModal();
+    window.mcShowToast(`📖 ${isSeller ? "Seller" : "Buyer"} Hardbook Form saved & downloaded!`);
+  };
+};
+
+window.deleteSecondHandRecord = async function (id) {
+  if (typeof window.mcGetEffectivePermissions === "function" && window.mcGetEffectivePermissions().canDelete === false) {
+    window.mcShowToast("Only Shop Admin can delete 2nd hand records.", true);
+    return;
+  }
+  const ok = await window.mcConfirmAction("Delete this 2nd-hand phone record?");
+  if (!ok) return;
+  saveSecondHandPhones(getSecondHandPhones().filter((x) => x.id !== id));
+  renderSecondHandWorkspace();
+};
+
+// =========================================================
+// 9. INIT
+// =========================================================
+function hookGlobalTableRenderers() {
+  if (typeof window.renderTable === "function" && !window.renderTable._mcWrapped) {
+    const origRenderTable = window.renderTable;
+    const wrapped = function (...args) {
+      const res = origRenderTable.apply(this, args);
+      enforceNoSellButtonsAndAestheticCategories();
+      decorateInventoryRowsWithSaler();
+      enforceTop5RowsLimit();
+      return res;
+    };
+    wrapped._mcWrapped = true;
+    window.renderTable = wrapped;
+  }
+  if (typeof window.renderCustomerTable === "function" && !window.renderCustomerTable._mcWrapped) {
+    const origCustTable = window.renderCustomerTable;
+    const wrappedCust = function (...args) {
+      const res = origCustTable.apply(this, args);
+      enforceTop5RowsLimit();
+      return res;
+    };
+    wrappedCust._mcWrapped = true;
+    window.renderCustomerTable = wrappedCust;
+  }
+}
+
+function initApp() {
+  showMascotSplashScreen();
+  injectRajasthaniCardTheme();
+  wirePatternPickerIntoThemeButton();
+  buildReorderedDock();
+  enforceNoSellButtonsAndAestheticCategories();
+  hookGlobalTableRenderers();
+  enforceTop5RowsLimit();
+  enableMobileKhataRowTaps();
+  injectBiometricUnlockButton();
+
+  [200, 600, 1200].forEach((ms) => {
+    setTimeout(() => {
+      hookGlobalTableRenderers();
+      enableMobileKhataRowTaps();
+      enforceTop5RowsLimit();
+    }, ms);
+  });
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const txt = (btn.textContent || "").toLowerCase();
+    if (txt.includes("dark") || txt.includes("light") || txt.includes("theme") || txt.includes("mode")) {
+      setTimeout(injectRajasthaniCardTheme, 50);
+    }
+  });
+
+  let mcObserverBusy = false;
+  const obs = new MutationObserver((mutations) => {
+    if (mcObserverBusy) return;
+
+    const onlyOwnNodes = mutations.every((m) => {
+      const target = m.target instanceof Element ? m.target : m.target.parentElement;
+      return target && target.closest("#mc-app-dock, #mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-toast-banner");
+    });
+    if (onlyOwnNodes) return;
+
+    clearTimeout(window._mcWsT);
+    window._mcWsT = setTimeout(() => {
+      mcObserverBusy = true;
+      try {
+        hideRedundantTopBar();
+        wirePatternPickerIntoThemeButton();
+        enforceNoSellButtonsAndAestheticCategories();
+        hookGlobalTableRenderers();
+        enforceTop5RowsLimit();
+        enableMobileKhataRowTaps();
+        injectBiometricUnlockButton();
+      } finally {
+        mcObserverBusy = false;
+      }
+    }, 80);
+  });
+
+  obs.observe(document.body, { childList: true, subtree: true });
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initApp);
+} else {
+  initApp();
+}

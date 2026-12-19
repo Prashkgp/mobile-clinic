@@ -1,0 +1,658 @@
+// Dedicated Customer Khata, Interest EMI Schedule, Month/Year Filter & IMEI Module
+let customerRecords = [];
+window.customerRecords = customerRecords;
+let customerFilter = "all"; // 'all', 'pending', or 'monthly'
+
+function syncCustomerRecordsGlobal() {
+  window.customerRecords = customerRecords;
+}
+
+function escapeCustAttr(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function mcFindCustomerRecord(recId = null, customerName = "") {
+  if (recId !== null && recId !== undefined && recId !== "") {
+    const byId = customerRecords.find((r) => String(r.id) === String(recId));
+    if (byId) return byId;
+  }
+  const cleanName = String(customerName || "").trim().toLowerCase();
+  if (cleanName) {
+    return (
+      customerRecords.find(
+        (r) => String(r.customer_name || "").trim().toLowerCase() === cleanName
+      ) || null
+    );
+  }
+  return null;
+}
+window.mcFindCustomerRecord = mcFindCustomerRecord;
+
+const customerForm = document.getElementById("customer-form");
+const customerList = document.getElementById("customer-list");
+
+function toggleCustomerForm(forceOpen) {
+  if (!customerForm) return;
+  const openNow = typeof forceOpen === "boolean" ? forceOpen : customerForm.classList.contains("hidden");
+  customerForm.classList.toggle("hidden", !openNow);
+  const btn = document.getElementById("mc-toggle-cust-form-btn");
+  if (btn) btn.textContent = openNow ? "✕ Hide Form" : "+ New Sale";
+}
+
+function buildSampleKhataRecords() {
+  const now = new Date();
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const isoToday = now.toISOString();
+  return [
+    {
+      id: -101,
+      _isSample: true,
+      sale_date: isoToday,
+      customer_name: "Ramesh Yadav",
+      customer_phone: "9812033445",
+      item_name: "Samsung Galaxy A35 5G",
+      imei: "358112098765432",
+      sold_price: 24000,
+      kist_remaining: 12000,
+      interest_rate: 10,
+      total_kists: 6,
+      kists_paid: 3,
+      monthly_kist_amount: 4000,
+      start_month: ym,
+      last_kist_paid_date: null
+    },
+    {
+      id: -102,
+      _isSample: true,
+      sale_date: isoToday,
+      customer_name: "Deepak Soni",
+      customer_phone: "9828099112",
+      item_name: "OnePlus Nord CE 4",
+      imei: "359445012349876",
+      sold_price: 25200,
+      kist_remaining: 8400,
+      interest_rate: 8,
+      total_kists: 6,
+      kists_paid: 4,
+      monthly_kist_amount: 4200,
+      start_month: ym,
+      last_kist_paid_date: null
+    },
+    {
+      id: -103,
+      _isSample: true,
+      sale_date: isoToday,
+      customer_name: "Monika Sharma",
+      customer_phone: "9785011224",
+      item_name: "Redmi Note 13 Pro",
+      imei: "352988076543210",
+      sold_price: 19500,
+      kist_remaining: 6500,
+      interest_rate: 0,
+      total_kists: 3,
+      kists_paid: 2,
+      monthly_kist_amount: 3250,
+      start_month: ym,
+      last_kist_paid_date: null
+    },
+    {
+      id: -104,
+      _isSample: true,
+      sale_date: isoToday,
+      customer_name: "Suresh Kumar",
+      customer_phone: "9414055667",
+      item_name: "Vivo V30 Pro 5G",
+      imei: "354612099887766",
+      sold_price: 28500,
+      kist_remaining: 0,
+      interest_rate: 0,
+      total_kists: 1,
+      kists_paid: 1,
+      monthly_kist_amount: 0,
+      start_month: ym,
+      last_kist_paid_date: isoToday.split("T")[0]
+    }
+  ];
+}
+
+// Helper: Convert "YYYY-MM" string to total month index (year * 12 + monthIndex)
+function monthToIndex(ymStr) {
+  if (!ymStr || !ymStr.includes("-")) return null;
+  const [y, m] = ymStr.split("-").map(Number);
+  return y * 12 + (m - 1);
+}
+
+// Helper: Format "2027-05" into "May 2027"
+function formatMonthYear(ymStr) {
+  if (!ymStr || !ymStr.includes("-")) return "—";
+  const [y, m] = ymStr.split("-").map(Number);
+  const dateObj = new Date(y, m - 1, 1);
+  return dateObj.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+}
+
+// Helper: Compute end month string "YYYY-MM" given start_month and total_kists
+function getEndMonthStr(startMonth, totalKists) {
+  const startIdx = monthToIndex(startMonth);
+  if (startIdx === null) return "—";
+  const endIdx = startIdx + Math.max(1, Number(totalKists)) - 1;
+  const endYear = Math.floor(endIdx / 12);
+  const endMonth = String((endIdx % 12) + 1).padStart(2, "0");
+  return `${endYear}-${endMonth}`;
+}
+
+// Helper: Check if a customer has an active Kist in a specific "YYYY-MM" (e.g. "2027-05")
+function hasKistInSelectedMonth(rec, targetYM) {
+  if (Number(rec.kist_remaining) <= 0) return false;
+  if (!targetYM) return true;
+
+  const targetIdx = monthToIndex(targetYM);
+  const startIdx = monthToIndex(rec.start_month);
+
+  // If record has a Kist schedule, check if targetYM falls within [start_month .. end_month]
+  if (startIdx !== null) {
+    const totalK = Math.max(1, Number(rec.total_kists || 1));
+    const endIdx = startIdx + totalK - 1;
+    if (targetIdx < startIdx || targetIdx > endIdx) return false;
+  }
+
+  // Also hide if they already paid their Kist during that exact selected month
+  if (rec.last_kist_paid_date && rec.last_kist_paid_date.startsWith(targetYM)) {
+    return false;
+  }
+
+  return true;
+}
+
+// Live EMI / Interest Calculator in New Customer Form
+function updateKistPreview() {
+  const previewBox = document.getElementById("kist-live-preview");
+  if (!previewBox) return;
+
+  const cashPrice = Number(document.getElementById("cust-sold-price").value) || 0;
+  const downPayment = Number(document.getElementById("cust-paid-now").value) || 0;
+  const interestRate = Number(document.getElementById("cust-interest").value) || 0;
+  const totalKists = Math.max(1, Number(document.getElementById("cust-total-kists").value) || 1);
+  const startMonth = document.getElementById("cust-start-month").value;
+
+  const principal = Math.max(0, cashPrice - downPayment);
+  const interestAmount = Math.round((principal * interestRate) / 100);
+  const totalKistBalance = principal + interestAmount;
+  const perMonthKist = totalKistBalance > 0 ? Math.ceil(totalKistBalance / totalKists) : 0;
+
+  if (principal === 0) {
+    previewBox.innerHTML = `✅ <strong>Full Cash Sale:</strong> No Kist remaining (₹0 due).`;
+    return;
+  }
+
+  const scheduleText = startMonth
+    ? ` | Schedule: <strong>${formatMonthYear(startMonth)} → ${formatMonthYear(getEndMonthStr(startMonth, totalKists))}</strong>`
+    : "";
+
+  previewBox.innerHTML = `
+    📊 <strong>Loan Principal:</strong> ${formatINR(principal)} + 
+    <strong>Interest (${interestRate}%):</strong> ${formatINR(interestAmount)} = 
+    <strong>Total Kist Balance:</strong> ${formatINR(totalKistBalance)}<br>
+    🗓️ <strong>${totalKists} Kists</strong> of <strong>${formatINR(perMonthKist)} / month</strong>${scheduleText}
+  `;
+}
+
+// Set default month buttons & hidden inputs to current YYYY-MM on page load
+function initDefaultMonths() {
+  const now = new Date();
+  const currentYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+  const startInput = document.getElementById("cust-start-month");
+  const filterInput = document.getElementById("filter-month-input");
+
+  if (startInput && !startInput.value) {
+    setMonthFieldValue("cust-start-month", "cust-start-month-btn", currentYM);
+  }
+  if (filterInput && !filterInput.value) {
+    setMonthFieldValue("filter-month-input", "filter-month-btn", currentYM);
+  }
+}
+
+// 1. SWITCH BETWEEN MAIN TABS (INVENTORY vs CUSTOMER REGISTER)
+function switchMainView(view) {
+  const invView = document.getElementById("view-inventory");
+  const custView = document.getElementById("view-customers");
+  const navInv = document.getElementById("nav-inventory");
+  const navCust = document.getElementById("nav-customers");
+
+  if (view === "inventory") {
+    invView.classList.remove("hidden");
+    custView.classList.add("hidden");
+    navInv.classList.add("active");
+    navCust.classList.remove("active");
+  } else {
+    invView.classList.add("hidden");
+    custView.classList.remove("hidden");
+    navInv.classList.remove("active");
+    navCust.classList.add("active");
+    initDefaultMonths();
+    populateCustomerItemSuggestions();
+    loadCustomerRecords();
+  }
+}
+
+function populateCustomerItemSuggestions() {
+  const datalist = document.getElementById("customer-item-datalist");
+  if (!datalist || typeof inventory === "undefined") return;
+
+  datalist.innerHTML = "";
+  inventory.forEach((item) => {
+    const option = document.createElement("option");
+    option.value = item.name;
+    datalist.appendChild(option);
+  });
+}
+
+// 2. LOAD ALL CUSTOMER RECORDS FROM SUPABASE (OR SAMPLE TEST DATA WHEN EMPTY)
+async function loadCustomerRecords() {
+  customerList.innerHTML = `<tr><td colspan="6" style="text-align:center;">⏳ Loading customer register...</td></tr>`;
+
+  const { data, error } = await db
+    .from("customer_sales")
+    .select("*")
+    .order("sale_date", { ascending: false });
+
+  if (error || !Array.isArray(data) || data.length === 0) {
+    if (error) console.warn("Using sample Khata records:", error.message || error);
+    customerRecords = buildSampleKhataRecords();
+    syncCustomerRecordsGlobal();
+    renderCustomerTable();
+    return;
+  }
+
+  customerRecords = data;
+  syncCustomerRecordsGlobal();
+  renderCustomerTable();
+}
+
+// 3. TOGGLE FILTER ("ALL RECORDS", "KIST PENDING", OR "FILTER BY MONTH")
+function setCustomerFilter(filterType) {
+  customerFilter = filterType;
+
+  document.getElementById("cust-filter-all")?.classList.toggle("active", filterType === "all");
+  document.getElementById("cust-filter-pending")?.classList.toggle("active", filterType === "pending");
+  document.getElementById("cust-filter-monthly")?.classList.toggle("active", filterType === "monthly");
+
+  const monthPickerBar = document.getElementById("month-picker-bar");
+  if (monthPickerBar) {
+    monthPickerBar.classList.toggle("hidden", filterType !== "monthly");
+  }
+
+  renderCustomerTable();
+}
+
+// 4. RENDER CUSTOMER & IMEI TABLE
+function renderCustomerTable() {
+  customerList.innerHTML = "";
+  const query = (document.getElementById("customer-search")?.value || "").toLowerCase().trim();
+  const selectedMonthYM = document.getElementById("filter-month-input")?.value || "";
+
+  const pendingRecords = customerRecords.filter((rec) => Number(rec.kist_remaining) > 0);
+  const monthlyRecords = customerRecords.filter((rec) =>
+    hasKistInSelectedMonth(rec, selectedMonthYM)
+  );
+
+  // Show summary banner ONLY on "Kist Pending" or "Filter by Month"
+  const kistBanner = document.getElementById("kist-summary-banner");
+  if (kistBanner) {
+    if (customerFilter === "all") {
+      kistBanner.classList.add("hidden");
+    } else {
+      kistBanner.classList.remove("hidden");
+      const activeList = customerFilter === "monthly" ? monthlyRecords : pendingRecords;
+      const totalDue = activeList.reduce((sum, rec) => sum + Number(rec.kist_remaining), 0);
+
+      document.getElementById("kist-banner-label").innerHTML =
+        customerFilter === "monthly"
+          ? `Customers with Kist in <strong>${formatMonthYear(selectedMonthYM)}</strong>: <strong>${activeList.length}</strong>`
+          : `Customers with Pending Kist: <strong>${activeList.length}</strong>`;
+
+      document.getElementById("total-kist-due").textContent = formatINR(totalDue);
+    }
+  }
+
+  let recordsToShow = customerRecords;
+  if (customerFilter === "pending") {
+    recordsToShow = pendingRecords;
+  } else if (customerFilter === "monthly") {
+    recordsToShow = monthlyRecords;
+  }
+
+  if (query) {
+    recordsToShow = recordsToShow.filter((rec) => {
+      const matchName = rec.customer_name.toLowerCase().includes(query);
+      const matchPhone = rec.customer_phone && rec.customer_phone.toLowerCase().includes(query);
+      const matchItem = rec.item_name.toLowerCase().includes(query);
+      const matchImei = rec.imei && rec.imei.toLowerCase().includes(query);
+      return matchName || matchPhone || matchItem || matchImei;
+    });
+  }
+
+  if (recordsToShow.length === 0) {
+    customerList.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#64748b;">No matching customer records for this filter.</td></tr>`;
+    return;
+  }
+
+  recordsToShow.forEach((rec) => {
+    const due = Number(rec.kist_remaining);
+    const hasDue = due > 0;
+    const totalK = Number(rec.total_kists || 1);
+    const paidK = Number(rec.kists_paid || 0);
+    const kistsLeft = Math.max(0, totalK - paidK);
+    const rate = Number(rec.interest_rate || 0);
+    const perMonth = Number(rec.monthly_kist_amount || 0);
+
+    const formattedDate = new Date(rec.sale_date).toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric"
+    });
+
+    const row = document.createElement("tr");
+    if (hasDue) row.classList.add("low-stock");
+    row.dataset.customerId = String(rec.id);
+    row.dataset.customerName = String(rec.customer_name || "");
+
+    const callButton = rec.customer_phone
+      ? `<a href="tel:${rec.customer_phone.replace(/\s+/g, "")}" class="call-btn" title="Call ${rec.customer_name}">📞 Call</a>`
+      : "";
+
+    const scheduleRange = rec.start_month
+      ? `${formatMonthYear(rec.start_month)} → ${formatMonthYear(getEndMonthStr(rec.start_month, totalK))}`
+      : "";
+
+    const planDetails = hasDue
+      ? `<span class="plan-subtext">
+           ${kistsLeft} of ${totalK} Kists left (${formatINR(perMonth)}/mo) • ${rate}% Interest
+           ${scheduleRange ? `<br>🗓️ ${scheduleRange}` : ""}
+         </span>`
+      : `<span class="plan-subtext">${rate}% Interest • Completed</span>`;
+
+    row.innerHTML = `
+      <td style="white-space: nowrap;">${formattedDate}</td>
+      <td>
+        <strong>${rec.customer_name}</strong>
+        ${rec.customer_phone ? `<br><small style="color:var(--muted);">📞 ${rec.customer_phone}</small>` : ""}
+      </td>
+      <td>
+        <strong>${rec.item_name}</strong>
+        ${rec.imei ? `<br><span class="imei-pill">IMEI: ${rec.imei}</span>` : ""}
+      </td>
+      <td>
+        <strong>${formatINR(rec.sold_price)}</strong>
+        ${planDetails}
+      </td>
+      <td>
+        <span class="badge ${hasDue ? "badge-low" : "badge-ok"}">
+          ${hasDue ? `⏳ Due: ${formatINR(due)}` : "✅ Paid Full"}
+        </span>
+      </td>
+      <td>
+        <div class="action-group">
+          ${callButton}
+          ${
+            hasDue
+              ? `<button type="button" class="kist-btn" onclick="receiveKistPayment(${rec.id})">+ Receive Kist</button>`
+              : ""
+          }
+          <button type="button" class="delete-btn" onclick="deleteCustomerRecord(${rec.id})" title="Delete Record">🗑️</button>
+        </div>
+      </td>
+    `;
+
+    customerList.appendChild(row);
+  });
+}
+
+// 5. SAVE NEW CUSTOMER SALE + INTEREST + KIST SCHEDULE
+customerForm.addEventListener("submit", async function (event) {
+  event.preventDefault();
+
+  const custName = document.getElementById("cust-name").value.trim();
+  const custPhone = document.getElementById("cust-phone").value.trim() || null;
+  const itemName = document.getElementById("cust-item").value.trim();
+  const imei = document.getElementById("cust-imei").value.trim() || null;
+  const cashPrice = Number(document.getElementById("cust-sold-price").value);
+  const downPayment = Number(document.getElementById("cust-paid-now").value);
+  const interestRate = Number(document.getElementById("cust-interest").value) || 0;
+  const totalKists = Math.max(1, Number(document.getElementById("cust-total-kists").value) || 1);
+  const startMonth = document.getElementById("cust-start-month").value || null;
+  const shouldDeductStock = document.getElementById("deduct-stock-check").checked;
+
+  const principal = Math.max(0, cashPrice - downPayment);
+  const interestAmount = Math.round((principal * interestRate) / 100);
+  const totalPayableWithInterest = cashPrice + interestAmount;
+  const remainingKist = principal + interestAmount;
+  const monthlyKistAmount = remainingKist > 0 ? Math.ceil(remainingKist / totalKists) : 0;
+
+  const { error } = await db.from("customer_sales").insert([
+    {
+      customer_name: custName,
+      customer_phone: custPhone,
+      item_name: itemName,
+      imei: imei,
+      sold_price: totalPayableWithInterest,
+      kist_remaining: remainingKist,
+      interest_rate: interestRate,
+      total_kists: totalKists,
+      kists_paid: 0,
+      monthly_kist_amount: monthlyKistAmount,
+      start_month: startMonth
+    }
+  ]);
+
+  if (error) {
+    alert("Error saving customer record: " + error.message);
+    return;
+  }
+
+  if (shouldDeductStock && typeof inventory !== "undefined") {
+    const matchedStock = inventory.find(
+      (item) => item.name.toLowerCase() === itemName.toLowerCase()
+    );
+    if (matchedStock && matchedStock.stock > 0) {
+      await changeStock(matchedStock.id, -1);
+    }
+  }
+
+  let autoBillNo = "";
+  if (typeof window.mcAutoCreateBillFromExternal === "function") {
+    try {
+      const noteParts = [
+        imei ? `IMEI: ${imei}` : "",
+        remainingKist > 0 ? `Down: ₹${downPayment} · Kist Due: ₹${remainingKist}` : "Paid Full"
+      ].filter(Boolean);
+      const savedTx = await window.mcAutoCreateBillFromExternal({
+        type: "sale",
+        partyName: custName,
+        partyPhone: custPhone || "",
+        items: [{ name: itemName, qty: 1, rate: totalPayableWithInterest }],
+        totalAmount: totalPayableWithInterest,
+        paymentMethod: remainingKist > 0 ? "Kist / Khata" : "Cash",
+        notes: noteParts.join(" · ")
+      });
+      autoBillNo = savedTx?.billNumber || "";
+    } catch {}
+  }
+
+  customerForm.reset();
+  document.getElementById("cust-interest").value = "0";
+  document.getElementById("cust-total-kists").value = "1";
+  document.getElementById("deduct-stock-check").checked = true;
+  document.getElementById("cust-start-month").value = "";
+  initDefaultMonths();
+  updateKistPreview();
+  toggleCustomerForm(false);
+  loadCustomerRecords();
+  if (typeof window.mcShowToast === "function") {
+    window.mcShowToast(
+      autoBillNo
+        ? `✅ Khata saved & Sale Bill ${autoBillNo} created`
+        : `✅ Khata record saved for ${custName}`
+    );
+  }
+});
+
+// Shared persistence helper used by both Smart Receive Kist modal and fallback prompt
+async function mcPersistKistPayment({
+  recId = null,
+  customerName = "",
+  amount = 0,
+  isoDate = "",
+  appliedPenalty = 0,
+  fallbackDue = 0
+} = {}) {
+  const paidAmount = Number(amount);
+  if (isNaN(paidAmount) || paidAmount <= 0) {
+    return { ok: false, error: "Please enter a valid positive rupee amount." };
+  }
+
+  const penaltyAmt = Math.max(0, Number(appliedPenalty) || 0);
+  const paymentIso =
+    isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)
+      ? isoDate
+      : new Date().toISOString().split("T")[0];
+
+  const rec = mcFindCustomerRecord(recId, customerName);
+  const currentDue = rec ? Number(rec.kist_remaining || 0) : Math.max(0, Number(fallbackDue) || 0);
+  const newRemaining = Math.max(0, currentDue + penaltyAmt - paidAmount);
+  const totalK = rec ? Math.max(1, Number(rec.total_kists || 1)) : 1;
+  const newKistsPaid = rec
+    ? newRemaining === 0
+      ? totalK
+      : Math.min(totalK, Number(rec.kists_paid || 0) + 1)
+    : 1;
+
+  if (!rec) {
+    return {
+      ok: true,
+      rec: null,
+      newRemaining,
+      newKistsPaid,
+      paymentIso,
+      isLocalOnly: true
+    };
+  }
+
+  if (rec._isSample || Number(rec.id) < 0) {
+    rec.kist_remaining = newRemaining;
+    rec.kists_paid = newKistsPaid;
+    rec.last_kist_paid_date = paymentIso;
+    syncCustomerRecordsGlobal();
+    renderCustomerTable();
+    return { ok: true, rec, newRemaining, newKistsPaid, paymentIso, isSample: true };
+  }
+
+  const { error } = await db
+    .from("customer_sales")
+    .update({
+      kist_remaining: newRemaining,
+      kists_paid: newKistsPaid,
+      last_kist_paid_date: paymentIso
+    })
+    .eq("id", rec.id);
+
+  if (error) {
+    return { ok: false, error: error.message || "Error updating Kist." };
+  }
+
+  rec.kist_remaining = newRemaining;
+  rec.kists_paid = newKistsPaid;
+  rec.last_kist_paid_date = paymentIso;
+  syncCustomerRecordsGlobal();
+  await loadCustomerRecords();
+  return { ok: true, rec, newRemaining, newKistsPaid, paymentIso };
+}
+window.mcPersistKistPayment = mcPersistKistPayment;
+
+// 6. RECEIVE A KIST (INSTALLMENT) PAYMENT & INCREMENT KISTS PAID
+async function receiveKistPayment(id) {
+  const rec = mcFindCustomerRecord(id);
+  if (!rec) return;
+
+  const currentDue = Number(rec.kist_remaining);
+  const suggestedMonthly = Number(rec.monthly_kist_amount) || currentDue;
+
+  if (typeof window.openSmartReceiveKistModal === "function") {
+    window.openSmartReceiveKistModal(rec.customer_name, currentDue, suggestedMonthly, rec.id);
+    return;
+  }
+
+  const defaultAmount = Math.min(currentDue, suggestedMonthly);
+  const input = prompt(
+    `Customer: ${rec.customer_name}\nRemaining Balance: ₹${currentDue} (Monthly Kist: ₹${suggestedMonthly})\n\nEnter Kist amount received today (₹):`,
+    defaultAmount
+  );
+
+  if (input === null) return;
+  const paidAmount = Number(input);
+
+  if (isNaN(paidAmount) || paidAmount <= 0) {
+    alert("Please enter a valid positive rupee amount.");
+    return;
+  }
+
+  const res = await mcPersistKistPayment({
+    recId: rec.id,
+    customerName: rec.customer_name,
+    amount: paidAmount,
+    isoDate: new Date().toISOString().split("T")[0],
+    appliedPenalty: 0,
+    fallbackDue: currentDue
+  });
+
+  if (!res.ok) {
+    alert("Error updating Kist: " + res.error);
+  }
+}
+
+// 7. DELETE CUSTOMER RECORD
+async function deleteCustomerRecord(id) {
+  if (typeof window.mcGetEffectivePermissions === "function" && window.mcGetEffectivePermissions().canDelete === false) {
+    if (typeof window.mcShowToast === "function") window.mcShowToast("Only Shop Admin can delete customer records.", true);
+    return;
+  }
+  const rec = customerRecords.find((r) => String(r.id) === String(id));
+  const label = rec ? `"${rec.customer_name}" (${rec.item_name})` : `record #${id}`;
+
+  const confirmed =
+    typeof window.mcConfirmAction === "function"
+      ? await window.mcConfirmAction(`Delete customer record for ${label}?`)
+      : true;
+  if (!confirmed) return;
+
+  if (rec?._isSample || Number(id) < 0) {
+    customerRecords = customerRecords.filter((r) => String(r.id) !== String(id));
+    syncCustomerRecordsGlobal();
+    renderCustomerTable();
+    if (typeof window.mcShowToast === "function") window.mcShowToast(`Removed ${label}`);
+    return;
+  }
+
+  const { error } = await db.from("customer_sales").delete().eq("id", id);
+  if (error) {
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("Error deleting record: " + error.message, true);
+    }
+    return;
+  }
+
+  loadCustomerRecords();
+}
+
+window.renderCustomerTable = renderCustomerTable;
+window.loadCustomerRecords = loadCustomerRecords;
+window.receiveKistPayment = receiveKistPayment;
+window.escapeCustAttr = escapeCustAttr;
+
+// Initialize default month fields on startup
+initDefaultMonths();
