@@ -116,32 +116,71 @@ void setPersistence(auth, browserLocalPersistence).catch(() => {
   // ignore persistence errors in restricted private browsing
 });
 
+function sanitizeEmail(raw: unknown): string {
+  const email = String(raw || '').trim().toLowerCase();
+  return email.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+}
+
+function sanitizePermissionsMap(raw: Partial<WorkerPermissions> | undefined): WorkerPermissions {
+  const allowedKeys: (keyof WorkerPermissions)[] = [
+    'sectionMobile',
+    'sectionParts',
+    'sectionFolders',
+    'sectionKhata',
+    'allowSellPopup',
+    'khata',
+    'folders',
+    'stock',
+    'delhi',
+    'restock',
+    'secondhand',
+    'bills',
+    'viewCostPrice',
+    'canDelete',
+  ];
+  const next: WorkerPermissions = { ...DEFAULT_WORKER_PERMISSIONS };
+  if (raw && typeof raw === 'object') {
+    for (const key of allowedKeys) {
+      if (typeof raw[key] === 'boolean') {
+        next[key] = raw[key];
+      }
+    }
+  }
+  return next;
+}
+
+function toSafeErrorMessage(error: unknown, operationType: OperationType): string {
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  if (code === 'permission-denied' || code === 'unauthenticated') {
+    return 'Access denied. Please sign in with an authorized account.';
+  }
+  if (code === 'not-found') {
+    return 'Requested record was not found.';
+  }
+  if (code === 'unavailable' || code === 'deadline-exceeded') {
+    return 'Network unavailable. Please try again.';
+  }
+  if (code === 'resource-exhausted') {
+    return 'Too many requests. Please wait a moment and try again.';
+  }
+  if (operationType === OperationType.DELETE) {
+    return 'Could not delete this record. Please try again.';
+  }
+  return 'Something went wrong. Please try again.';
+}
+
 function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null,
+  _path: string | null,
   rethrow = true
 ): void {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  const safeMsg = toSafeErrorMessage(error, operationType);
   if (rethrow) {
-    throw new Error(JSON.stringify(errInfo));
+    throw new Error(safeMsg);
   }
 }
 
@@ -164,10 +203,8 @@ captureInviteCodeFromUrl();
 async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+  } catch {
+    // Offline or restricted preview; keep logs silent
   }
 }
 
@@ -719,11 +756,7 @@ async function savePreapprovedAdminEmails(emails: string[]): Promise<string[]> {
   if (!user || !state.isAdmin) throw new Error('Only Shop Admin can update allowed Gmail accounts.');
 
   const cleaned = Array.from(
-    new Set(
-      emails
-        .map((e) => String(e || '').trim().toLowerCase())
-        .filter((e) => e.length >= 5 && e.includes('@') && e.length <= 200)
-    )
+    new Set(emails.map((e) => sanitizeEmail(e)).filter(Boolean))
   ).slice(0, 5);
 
   const cfgRef = doc(db, 'settings', 'shop_config');
@@ -766,8 +799,10 @@ async function addOrUpdateWorker(spec: {
 }): Promise<void> {
   const user = auth.currentUser;
   if (!user || !state.isAdmin) throw new Error('Admin only');
-  const emailLower = String(spec.email || '').trim().toLowerCase();
-  if (!emailLower || !emailLower.includes('@')) throw new Error('Valid worker Gmail required.');
+  const emailLower = sanitizeEmail(spec.email);
+  if (!emailLower) throw new Error('Valid worker Gmail required.');
+  const cleanName = String(spec.name || '').trim().slice(0, 100);
+  if (!cleanName) throw new Error('Worker name is required.');
   const workerId = sanitizeId(emailLower);
   const wRef = doc(db, 'workers', workerId);
   try {
@@ -816,13 +851,15 @@ async function updateWorkerPermissions(
   permissions: Partial<WorkerPermissions>
 ): Promise<void> {
   if (!state.isAdmin) throw new Error('Admin only');
+  const cleanWorkerId = sanitizeId(String(workerId || ''));
+  if (!cleanWorkerId) throw new Error('Invalid worker ID.');
   try {
-    await updateDoc(doc(db, 'workers', workerId), {
-      permissions: { ...DEFAULT_WORKER_PERMISSIONS, ...permissions },
+    await updateDoc(doc(db, 'workers', cleanWorkerId), {
+      permissions: sanitizePermissionsMap(permissions),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `workers/${workerId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `workers/${cleanWorkerId}`);
   }
 }
 
@@ -844,21 +881,35 @@ async function saveTransaction(tx: Record<string, unknown>): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in required to sync bills.');
   const txId = sanitizeId(String(tx.id || `tx_${Date.now()}`));
-  const items = Array.isArray(tx.items) ? tx.items.slice(0, 50) : [];
+  const items = Array.isArray(tx.items)
+    ? tx.items.slice(0, 50).map((raw) => {
+        const it = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+        const qty = Math.min(100000, Math.max(1, Number(it.qty) || 1));
+        const rate = Math.min(100000000, Math.max(0, Number(it.rate) || 0));
+        const total = Math.min(100000000, Math.max(0, Number(it.total) || qty * rate));
+        return {
+          name: String(it.name || 'Item').trim().slice(0, 200),
+          qty,
+          rate,
+          total,
+        };
+      })
+    : [];
+  const totalAmount = Math.min(100000000, Math.max(0, Number(tx.totalAmount) || 0));
   try {
     await setDoc(doc(db, 'transactions', txId), {
       id: txId,
       type: tx.type === 'sale' ? 'sale' : 'purchase',
       billNumber: String(tx.billNumber || txId).slice(0, 64),
-      partyName: String(tx.partyName || 'Customer').slice(0, 160),
-      partyPhone: String(tx.partyPhone || '').slice(0, 30),
+      partyName: String(tx.partyName || 'Customer').trim().slice(0, 160) || 'Customer',
+      partyPhone: String(tx.partyPhone || '').trim().slice(0, 30),
       items,
-      totalAmount: Math.max(0, Number(tx.totalAmount) || 0),
-      paymentMethod: String(tx.paymentMethod || 'Cash').slice(0, 40),
-      upiRef: String(tx.upiRef || '').slice(0, 120),
-      paymentAppSource: String(tx.paymentAppSource || 'Manual').slice(0, 40),
-      notes: String(tx.notes || '').slice(0, 500),
-      txDate: String(tx.txDate || new Date().toLocaleDateString('en-IN')).slice(0, 40),
+      totalAmount,
+      paymentMethod: String(tx.paymentMethod || 'Cash').trim().slice(0, 40) || 'Cash',
+      upiRef: String(tx.upiRef || '').trim().slice(0, 120),
+      paymentAppSource: String(tx.paymentAppSource || 'Manual').trim().slice(0, 40) || 'Manual',
+      notes: String(tx.notes || '').trim().slice(0, 500),
+      txDate: String(tx.txDate || new Date().toLocaleDateString('en-IN')).trim().slice(0, 40),
       ownerUid: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

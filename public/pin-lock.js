@@ -5,16 +5,88 @@
 // 3. Asks 4-Digit PIN whenever app/website was closed & reopened
 // =========================================================
 const MC_PIN_STORAGE_KEY = "mc_shop_pin_v1";
+const MC_PIN_HASH_KEY = "mc_shop_pin_hash_v2";
+const MC_PIN_SALT_KEY = "mc_shop_pin_salt_v2";
+const MC_PIN_FAIL_KEY = "mc_pin_fail_count_v1";
+const MC_PIN_LOCKOUT_KEY = "mc_pin_lockout_until_v1";
 const MC_PIN_SESSION_KEY = "mc_shop_unlocked_session";
 const MC_SPLASH_SEEN_KEY = "mc_welcome_seen_v2";
 const MC_DEFAULT_PIN = "1234";
+const MC_MAX_PIN_ATTEMPTS = 5;
+const MC_LOCKOUT_MS = 30000;
 
 let pinEntryBuffer = "";
 let pinChangeMode = "unlock"; // "unlock" | "verify-old" | "set-new"
 
-function getSavedShopPin() {
-  const saved = localStorage.getItem(MC_PIN_STORAGE_KEY);
-  return saved && /^\d{4}$/.test(saved) ? saved : MC_DEFAULT_PIN;
+function getOrCreatePinSalt() {
+  let salt = localStorage.getItem(MC_PIN_SALT_KEY);
+  if (!salt || salt.length < 16) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    salt = Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem(MC_PIN_SALT_KEY, salt);
+  }
+  return salt;
+}
+
+async function hashShopPin(pin, salt) {
+  const data = new TextEncoder().encode(`${salt}:mc:${String(pin || "")}`);
+  if (window.crypto && crypto.subtle && typeof crypto.subtle.digest === "function") {
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  // Fallback deterministic mixing when subtle crypto is unavailable (non-HTTPS localhost)
+  let h = 2166136261;
+  for (let i = 0; i < data.length; i++) {
+    h ^= data[i];
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+async function saveHashedShopPin(pin) {
+  const salt = getOrCreatePinSalt();
+  const digest = await hashShopPin(pin, salt);
+  localStorage.setItem(MC_PIN_HASH_KEY, digest);
+  localStorage.removeItem(MC_PIN_STORAGE_KEY);
+}
+
+async function verifyEnteredShopPin(pin) {
+  // Migrate any legacy plain-text PIN transparently to a salted hash
+  const legacy = localStorage.getItem(MC_PIN_STORAGE_KEY);
+  if (legacy && /^\d{4}$/.test(legacy)) {
+    await saveHashedShopPin(legacy);
+  }
+  const savedHash = localStorage.getItem(MC_PIN_HASH_KEY);
+  const salt = getOrCreatePinSalt();
+  if (!savedHash) {
+    await saveHashedShopPin(MC_DEFAULT_PIN);
+    const defaultHash = localStorage.getItem(MC_PIN_HASH_KEY);
+    return (await hashShopPin(pin, salt)) === defaultHash;
+  }
+  const enteredHash = await hashShopPin(pin, salt);
+  return enteredHash === savedHash;
+}
+
+function getPinLockoutRemainingSec() {
+  const until = Number(localStorage.getItem(MC_PIN_LOCKOUT_KEY) || 0);
+  const rem = until - Date.now();
+  return rem > 0 ? Math.ceil(rem / 1000) : 0;
+}
+
+function recordPinFailure() {
+  const count = Number(localStorage.getItem(MC_PIN_FAIL_KEY) || 0) + 1;
+  if (count >= MC_MAX_PIN_ATTEMPTS) {
+    localStorage.setItem(MC_PIN_LOCKOUT_KEY, String(Date.now() + MC_LOCKOUT_MS));
+    localStorage.setItem(MC_PIN_FAIL_KEY, "0");
+    return Math.ceil(MC_LOCKOUT_MS / 1000);
+  }
+  localStorage.setItem(MC_PIN_FAIL_KEY, String(count));
+  return 0;
+}
+
+function resetPinFailures() {
+  localStorage.removeItem(MC_PIN_FAIL_KEY);
+  localStorage.removeItem(MC_PIN_LOCKOUT_KEY);
 }
 
 function isSessionUnlocked() {
@@ -360,35 +432,55 @@ function clearPinDigits() {
   if (errEl) errEl.textContent = "";
 }
 
-function evaluateEnteredPin() {
-  const savedPin = getSavedShopPin();
+async function evaluateEnteredPin() {
   const errEl = document.getElementById("mc-pin-error");
   const cardEl = document.querySelector(".mc-pin-card");
 
+  const lockSec = getPinLockoutRemainingSec();
+  if (pinChangeMode !== "set-new" && lockSec > 0) {
+    triggerPinShake(errEl, cardEl, `Too many attempts. Wait ${lockSec}s and try again.`);
+    return;
+  }
+
   if (pinChangeMode === "unlock") {
-    if (pinEntryBuffer === savedPin) {
+    const ok = await verifyEnteredShopPin(pinEntryBuffer);
+    if (ok) {
+      resetPinFailures();
       localStorage.removeItem("mc_manual_lock_active");
       sessionStorage.setItem(MC_PIN_SESSION_KEY, "true");
       const overlay = document.getElementById("mc-pin-lock-overlay");
       if (overlay) overlay.style.display = "none";
       revealMainApp();
     } else {
-      triggerPinShake(errEl, cardEl, "❌ Incorrect PIN. Try again.");
+      const waitSec = recordPinFailure();
+      triggerPinShake(
+        errEl,
+        cardEl,
+        waitSec > 0 ? `Too many attempts. Locked for ${waitSec}s.` : "❌ Incorrect PIN. Try again."
+      );
     }
     return;
   }
 
   if (pinChangeMode === "verify-old") {
-    if (pinEntryBuffer === savedPin) {
+    const ok = await verifyEnteredShopPin(pinEntryBuffer);
+    if (ok) {
+      resetPinFailures();
       showPinLockOverlay("set-new");
     } else {
-      triggerPinShake(errEl, cardEl, "❌ Current PIN does not match.");
+      const waitSec = recordPinFailure();
+      triggerPinShake(
+        errEl,
+        cardEl,
+        waitSec > 0 ? `Too many attempts. Locked for ${waitSec}s.` : "❌ Current PIN does not match."
+      );
     }
     return;
   }
 
   if (pinChangeMode === "set-new") {
-    localStorage.setItem(MC_PIN_STORAGE_KEY, pinEntryBuffer);
+    await saveHashedShopPin(pinEntryBuffer);
+    resetPinFailures();
     localStorage.removeItem("mc_manual_lock_active");
     sessionStorage.setItem(MC_PIN_SESSION_KEY, "true");
     const overlay = document.getElementById("mc-pin-lock-overlay");

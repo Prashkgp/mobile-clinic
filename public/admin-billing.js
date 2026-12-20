@@ -38,8 +38,6 @@
   function toast(msg, isError = false) {
     if (typeof window.mcShowToast === "function") {
       window.mcShowToast(msg, isError);
-    } else {
-      console.log(isError ? "ERR:" : "INFO:", msg);
     }
   }
 

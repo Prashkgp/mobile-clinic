@@ -648,10 +648,20 @@
         box.innerHTML = `<img id="mc-agr-face-img" src="${dataUrl}" alt="ग्राहक फ़ोटो" style="width:100%; height:100%; object-fit:cover;" />`;
       };
 
+      const ALLOWED_IMG_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+      const MAX_IMG_BYTES = 5 * 1024 * 1024;
       const readFileAsDataUrl = (file) =>
         new Promise((resolve) => {
+          if (!file || !ALLOWED_IMG_TYPES.has(file.type) || file.size > MAX_IMG_BYTES) {
+            if (typeof window.mcShowToast === "function") {
+              window.mcShowToast("Only JPG, PNG, or WebP images under 5 MB are allowed.", true);
+            }
+            resolve(null);
+            return;
+          }
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result);
+          reader.onerror = () => resolve(null);
           reader.readAsDataURL(file);
         });
 
