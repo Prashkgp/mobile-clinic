@@ -2069,7 +2069,7 @@ function renderFolderFinderWorkspace() {
               style="border:1px solid #0f766e; background:${dark ? "rgba(15,118,110,0.18)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:800; cursor:pointer;">
               + Stock
             </button>
-            ${matchedInv && stockQty > 0 ? `
+            ${matchedInv && stockQty > 0 && (typeof window.mcCanOpenSellPopup !== "function" || window.mcCanOpenSellPopup()) ? `
               <button type="button" onclick="window.mcOpenItemSellSheet && window.mcOpenItemSellSheet('${mcEsc(String(matchedInv.id))}')"
                 style="border:none; background:#0f766e; color:#fff; padding:5px 12px; border-radius:8px; font-size:11.5px; font-weight:800; cursor:pointer;">
                 Sell

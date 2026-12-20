@@ -488,6 +488,7 @@ function renderTable() {
 
     row.addEventListener("click", (ev) => {
       if (ev.target.closest("button, a, input, select, .action-group, .limit-control")) return;
+      if (typeof window.mcCanOpenSellPopup === "function" && !window.mcCanOpenSellPopup()) return;
       if (typeof window.mcOpenItemSellSheet === "function") {
         window.mcOpenItemSellSheet(item.id);
       }

@@ -26,6 +26,7 @@
   let lastBackPressAt = 0;
   let guardInstalled = false;
   let activeSection = localStorage.getItem(MC_SECTION_KEY) || "hub"; // "hub" | "mobile" | "parts" | "folders" | "khata_center"
+  const navBackStack = []; // [{ section, dockId }]
 
   function esc(val) {
     return String(val ?? "")
@@ -77,6 +78,14 @@
     return p.sectionKhata === true;
   }
   window.mcCanAccessKhata = canAccessKhata;
+
+  // Item selling popup directly creates bills / Kist entries — Admin-only unless explicitly enabled for staff
+  function canOpenSellPopup() {
+    if (isAdmin()) return true;
+    const p = getPerms();
+    return p.allowSellPopup === true;
+  }
+  window.mcCanOpenSellPopup = canOpenSellPopup;
 
   function toast(msg, isError = false) {
     if (typeof window.mcShowToast === "function") window.mcShowToast(msg, isError);
@@ -370,11 +379,26 @@
   // 1. HARDWARE / BROWSER BACK BUTTON GUARD
   // =========================================================
   const MODAL_CLOSERS = [
+    "#mc-voice-overlay",
+    "#mc-live-imei-scanner",
+    "#scanner-modal:not(.hidden)",
+    "#mc-alert-modal:not(.hidden)",
+    "#mc-confirm-modal",
+    "#mc-day-only-cal-modal",
+    "#mc-pay-date-cal-modal",
+    "#mc-quick-quality-modal",
+    "#mc-finder-addstock-modal",
+    "#mc-edit-folder-modal",
+    "#mc-custom-folder-modal",
+    "#mc-sh-sell-modal",
+    "#mc-2nd-form-modal",
+    "#mc-sh-docs-modal",
     "#mc-salers-manager-modal",
     "#mc-daily-party-pdf-modal",
     "#mc-quick-sell-modal",
     "#mc-agreement-form-modal",
     "#mc-full-passbook-modal",
+    "#mc-fallback-passbook-modal",
     "#mc-kist-modal-overlay",
     "#mc-edit-item-overlay",
     "#mc-tx-detail-modal",
@@ -384,11 +408,8 @@
     "#mc-account-modal",
     "#mc-prompt-sheet-modal",
     "#mc-install-guide-modal",
-    "#mc-sh-docs-modal",
     "#mc-wa-share-modal",
-    "#mc-confirm-modal",
-    "#mc-alert-modal:not(.hidden)",
-    "#scanner-modal:not(.hidden)"
+    "#color-side-panel.open"
   ];
 
   function closeTopmostModalIfAny() {
@@ -397,6 +418,18 @@
       if (!el) continue;
       const computed = window.getComputedStyle(el);
       if (computed.display === "none" || computed.visibility === "hidden") continue;
+      if (el.id === "mc-voice-overlay") {
+        const stopBtn = el.querySelector("#mc-voice-stop-btn");
+        if (stopBtn) stopBtn.click();
+        else el.remove();
+        return true;
+      }
+      if (el.id === "mc-live-imei-scanner") {
+        const closeBtn = el.querySelector("#mc-close-scanner");
+        if (closeBtn) closeBtn.click();
+        else el.remove();
+        return true;
+      }
       if (el.id === "scanner-modal" && typeof window.closeScanner === "function") {
         window.closeScanner();
         return true;
@@ -405,15 +438,93 @@
         window.closeMcAlert();
         return true;
       }
+      if (el.id === "color-side-panel") {
+        el.classList.remove("open");
+        return true;
+      }
       el.remove();
       return true;
     }
     return false;
   }
 
+  function currentNavSnapshot() {
+    return { section: activeSection, dockId: activeSectionDockId || "" };
+  }
+
+  function pushBackSnapshot(snap) {
+    if (!snap || !snap.section) return;
+    const top = navBackStack[navBackStack.length - 1];
+    if (top && top.section === snap.section && top.dockId === (snap.dockId || "")) return;
+    navBackStack.push({ section: snap.section, dockId: snap.dockId || "" });
+    if (navBackStack.length > 25) navBackStack.shift();
+  }
+
+  function restoreNavSnapshot(snap) {
+    if (!snap || snap.section === "hub") {
+      openSectionsHub(false);
+      return;
+    }
+    if (snap.section === "bills_only") {
+      activeSection = "bills_only";
+      localStorage.setItem(MC_SECTION_KEY, "hub");
+      hideHubOverlay();
+      renderSectionBarForCustom("Purchase & Sale Bills");
+      if (typeof window.switchIsolatedWorkspace === "function") {
+        window.switchIsolatedWorkspace("bills");
+      }
+      renderSectionDock();
+      return;
+    }
+    if (snap.section === "admin_only") {
+      if (!isAdmin()) {
+        openSectionsHub(false);
+        return;
+      }
+      activeSection = "admin_only";
+      hideHubOverlay();
+      renderSectionBarForCustom("Admin Setup");
+      if (typeof window.switchIsolatedWorkspace === "function") {
+        window.switchIsolatedWorkspace("admin");
+      }
+      renderSectionDock();
+      return;
+    }
+    const p = getPerms();
+    const allowedMap = {
+      mobile: p.sectionMobile !== false,
+      parts: p.sectionParts !== false,
+      folders: p.sectionFolders !== false,
+      khata_center: canAccessKhata()
+    };
+    if (!SECTION_META[snap.section] || !allowedMap[snap.section]) {
+      openSectionsHub(false);
+      return;
+    }
+    activeSection = snap.section;
+    localStorage.setItem(MC_SECTION_KEY, snap.section);
+    hideHubOverlay();
+    renderSectionBar();
+
+    const items = getDockItemsForSection(snap.section);
+    if (items.length > 0) {
+      const target = items.find((i) => i.id === snap.dockId) || items[0];
+      activeSectionDockId = target.id;
+      target.run();
+    }
+    renderSectionDock();
+  }
+
+  function isPinLockOverlayVisible() {
+    const pinEl = document.getElementById("mc-pin-lock-overlay");
+    if (!pinEl) return false;
+    const cs = window.getComputedStyle(pinEl);
+    return cs.display !== "none" && cs.visibility !== "hidden" && cs.opacity !== "0";
+  }
+
   function pushGuardState() {
     try {
-      window.history.pushState({ mcGuard: true, section: activeSection }, "", window.location.href);
+      window.history.pushState({ mcGuard: true, section: activeSection, dockId: activeSectionDockId || "" }, "", window.location.href);
     } catch {}
   }
 
@@ -422,13 +533,28 @@
     guardInstalled = true;
     try {
       window.history.replaceState({ mcRoot: true }, "", window.location.href);
-      window.history.pushState({ mcGuard: true, section: activeSection }, "", window.location.href);
+      window.history.pushState({ mcGuard: true, section: activeSection, dockId: activeSectionDockId || "" }, "", window.location.href);
     } catch {}
 
     window.addEventListener("popstate", () => {
+      if (isPinLockOverlayVisible()) {
+        pushGuardState();
+        return;
+      }
+
       if (closeTopmostModalIfAny()) {
         pushGuardState();
         return;
+      }
+
+      // Step back one interface at a time through navigation history
+      while (navBackStack.length > 0) {
+        const prev = navBackStack.pop();
+        if (prev && (prev.section !== activeSection || (prev.dockId || "") !== (activeSectionDockId || ""))) {
+          restoreNavSnapshot(prev);
+          pushGuardState();
+          return;
+        }
       }
 
       const curTab = sessionStorage.getItem("mc_active_workspace_tab");
@@ -440,7 +566,7 @@
       }
 
       const now = Date.now();
-      if (now - lastBackPressAt < 2000) return;
+      if (now - lastBackPressAt < 2500) return;
       lastBackPressAt = now;
       toast("Press Back again to exit Mobile Clinic");
       pushGuardState();
@@ -663,6 +789,7 @@
     const billsBtn = document.getElementById("mc-hub-bills-btn");
     if (billsBtn) {
       billsBtn.onclick = () => {
+        pushBackSnapshot(currentNavSnapshot());
         activeSection = "bills_only";
         localStorage.setItem(MC_SECTION_KEY, "hub");
         hideHubOverlay();
@@ -678,6 +805,7 @@
     const adminBtn = document.getElementById("mc-hub-admin-btn");
     if (adminBtn) {
       adminBtn.onclick = () => {
+        pushBackSnapshot(currentNavSnapshot());
         hideHubOverlay();
         activeSection = "admin_only";
         renderSectionBarForCustom("Admin Setup");
@@ -731,7 +859,9 @@
   }
 
   function openSectionsHub(pushHistory = true) {
+    if (pushHistory) navBackStack.length = 0;
     activeSection = "hub";
+    activeSectionDockId = "";
     localStorage.setItem(MC_SECTION_KEY, "hub");
     window.mcActiveStockSectionScope = "all";
     document.body.classList.add("mc-hub-open");
@@ -837,6 +967,10 @@
       btn.addEventListener("click", () => {
         const match = items.find((i) => i.id === btn.dataset.secDock);
         if (!match) return;
+        if (activeSectionDockId !== match.id) {
+          pushBackSnapshot(currentNavSnapshot());
+          pushGuardState();
+        }
         activeSectionDockId = match.id;
         dock.querySelectorAll(".mc-dock-tab").forEach((b) => b.classList.toggle("active", b === btn));
         match.run();
@@ -888,6 +1022,11 @@
       const controls = invCard.querySelector(".table-controls");
       if (controls && controls.parentNode) controls.parentNode.insertBefore(hint, controls.nextSibling);
     }
+    if (!canOpenSellPopup()) {
+      hint.style.display = "none";
+      return;
+    }
+    hint.style.display = "";
     hint.textContent =
       sectionScope === "folders"
         ? "Tap any folder to sell to a Regular Customer or Fixed Folder Saler."
@@ -939,6 +1078,7 @@
 
   window.mcOpenSectionAddStock = function (sectionScope) {
     const targetSec = ["mobile", "parts", "folders"].includes(sectionScope) ? sectionScope : activeSection;
+    pushBackSnapshot(currentNavSnapshot());
     if (["mobile", "parts", "folders"].includes(targetSec) && activeSection !== targetSec) {
       activeSection = targetSec;
       localStorage.setItem(MC_SECTION_KEY, targetSec);
@@ -950,6 +1090,7 @@
     if (addDock) activeSectionDockId = addDock.id;
     activateRestockView(targetSec);
     renderSectionDock();
+    pushGuardState();
   };
 
   function activateKhataSection(khataSec) {
@@ -981,6 +1122,9 @@
       openSectionsHub(pushHistory);
       return;
     }
+    if (pushHistory && activeSection !== secId) {
+      pushBackSnapshot(currentNavSnapshot());
+    }
     activeSection = secId;
     localStorage.setItem(MC_SECTION_KEY, secId);
     hideHubOverlay();
@@ -1005,6 +1149,10 @@
   //      + inline Add / Edit Salers button, NO KYC, NO Kist!
   // =========================================================
   window.mcOpenItemSellSheet = function (itemId) {
+    if (!canOpenSellPopup()) {
+      toast("Item selling popup is locked by Admin.", true);
+      return;
+    }
     const list = Array.isArray(window.inventory) ? window.inventory : [];
     const item = list.find((it) => String(it.id) === String(itemId));
     if (!item) return;
@@ -2006,9 +2154,26 @@
   // =========================================================
   // 6. BOOTSTRAP
   // =========================================================
+  function installNativeTouchGuard() {
+    if (window.__mcNativeTouchGuardInstalled) return;
+    window.__mcNativeTouchGuardInstalled = true;
+    document.addEventListener("contextmenu", (e) => {
+      const target = e.target;
+      if (
+        target &&
+        typeof target.closest === "function" &&
+        target.closest("input, textarea, [contenteditable='true'], [contenteditable=''], .mc-selectable")
+      ) {
+        return;
+      }
+      e.preventDefault();
+    });
+  }
+
   function bootSectionsHub() {
     ensureSectionContainers();
     installBackButtonGuard();
+    installNativeTouchGuard();
 
     const fb = window.mcFirebase?.getState?.();
     if (fb && fb.user && fb.roleResolved) {

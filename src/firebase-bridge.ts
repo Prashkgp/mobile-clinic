@@ -60,6 +60,7 @@ export interface WorkerPermissions {
   sectionParts: boolean;
   sectionFolders: boolean;
   sectionKhata: boolean;
+  allowSellPopup?: boolean;
   khata: boolean;
   folders: boolean;
   stock: boolean;
@@ -76,6 +77,7 @@ const DEFAULT_WORKER_PERMISSIONS: WorkerPermissions = {
   sectionParts: true,
   sectionFolders: true,
   sectionKhata: false,
+  allowSellPopup: false,
   khata: false,
   folders: true,
   stock: true,
@@ -92,6 +94,7 @@ const FULL_ADMIN_PERMISSIONS: WorkerPermissions = {
   sectionParts: true,
   sectionFolders: true,
   sectionKhata: true,
+  allowSellPopup: true,
   khata: true,
   folders: true,
   stock: true,
