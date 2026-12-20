@@ -29,6 +29,37 @@ const MC_CUSTOM_FOLDER_QUALITIES_KEY = "mc_custom_folder_qualities_v1";
 const MC_DEMO_FOLDERS_SEEDED_KEY = "mc_demo_folders_seeded_v1";
 const MC_DEMO_SH_SEEDED_KEY = "mc_demo_sh_seeded_v1";
 let mcShFormOpen = false;
+let mcShDateFilterIso = ""; // "" = All Dates, else "YYYY-MM-DD"
+let mcShDateFilterMode = "all"; // "all" | "bought" | "sold"
+let mcShDatePickerOpen = false;
+
+function shLocalIsoFromDate(d) {
+  const yr = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const da = String(d.getDate()).padStart(2, "0");
+  return `${yr}-${mo}-${da}`;
+}
+function shTodayIso() {
+  return shLocalIsoFromDate(new Date());
+}
+function shYesterdayIso() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return shLocalIsoFromDate(d);
+}
+function shDateToIso(str) {
+  const s = String(str || "").trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  return "";
+}
+function shIsoToDisplay(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : formatIndianDateNow();
+}
 
 const FOLDER_VARIANTS = ["GX", "OLED", "Incell", "DD", "Universal"];
 const DEFAULT_FIXED_SALERS = [
@@ -3955,25 +3986,47 @@ function renderSecondHandWorkspace() {
   const view = document.getElementById("mc-secondhand-view");
   if (!view) return;
   const items = getSecondHandPhones().map(normalizeSecondHandItem);
-  const todayStr = formatIndianDateNow();
-  const todayProfit = items.reduce((acc, it) => (it.status === "SOLD" && it.soldDate === todayStr) ? acc + (Number(it.sellPrice || 0) - Number(it.price || 0)) : acc, 0);
+  const todayIso = shTodayIso();
+  const yesterdayIso = shYesterdayIso();
+  const activeIso = mcShDateFilterIso || "";
+  const profitTargetIso = activeIso || todayIso;
+  const activeProfit = items.reduce(
+    (acc, it) =>
+      it.status === "SOLD" && shDateToIso(it.soldDate) === profitTargetIso
+        ? acc + (Number(it.sellPrice || 0) - Number(it.price || 0))
+        : acc,
+    0
+  );
+  const profitLabel = !activeIso
+    ? "Today"
+    : activeIso === todayIso
+    ? "Today"
+    : activeIso === yesterdayIso
+    ? "Yesterday"
+    : shIsoToDisplay(activeIso);
   const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
   const borderCol = dark ? "#1f2937" : "#e2e8f0";
   const subBg = dark ? "#0f172a" : "#f8fafc";
+  const activePillBg = "var(--primary, #0f766e)";
+  const pillStyle = (isActive) =>
+    `border:1px solid ${isActive ? activePillBg : borderCol}; background:${isActive ? activePillBg : subBg}; color:${isActive ? "#fff" : (dark ? "#e2e8f0" : "#334155")}; padding:6px 11px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;`;
+
+  const boughtCountOnDate = activeIso ? items.filter((it) => shDateToIso(it.date) === activeIso).length : 0;
+  const soldCountOnDate = activeIso ? items.filter((it) => it.status === "SOLD" && shDateToIso(it.soldDate) === activeIso).length : 0;
 
   view.innerHTML = `
     <div style="background:${dark ? "#111827" : "#fff"}; border:1px solid ${borderCol}; border-radius:18px; padding:14px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
         <div style="min-width:0;">
           <h2 style="margin:0; font-size:18px; font-weight:800;">2nd Hand Phones</h2>
-          <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:1px;">${items.length} phone${items.length === 1 ? "" : "s"} · Tap row to sell</div>
+          <div id="mc-sh-count-sub" style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:1px;">${items.length} phone${items.length === 1 ? "" : "s"} · Tap row to sell</div>
         </div>
         <div class="mc-sh-profit-box" style="padding:6px 11px; border-radius:12px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"}; text-align:right; flex-shrink:0; font-variant-numeric:tabular-nums;">
-          <div style="font-size:9.5px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">Today</div>
-          <div style="font-size:15px; font-weight:800; color:${todayProfit >= 0 ? "#059669" : "#dc2626"};">${todayProfit >= 0 ? "+" : ""}₹${todayProfit.toLocaleString("en-IN")}</div>
+          <div style="font-size:9.5px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">${profitLabel}</div>
+          <div style="font-size:15px; font-weight:800; color:${activeProfit >= 0 ? "#059669" : "#dc2626"};">${activeProfit >= 0 ? "+" : ""}₹${activeProfit.toLocaleString("en-IN")}</div>
         </div>
       </div>
-      <div style="display:flex; gap:8px; margin-bottom:12px; align-items:center;">
+      <div style="display:flex; gap:8px; margin-bottom:10px; align-items:center;">
         <input type="search" id="mc-sh-search" placeholder="Search model, IMEI, or name"
           style="flex:1; min-width:0; padding:10px 14px; border-radius:999px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#f1f5f9"}; font-weight:500; font-size:13.5px;" />
         <button type="button" onclick="window.mcShScanImeiPrompt('search')" title="Scan IMEI" aria-label="Scan IMEI"
@@ -3985,6 +4038,23 @@ function renderSecondHandWorkspace() {
           ${mcShFormOpen ? "✕" : "+"}
         </button>
       </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:${activeIso || mcShDatePickerOpen ? "8px" : "12px"};">
+        <button type="button" class="mc-sh-date-pill" data-iso="" style="${pillStyle(!activeIso)}">All Dates</button>
+        <button type="button" class="mc-sh-date-pill" data-iso="${todayIso}" style="${pillStyle(activeIso === todayIso)}">Today</button>
+        <button type="button" class="mc-sh-date-pill" data-iso="${yesterdayIso}" style="${pillStyle(activeIso === yesterdayIso)}">Yesterday</button>
+        <button type="button" id="mc-sh-other-date-btn" style="${pillStyle(mcShDatePickerOpen || (activeIso && activeIso !== todayIso && activeIso !== yesterdayIso))}">
+          ${activeIso && activeIso !== todayIso && activeIso !== yesterdayIso ? `📅 ${shIsoToDisplay(activeIso)}` : "📅 Pick Date"}
+        </button>
+        ${mcShDatePickerOpen ? `<input type="date" id="mc-sh-date-picker" value="${activeIso || todayIso}" style="padding:5px 10px; border-radius:999px; border:1px solid ${activePillBg}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-size:12px; font-weight:700;" />` : ""}
+      </div>
+      ${activeIso ? `
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:12px; padding:7px 10px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol};">
+          <span style="font-size:11px; font-weight:800; color:${dark ? "#94a3b8" : "#64748b"}; margin-right:2px;">${shIsoToDisplay(activeIso)}:</span>
+          <button type="button" class="mc-sh-mode-pill" data-mode="all" style="${pillStyle(mcShDateFilterMode === "all")} padding:4px 9px; font-size:11px;">Both (${new Set([...items.filter((i) => shDateToIso(i.date) === activeIso).map((i) => i.id), ...items.filter((i) => i.status === "SOLD" && shDateToIso(i.soldDate) === activeIso).map((i) => i.id)]).size})</button>
+          <button type="button" class="mc-sh-mode-pill" data-mode="bought" style="${pillStyle(mcShDateFilterMode === "bought")} padding:4px 9px; font-size:11px;">Bought (${boughtCountOnDate})</button>
+          <button type="button" class="mc-sh-mode-pill" data-mode="sold" style="${pillStyle(mcShDateFilterMode === "sold")} padding:4px 9px; font-size:11px;">Sold (${soldCountOnDate})</button>
+        </div>
+      ` : ""}
       <form id="mc-sh-form" style="display:${mcShFormOpen ? "grid" : "none"}; padding:14px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:14px; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
         <input type="text" id="sh-seller-name" required placeholder="Seller Name (Bought From)" />
         <input type="tel" id="sh-seller-mobile" maxlength="10" placeholder="Seller Mobile (10 digits)" />
@@ -3996,6 +4066,10 @@ function renderSecondHandWorkspace() {
             style="border:none; cursor:pointer; padding:0 12px; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; font-size:12px; white-space:nowrap;">📷 Scan</button>
         </div>
         <input type="number" id="sh-buy-price" required placeholder="Buy Price ₹" />
+        <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+          Purchase Date
+          <input type="date" id="sh-buy-date" value="${todayIso}" required style="font-size:13px; font-weight:700;" />
+        </label>
         <button type="submit" style="grid-column:1/-1; min-height:44px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:700; cursor:pointer;">➕ Save Purchased Phone & Attach Seller KYC Docs</button>
       </form>
       <div style="overflow-x:auto;">
@@ -4051,17 +4125,75 @@ function renderSecondHandWorkspace() {
     }).join("");
   };
 
+  view.querySelectorAll(".mc-sh-date-pill").forEach((btn) => {
+    btn.onclick = () => {
+      mcShDateFilterIso = btn.dataset.iso || "";
+      if (!mcShDateFilterIso) mcShDateFilterMode = "all";
+      mcShDatePickerOpen = false;
+      renderSecondHandWorkspace();
+    };
+  });
+  const otherDateBtn = document.getElementById("mc-sh-other-date-btn");
+  if (otherDateBtn) {
+    otherDateBtn.onclick = () => {
+      mcShDatePickerOpen = !mcShDatePickerOpen;
+      renderSecondHandWorkspace();
+      if (mcShDatePickerOpen) {
+        setTimeout(() => {
+          const pk = document.getElementById("mc-sh-date-picker");
+          if (pk) {
+            pk.focus();
+            if (typeof pk.showPicker === "function") {
+              try { pk.showPicker(); } catch {}
+            }
+          }
+        }, 40);
+      }
+    };
+  }
+  const datePickerEl = document.getElementById("mc-sh-date-picker");
+  if (datePickerEl) {
+    datePickerEl.onchange = (e) => {
+      mcShDateFilterIso = e.target.value || "";
+      renderSecondHandWorkspace();
+    };
+  }
+  view.querySelectorAll(".mc-sh-mode-pill").forEach((btn) => {
+    btn.onclick = () => {
+      mcShDateFilterMode = btn.dataset.mode || "all";
+      renderSecondHandWorkspace();
+    };
+  });
+
   const paintRows = (query = "") => {
     const q = query.trim().toLowerCase();
-    const filtered = items.filter((it) =>
-      !q ||
-      (it.imei || "").toLowerCase().includes(q) ||
-      (it.sellerName || "").toLowerCase().includes(q) ||
-      (it.buyerName || "").toLowerCase().includes(q) ||
-      (it.sellerGovtIdNo || "").toLowerCase().includes(q) ||
-      (it.buyerGovtIdNo || "").toLowerCase().includes(q) ||
-      (it.mobileName || "").toLowerCase().includes(q)
-    );
+    const filtered = items.filter((it) => {
+      const isSold = it.status === "SOLD";
+      if (activeIso) {
+        const boughtMatch = shDateToIso(it.date) === activeIso;
+        const soldMatch = isSold && shDateToIso(it.soldDate) === activeIso;
+        if (mcShDateFilterMode === "bought" && !boughtMatch) return false;
+        if (mcShDateFilterMode === "sold" && !soldMatch) return false;
+        if (mcShDateFilterMode === "all" && !boughtMatch && !soldMatch) return false;
+      }
+      if (!q) return true;
+      return (
+        (it.imei || "").toLowerCase().includes(q) ||
+        (it.sellerName || "").toLowerCase().includes(q) ||
+        (it.buyerName || "").toLowerCase().includes(q) ||
+        (it.sellerGovtIdNo || "").toLowerCase().includes(q) ||
+        (it.buyerGovtIdNo || "").toLowerCase().includes(q) ||
+        (it.mobileName || "").toLowerCase().includes(q) ||
+        (it.date || "").toLowerCase().includes(q) ||
+        (it.soldDate || "").toLowerCase().includes(q)
+      );
+    });
+    const subEl = document.getElementById("mc-sh-count-sub");
+    if (subEl) {
+      subEl.textContent = activeIso
+        ? `${filtered.length} phone${filtered.length === 1 ? "" : "s"} on ${shIsoToDisplay(activeIso)}`
+        : `${filtered.length} phone${filtered.length === 1 ? "" : "s"} · Tap row to sell`;
+    }
     document.getElementById("mc-sh-tbody").innerHTML = filtered.length ? filtered.map((it) => {
       const isSold = it.status === "SOLD";
       const profit = Number(it.sellPrice || 0) - Number(it.price || 0);
@@ -4073,12 +4205,14 @@ function renderSecondHandWorkspace() {
             <strong>${mcEscapeHtml(it.sellerName || "")}</strong>
             ${it.sellerMobile ? `<div style="font-size:11px;">${mcEscapeHtml(it.sellerMobile)}</div>` : ""}
             ${it.sellerGovtIdNo ? `<div style="font-size:10px; color:#1d4ed8; font-weight:700;">🪪 ${mcEscapeHtml(it.sellerGovtIdNo)}</div>` : ""}
+            ${it.date ? `<div style="font-size:10.5px; font-weight:700; color:${dark ? "#94a3b8" : "#475569"}; margin-top:2px;">📅 Bought: ${mcEscapeHtml(it.date)}</div>` : ""}
           </td>
           <td style="padding:8px;">
             <span style="font-size:9.5px; font-weight:800; opacity:0.65; margin-right:4px;">BUYER:</span>
             <strong style="color:#059669;">${mcEscapeHtml(it.buyerName || "Tap row to sell")}</strong>
             ${it.buyerMobile ? `<div style="font-size:11px;">${mcEscapeHtml(it.buyerMobile)}</div>` : ""}
             ${it.buyerGovtIdNo ? `<div style="font-size:10px; color:#059669; font-weight:700;">🪪 ${mcEscapeHtml(it.buyerGovtIdNo)}</div>` : ""}
+            ${isSold && it.soldDate ? `<div style="font-size:10.5px; font-weight:700; color:#dc2626; margin-top:2px;">📅 Sold: ${mcEscapeHtml(it.soldDate)}</div>` : ""}
           </td>
           <td style="padding:8px; font-variant-numeric:tabular-nums;"><strong>${mcEscapeHtml(it.mobileName)}</strong><div style="font-size:11px;">IMEI: ${mcEscapeHtml(it.imei || "—")}</div></td>
           <td style="padding:8px; font-variant-numeric:tabular-nums;">
@@ -4112,8 +4246,8 @@ function renderSecondHandWorkspace() {
             </div>
           </td>
         </tr>`;
-    }).join("") : `<tr><td colspan="7" style="padding:18px; text-align:center; color:#64748b; font-weight:700;">No matching phones found.</td></tr>`;
-    enforceTop5RowsLimit();
+    }).join("") : `<tr><td colspan="7" style="padding:18px; text-align:center; color:#64748b; font-weight:700;">${activeIso ? `No 2nd hand phones ${mcShDateFilterMode === "bought" ? "bought" : mcShDateFilterMode === "sold" ? "sold" : "bought or sold"} on ${shIsoToDisplay(activeIso)}.` : "No matching phones found."}</td></tr>`;
+    if (!activeIso) enforceTop5RowsLimit();
   };
   paintRows();
   document.getElementById("mc-sh-search").addEventListener("input", (e) => paintRows(e.target.value));
@@ -4126,8 +4260,9 @@ function renderSecondHandWorkspace() {
     const mobileName = document.getElementById("sh-mobile-name").value.trim();
     const imeiVal = document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15);
     const buyPrice = Number(document.getElementById("sh-buy-price").value || 0);
+    const buyDateVal = document.getElementById("sh-buy-date")?.value || todayIso;
     list.unshift({
-      id: newId, status: "IN_STOCK", date: formatIndianDateNow(),
+      id: newId, status: "IN_STOCK", date: shIsoToDisplay(buyDateVal),
       sellerName,
       sellerMobile,
       sellerGovtIdNo: (document.getElementById("sh-seller-govt-id")?.value || "").trim(),
@@ -4418,7 +4553,11 @@ window.mcOpen2ndHandSellModal = function (id) {
       <input type="text" id="ms-buyer-name" required placeholder="Buyer Name *" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
       <input type="tel" id="ms-buyer-mobile" maxlength="10" placeholder="Buyer Mobile (10 digits)" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
       <input type="text" id="ms-buyer-govt-id" placeholder="Buyer Govt ID # (Aadhaar / PAN / DL - Optional)" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
-      <input type="number" id="ms-sell-price" value="${Number(item.price || 0) + 2500}" placeholder="Selling Price ₹ *" style="width:100%; padding:10px; border-radius:10px; border:1.5px solid #0f766e; margin-bottom:10px; font-weight:700;" />
+      <input type="number" id="ms-sell-price" value="${Number(item.price || 0) + 2500}" placeholder="Selling Price ₹ *" style="width:100%; padding:10px; border-radius:10px; border:1.5px solid #0f766e; margin-bottom:8px; font-weight:700;" />
+      <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; margin-bottom:10px;">
+        Sell Date
+        <input type="date" id="ms-sell-date" value="${shTodayIso()}" style="width:100%; padding:9px 10px; border-radius:10px; border:1px solid #cbd5e1; font-weight:700;" />
+      </label>
       <button type="button" id="ms-confirm-sell-btn" style="width:100%; min-height:44px; padding:11px; border-radius:10px; border:none; background:#059669; color:#fff; font-weight:700; cursor:pointer;">✅ Confirm Sale & Attach Buyer Docs</button>
     </div>`;
   document.body.appendChild(modal);
@@ -4426,6 +4565,7 @@ window.mcOpen2ndHandSellModal = function (id) {
     const buyerName = document.getElementById("ms-buyer-name").value.trim(); if (!buyerName) return alert("Enter Buyer Name.");
     const buyerMobile = document.getElementById("ms-buyer-mobile").value.replace(/\D/g, "").slice(0, 10);
     const sellPrice = Number(document.getElementById("ms-sell-price").value || 0);
+    const sellDateVal = document.getElementById("ms-sell-date")?.value || shTodayIso();
     const idx = list.findIndex((x) => x.id === id);
     if (idx !== -1) {
       const norm = normalizeSecondHandItem(list[idx]);
@@ -4434,7 +4574,7 @@ window.mcOpen2ndHandSellModal = function (id) {
       norm.buyerMobile = buyerMobile;
       norm.buyerGovtIdNo = (document.getElementById("ms-buyer-govt-id")?.value || "").trim();
       norm.sellPrice = sellPrice;
-      norm.soldDate = formatIndianDateNow();
+      norm.soldDate = shIsoToDisplay(sellDateVal);
       list[idx] = norm;
       saveSecondHandPhones(list);
     }
