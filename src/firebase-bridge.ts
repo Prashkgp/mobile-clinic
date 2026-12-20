@@ -869,6 +869,25 @@ async function saveTransaction(tx: Record<string, unknown>): Promise<string> {
   return txId;
 }
 
+async function markTransactionPaid(
+  txId: string,
+  paymentMethod: string,
+  notes: string
+): Promise<void> {
+  if (!state.isAdmin) throw new Error('Only Admin can mark Udhar bills as paid.');
+  const cleanId = sanitizeId(String(txId || ''));
+  if (!cleanId) throw new Error('Invalid transaction ID.');
+  try {
+    await updateDoc(doc(db, 'transactions', cleanId), {
+      paymentMethod: String(paymentMethod || 'Cash').slice(0, 40),
+      notes: String(notes || '').slice(0, 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `transactions/${cleanId}`);
+  }
+}
+
 async function deleteTransaction(txId: string): Promise<void> {
   if (!state.isAdmin) throw new Error('Only Admin can delete transactions.');
   try {
@@ -900,6 +919,7 @@ const bridge = {
   deleteWorker,
   setPreviewWorker,
   saveTransaction,
+  markTransactionPaid,
   deleteTransaction,
 };
 

@@ -576,10 +576,14 @@ itemForm.addEventListener("submit", async function (event) {
   let autoBillNo = "";
   if (newItem.stock > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
     try {
+      const billName =
+        newItem.compatible_models && !newItem.name.toLowerCase().includes(String(newItem.compatible_models).toLowerCase())
+          ? `${newItem.name} — ${newItem.compatible_models}`
+          : newItem.name;
       const savedTx = await window.mcAutoCreateBillFromExternal({
         type: "purchase",
         partyName: "Shop Stock Entry",
-        items: [{ name: newItem.name, qty: newItem.stock, rate: newItem.buy_price }],
+        items: [{ name: billName, qty: newItem.stock, rate: newItem.buy_price }],
         totalAmount: newItem.stock * newItem.buy_price,
         paymentMethod: "Cash",
         notes: "Auto-created from Add New Item"
@@ -625,10 +629,14 @@ restockForm.addEventListener("submit", async function (event) {
   if (qtyToAdd > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
     try {
       const unitRate = Number(matchedItem.buy_price || 0);
+      const billName =
+        matchedItem.compatible_models && !String(matchedItem.name || "").toLowerCase().includes(String(matchedItem.compatible_models).toLowerCase())
+          ? `${matchedItem.name} — ${matchedItem.compatible_models}`
+          : matchedItem.name;
       const savedTx = await window.mcAutoCreateBillFromExternal({
         type: "purchase",
         partyName: "Shop Stock Restock",
-        items: [{ name: matchedItem.name, qty: qtyToAdd, rate: unitRate }],
+        items: [{ name: billName, qty: qtyToAdd, rate: unitRate }],
         totalAmount: qtyToAdd * unitRate,
         paymentMethod: "Cash",
         notes: "Auto-created from Stock Restock"

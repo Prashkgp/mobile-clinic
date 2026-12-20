@@ -8,7 +8,9 @@
   const MC_DEMO_BILLS_SEEDED_KEY = "mc_demo_bills_seeded_v1";
 
   let activeBillMode = "purchase"; // "purchase" | "sale"
-  let activeTxFilter = "all"; // "all" | "purchase" | "sale"
+  let activeTxFilter = "all"; // "all" | "purchase" | "sale" | "udhar" | "petty"
+  let activeTxSort = "latest"; // "latest" | "oldest" | "party"
+  let activeTxParty = "ALL";
   let draftLineItems = [{ name: "", qty: 1, rate: 0, category: "Folder" }];
   let txSearchQuery = "";
   let billBuilderOpen = false;
@@ -1743,6 +1745,257 @@
   // =========================================================
   // 4. PURCHASE & SALE BILLS WORKSPACE
   // =========================================================
+  function parseTxTimestamp(tx) {
+    let dayMs = 0;
+    const raw = String(tx?.txDate || "").trim();
+    const dmy = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    const ymd = raw.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+    if (dmy) {
+      dayMs = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])).getTime();
+    } else if (ymd) {
+      dayMs = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])).getTime();
+    }
+    let timeMs = 0;
+    const ca = tx?.createdAt;
+    if (ca && typeof ca.toMillis === "function") timeMs = ca.toMillis();
+    else if (ca && typeof ca.seconds === "number") timeMs = ca.seconds * 1000;
+    else if (typeof ca === "number") timeMs = ca;
+    else if (typeof tx?.id === "string" && /^tx_\d+/.test(tx.id)) {
+      const num = Number(tx.id.replace(/^tx_/, "").slice(0, 13));
+      if (Number.isFinite(num) && num > 1000000000000) timeMs = num;
+    }
+    if (dayMs > 0) {
+      const intraDay = timeMs > 0 ? (timeMs % 86400000) : 0;
+      return dayMs + intraDay;
+    }
+    return timeMs || 0;
+  }
+
+  function isPettyTx(tx) {
+    return (
+      tx?.paymentAppSource === "PettyCash" ||
+      /^(EXP|RCV)-/i.test(String(tx?.billNumber || ""))
+    );
+  }
+
+  function getTxDueInfo(tx) {
+    const total = Math.max(0, Number(tx?.totalAmount) || 0);
+    const notes = String(tx?.notes || "");
+    const pm = String(tx?.paymentMethod || "").toLowerCase();
+    if (/\bpaid\s*full\b|\budhar\s*settled\b/i.test(notes)) {
+      return { isUdhar: false, paid: total, due: 0 };
+    }
+    const balMatch = notes.match(/(?:balance\s*due|kist\s*due|udhar\s*due)\s*[:\-]?\s*₹?\s*([\d,]+(?:\.\d+)?)/i);
+    if (balMatch) {
+      const due = Math.max(0, Number(balMatch[1].replace(/,/g, "")) || 0);
+      if (due > 0) return { isUdhar: true, paid: Math.max(0, total - due), due };
+    }
+    const paidMatch = notes.match(/(?:^|[·,\s])(?:paid|down)\s*[:\-]?\s*₹?\s*([\d,]+(?:\.\d+)?)/i);
+    if (
+      pm.includes("udhar") ||
+      pm.includes("credit") ||
+      pm.includes("account") ||
+      pm.includes("kist") ||
+      pm.includes("khata")
+    ) {
+      const paid = paidMatch ? Math.max(0, Number(paidMatch[1].replace(/,/g, "")) || 0) : 0;
+      const due = Math.max(0, total - paid);
+      return { isUdhar: due > 0, paid, due };
+    }
+    return { isUdhar: false, paid: total, due: 0 };
+  }
+
+  function openPettyCashModal() {
+    document.getElementById("mc-petty-modal")?.remove();
+    const dark = isDark();
+    const cardBg = dark ? "#111827" : "#ffffff";
+    const subBg = dark ? "#0f172a" : "#f8fafc";
+    const borderCol = dark ? "#1f2937" : "#e2e8f0";
+    const mutedCol = dark ? "#94a3b8" : "#64748b";
+    let mode = "expense"; // "expense" (Given / Kharcha) | "income" (Received)
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const allTxs = getEffectiveTransactions();
+    const recentParties = Array.from(
+      new Set([
+        ...allTxs.filter(isPettyTx).map((t) => String(t.partyName || "").trim()),
+        ...(typeof window.getAllSalersList === "function" ? window.getAllSalersList() : [])
+      ].filter(Boolean))
+    ).slice(0, 30);
+
+    const chips = ["Chai / Tea", "Snacks", "Neighbor Shop", "Transport", "Recharge", "Repair", "Electricity", "Other"];
+
+    const modal = document.createElement("div");
+    modal.id = "mc-petty-modal";
+    modal.style.cssText =
+      "position:fixed; inset:0; z-index:10160; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.7); backdrop-filter:blur(6px); padding:14px; overflow-y:auto;";
+    modal.innerHTML = `
+      <div style="max-width:440px; width:100%; background:${cardBg}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:18px; padding:18px; border:1px solid ${borderCol}; box-shadow:0 20px 50px rgba(0,0,0,0.32);">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+          <div>
+            <div style="font-size:11px; font-weight:800; color:#b45309; text-transform:uppercase; letter-spacing:0.05em;">Chotte / Motte Entries</div>
+            <h3 style="margin:2px 0 0; font-size:18px; font-weight:800;">Daily Kharcha / Shop</h3>
+          </div>
+          <button type="button" id="mc-petty-close" aria-label="Close"
+            style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; width:34px; height:34px; border-radius:9px; font-weight:800; cursor:pointer;">✕</button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; background:${subBg}; padding:4px; border-radius:11px; border:1px solid ${borderCol}; gap:4px; margin-bottom:12px;">
+          <button type="button" id="mc-petty-exp-btn" style="min-height:38px; border:none; border-radius:8px; font-size:12.5px; font-weight:800; cursor:pointer; background:#b45309; color:#fff;">Given / Kharcha</button>
+          <button type="button" id="mc-petty-inc-btn" style="min-height:38px; border:none; border-radius:8px; font-size:12.5px; font-weight:800; cursor:pointer; background:transparent; color:${mutedCol};">Received (+)</button>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+          ${chips
+            .map(
+              (c) => `<button type="button" class="mc-petty-chip" data-label="${esc(c)}"
+                style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; padding:5px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">${esc(c)}</button>`
+            )
+            .join("")}
+        </div>
+
+        <form id="mc-petty-form" style="display:flex; flex-direction:column; gap:10px;">
+          <div>
+            <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Reason / Shop Name *</label>
+            <input type="text" id="mc-petty-party" list="mc-petty-datalist" required placeholder="e.g. Daily Chai, Sharma Shop" />
+            <datalist id="mc-petty-datalist">
+              ${recentParties.map((p) => `<option value="${esc(p)}"></option>`).join("")}
+            </datalist>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Amount (₹) *</label>
+              <input type="number" id="mc-petty-amt" min="1" step="any" inputmode="decimal" required placeholder="e.g. 50" />
+            </div>
+            <div>
+              <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Payment Mode</label>
+              <select id="mc-petty-mode">
+                <option value="Cash">Cash</option>
+                <option value="PhonePe">PhonePe</option>
+                <option value="GPay">GPay</option>
+                <option value="Paytm">Paytm</option>
+                <option value="Udhar / Account">Udhar / Account</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Date</label>
+              <input type="date" id="mc-petty-date" value="${todayIso}" />
+            </div>
+            <div>
+              <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Note (Optional)</label>
+              <input type="text" id="mc-petty-note" placeholder="e.g. 2 cups tea" />
+            </div>
+          </div>
+          <button type="submit" id="mc-petty-save" style="min-height:44px; border-radius:10px; border:none; background:#b45309; color:#fff; font-weight:800; font-size:14px; cursor:pointer; margin-top:4px;">
+            Save Kharcha Entry
+          </button>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+    document.getElementById("mc-petty-close").onclick = close;
+
+    const expBtn = document.getElementById("mc-petty-exp-btn");
+    const incBtn = document.getElementById("mc-petty-inc-btn");
+    const saveBtn = document.getElementById("mc-petty-save");
+    const partyInp = document.getElementById("mc-petty-party");
+
+    const syncMode = (next) => {
+      mode = next;
+      const isExp = mode === "expense";
+      expBtn.style.background = isExp ? "#b45309" : "transparent";
+      expBtn.style.color = isExp ? "#fff" : mutedCol;
+      incBtn.style.background = !isExp ? "#059669" : "transparent";
+      incBtn.style.color = !isExp ? "#fff" : mutedCol;
+      saveBtn.style.background = isExp ? "#b45309" : "#059669";
+      saveBtn.textContent = isExp ? "Save Kharcha Entry" : "Save Received Entry";
+    };
+    expBtn.onclick = () => syncMode("expense");
+    incBtn.onclick = () => syncMode("income");
+
+    modal.querySelectorAll(".mc-petty-chip").forEach((chip) => {
+      chip.onclick = () => {
+        partyInp.value = chip.dataset.label || "";
+        modal.querySelectorAll(".mc-petty-chip").forEach((c) => {
+          const active = c === chip;
+          c.style.background = active ? "#0f766e" : subBg;
+          c.style.color = active ? "#fff" : "inherit";
+          c.style.borderColor = active ? "#0f766e" : borderCol;
+        });
+        document.getElementById("mc-petty-amt").focus();
+      };
+    });
+
+    document.getElementById("mc-petty-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const partyName = partyInp.value.trim();
+      const amt = Math.max(0, Number(document.getElementById("mc-petty-amt").value) || 0);
+      const paymentMethod = document.getElementById("mc-petty-mode").value || "Cash";
+      const isoDate = document.getElementById("mc-petty-date").value || todayIso;
+      const [yy, mm, dd] = isoDate.split("-");
+      const txDate = dd && mm && yy ? `${dd}/${mm}/${yy}` : new Date().toLocaleDateString("en-IN");
+      const extraNote = document.getElementById("mc-petty-note").value.trim();
+      if (!partyName || amt <= 0) {
+        toast("Enter a name and valid amount.", true);
+        return;
+      }
+
+      const isExp = mode === "expense";
+      const d = new Date();
+      const billNumber = `${isExp ? "EXP" : "RCV"}-${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, "0")}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const isUdhar = paymentMethod === "Udhar / Account";
+      const noteParts = [
+        isExp ? "Daily Kharcha" : "Petty Received",
+        extraNote,
+        isUdhar ? `Udhar / Account · Paid: ₹0 · Balance Due: ${fmtInr(amt)}` : "Paid Full"
+      ].filter(Boolean);
+
+      const savedTx = {
+        id: `tx_${Date.now()}`,
+        type: isExp ? "purchase" : "sale",
+        billNumber,
+        partyName,
+        partyPhone: "",
+        items: [{ name: extraNote ? `${partyName} (${extraNote})` : partyName, qty: 1, rate: amt, total: amt }],
+        totalAmount: amt,
+        paymentMethod,
+        upiRef: "",
+        paymentAppSource: "PettyCash",
+        notes: noteParts.join(" · "),
+        txDate
+      };
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+      const fbNow = window.mcFirebase?.getState?.();
+      if (fbNow && fbNow.user) {
+        try {
+          const newId = await window.mcFirebase.saveTransaction(savedTx);
+          savedTx.id = newId;
+        } catch {
+          savedTx._localOnly = true;
+          const cache = getCachedTransactions();
+          cache.unshift(savedTx);
+          setCachedTransactions(cache);
+        }
+      } else {
+        savedTx._localOnly = true;
+        const cache = getCachedTransactions();
+        cache.unshift(savedTx);
+        setCachedTransactions(cache);
+      }
+
+      close();
+      activeTxFilter = "petty";
+      renderBillsWorkspace();
+      toast(`Saved ${partyName} (${fmtInr(amt)})`);
+    };
+  }
+  window.mcOpenPettyCashModal = openPettyCashModal;
+
   function generateBillNumber(type) {
     const prefix = type === "purchase" ? "PUR" : "SAL";
     const d = new Date();
@@ -1766,11 +2019,41 @@
 
     const txs = getEffectiveTransactions();
     const totalPurchase = txs
-      .filter((t) => t.type === "purchase")
+      .filter((t) => t.type === "purchase" && !isPettyTx(t))
       .reduce((s, t) => s + Number(t.totalAmount || 0), 0);
     const totalSales = txs
+      .filter((t) => t.type === "sale" && !isPettyTx(t))
+      .reduce((s, t) => s + Number(t.totalAmount || 0), 0);
+    const udharTxs = txs.filter((t) => getTxDueInfo(t).isUdhar);
+    const totalUdharDue = udharTxs.reduce((s, t) => s + getTxDueInfo(t).due, 0);
+    const pettyTxs = txs.filter(isPettyTx);
+    const pettyGiven = pettyTxs
+      .filter((t) => t.type === "purchase")
+      .reduce((s, t) => s + Number(t.totalAmount || 0), 0);
+    const pettyReceived = pettyTxs
       .filter((t) => t.type === "sale")
       .reduce((s, t) => s + Number(t.totalAmount || 0), 0);
+
+    // Unique parties for Saler / Party filter dropdown
+    const partyStatsMap = new Map();
+    txs.forEach((t) => {
+      const pName = String(t.partyName || "Party").trim();
+      const key = pName.toLowerCase();
+      if (!partyStatsMap.has(key)) {
+        partyStatsMap.set(key, { name: pName, count: 0, purchase: 0, sale: 0, due: 0 });
+      }
+      const st = partyStatsMap.get(key);
+      st.count += 1;
+      if (t.type === "purchase") st.purchase += Number(t.totalAmount || 0);
+      else st.sale += Number(t.totalAmount || 0);
+      st.due += getTxDueInfo(t).due;
+    });
+    const uniqueParties = Array.from(partyStatsMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+    if (activeTxParty !== "ALL" && !partyStatsMap.has(activeTxParty.toLowerCase())) {
+      activeTxParty = "ALL";
+    }
 
     const salers = typeof window.getAllSalersList === "function" ? window.getAllSalersList() : [];
     const invItems = typeof window.inventory !== "undefined" && Array.isArray(window.inventory) ? window.inventory : [];
@@ -1797,18 +2080,38 @@
       0
     );
 
-    const filteredTxs = txs.filter((t) => {
-      if (activeTxFilter !== "all" && t.type !== activeTxFilter) return false;
-      const q = txSearchQuery.trim().toLowerCase();
-      if (!q) return true;
-      const itemHit = (t.items || []).some((it) => (it.name || "").toLowerCase().includes(q));
-      return (
-        (t.partyName || "").toLowerCase().includes(q) ||
-        (t.billNumber || "").toLowerCase().includes(q) ||
-        (t.upiRef || "").toLowerCase().includes(q) ||
-        itemHit
-      );
-    });
+    const filteredTxs = txs
+      .filter((t) => {
+        if (activeTxFilter === "purchase" && (t.type !== "purchase" || isPettyTx(t))) return false;
+        if (activeTxFilter === "sale" && (t.type !== "sale" || isPettyTx(t))) return false;
+        if (activeTxFilter === "udhar" && !getTxDueInfo(t).isUdhar) return false;
+        if (activeTxFilter === "petty" && !isPettyTx(t)) return false;
+        if (activeTxParty !== "ALL" && String(t.partyName || "").trim().toLowerCase() !== activeTxParty.toLowerCase()) {
+          return false;
+        }
+        const q = txSearchQuery.trim().toLowerCase();
+        if (!q) return true;
+        const itemHit = (t.items || []).some((it) => (it.name || "").toLowerCase().includes(q));
+        return (
+          (t.partyName || "").toLowerCase().includes(q) ||
+          (t.billNumber || "").toLowerCase().includes(q) ||
+          (t.upiRef || "").toLowerCase().includes(q) ||
+          (t.notes || "").toLowerCase().includes(q) ||
+          itemHit
+        );
+      })
+      .sort((a, b) => {
+        if (activeTxSort === "oldest") return parseTxTimestamp(a) - parseTxTimestamp(b);
+        if (activeTxSort === "party") {
+          const cmp = String(a.partyName || "").localeCompare(String(b.partyName || ""));
+          if (cmp !== 0) return cmp;
+          return parseTxTimestamp(b) - parseTxTimestamp(a);
+        }
+        return parseTxTimestamp(b) - parseTxTimestamp(a);
+      });
+
+    const selectedPartyStat =
+      activeTxParty !== "ALL" ? partyStatsMap.get(activeTxParty.toLowerCase()) || null : null;
 
     if (prefill && (prefill.partyName || prefill.upiRef || prefill.notes)) {
       billBuilderOpen = true;
@@ -1820,31 +2123,40 @@
         <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:16px; padding:18px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
             <div>
-              <h2 style="margin:0; font-size:19px; font-weight:800;">🧾 Purchase &amp; Sale Bills</h2>
+              <h2 style="margin:0; font-size:19px; font-weight:800;">🧾 Bills &amp; Accounts</h2>
               <div style="font-size:12.5px; color:${mutedCol}; margin-top:3px;">
-                ${txs.length} transactions · ${fb?.user ? "Synced to cloud" : "Tap any bill for PDF / print"}
+                ${txs.length} entries · ${fb?.user ? "Synced to cloud" : "Tap any bill for PDF / print"}
               </div>
             </div>
-            <div style="display:flex; gap:20px; align-items:center; flex-wrap:wrap; font-variant-numeric:tabular-nums;">
+            <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap; font-variant-numeric:tabular-nums;">
               ${
                 perms.viewCostPrice
                   ? `<div>
-                      <div style="font-size:11px; font-weight:700; color:${mutedCol}; text-transform:uppercase; letter-spacing:0.04em;">Total Purchases</div>
-                      <div style="font-size:18px; font-weight:800; color:#b45309;">${fmtInr(totalPurchase)}</div>
+                      <div style="font-size:11px; font-weight:700; color:${mutedCol}; text-transform:uppercase; letter-spacing:0.04em;">Purchases</div>
+                      <div style="font-size:17px; font-weight:800; color:#b45309;">${fmtInr(totalPurchase)}</div>
                     </div>`
                   : ""
               }
               <div>
-                <div style="font-size:11px; font-weight:700; color:${mutedCol}; text-transform:uppercase; letter-spacing:0.04em;">Total Sales</div>
-                <div style="font-size:18px; font-weight:800; color:#059669;">${fmtInr(totalSales)}</div>
+                <div style="font-size:11px; font-weight:700; color:${mutedCol}; text-transform:uppercase; letter-spacing:0.04em;">Sales</div>
+                <div style="font-size:17px; font-weight:800; color:#059669;">${fmtInr(totalSales)}</div>
               </div>
+              <button type="button" id="mc-kpi-udhar-btn"
+                style="text-align:left; border:1px solid ${totalUdharDue > 0 ? "#fca5a5" : borderCol}; background:${totalUdharDue > 0 ? (dark ? "rgba(220,38,38,0.16)" : "#fef2f2") : subBg}; padding:6px 10px; border-radius:10px; cursor:pointer;">
+                <div style="font-size:10.5px; font-weight:800; color:${totalUdharDue > 0 ? "#dc2626" : mutedCol}; text-transform:uppercase; letter-spacing:0.04em;">Udhar Due (${udharTxs.length})</div>
+                <div style="font-size:16px; font-weight:800; color:${totalUdharDue > 0 ? "#dc2626" : (dark ? "#e2e8f0" : "#0f172a")};">${fmtInr(totalUdharDue)}</div>
+              </button>
             </div>
           </div>
 
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px;">
             <button type="button" id="mc-toggle-bill-builder-btn"
-              style="flex:1 1 140px; min-height:42px; padding:9px 14px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-size:13px; font-weight:800; cursor:pointer;">
+              style="flex:1 1 130px; min-height:42px; padding:9px 14px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-size:13px; font-weight:800; cursor:pointer;">
               ${billBuilderOpen ? "✕ Close Form" : "➕ New Bill"}
+            </button>
+            <button type="button" id="mc-open-petty-btn"
+              style="flex:1 1 130px; min-height:42px; padding:9px 13px; border-radius:10px; border:none; background:#b45309; color:#fff; font-size:12.5px; font-weight:800; cursor:pointer;">
+              + Chai / Petty
             </button>
             <button type="button" id="bill-daily-pdf-btn"
               style="min-height:42px; padding:9px 13px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:12.5px; font-weight:700; cursor:pointer;">
@@ -2000,17 +2312,19 @@
 
         <!-- TRANSACTIONS HISTORY -->
         <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:16px; padding:18px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
             <h3 style="margin:0; font-size:16px; font-weight:800;">Transaction History (${filteredTxs.length})</h3>
-            <div style="display:inline-flex; gap:4px; padding:4px; border-radius:10px; background:${subBg}; border:1px solid ${borderCol};">
+            <div style="display:flex; flex-wrap:wrap; gap:4px; padding:4px; border-radius:10px; background:${subBg}; border:1px solid ${borderCol};">
               ${[
                 { id: "all", label: "All" },
                 { id: "purchase", label: "Purchases" },
                 { id: "sale", label: "Sales" },
+                { id: "udhar", label: `Udhar (${udharTxs.length})` },
+                { id: "petty", label: `Chotte/Motte (${pettyTxs.length})` },
               ]
                 .map(
                   (f) => `<button type="button" class="mc-tx-filter-btn" data-f="${f.id}"
-                    style="padding:6px 12px; border-radius:7px; border:none; font-size:12px; font-weight:700; cursor:pointer; background:${activeTxFilter === f.id ? cardBg : "transparent"}; color:${activeTxFilter === f.id ? (dark ? "#fff" : "#0f172a") : mutedCol};">
+                    style="padding:6px 10px; border-radius:7px; border:none; font-size:11.5px; font-weight:700; cursor:pointer; background:${activeTxFilter === f.id ? cardBg : "transparent"}; color:${activeTxFilter === f.id ? (f.id === "udhar" ? "#dc2626" : dark ? "#fff" : "#0f172a") : mutedCol};">
                     ${f.label}
                   </button>`
                 )
@@ -2018,45 +2332,115 @@
             </div>
           </div>
 
-          <input type="search" id="mc-tx-search-input" value="${esc(txSearchQuery)}" placeholder="🔍 Search by Saler, Customer, Bill #, Item, or UTR Ref..." style="margin-bottom:12px;" />
+          ${
+            activeTxFilter === "petty"
+              ? `<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; padding:10px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; font-variant-numeric:tabular-nums; text-align:center;">
+                  <div><div style="font-size:10.5px; font-weight:700; color:${mutedCol};">KHARCHA</div><div style="font-size:15px; font-weight:800; color:#b45309;">${fmtInr(pettyGiven)}</div></div>
+                  <div><div style="font-size:10.5px; font-weight:700; color:${mutedCol};">RECEIVED</div><div style="font-size:15px; font-weight:800; color:#059669;">${fmtInr(pettyReceived)}</div></div>
+                  <div><div style="font-size:10.5px; font-weight:700; color:${mutedCol};">NET</div><div style="font-size:15px; font-weight:800;">${fmtInr(pettyReceived - pettyGiven)}</div></div>
+                </div>`
+              : ""
+          }
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;">
+            <div style="display:inline-flex; gap:3px; padding:3px; border-radius:9px; background:${subBg}; border:1px solid ${borderCol};">
+              ${[
+                { id: "latest", label: "Latest" },
+                { id: "oldest", label: "Oldest" },
+                { id: "party", label: "Saler-wise" },
+              ]
+                .map(
+                  (s) => `<button type="button" class="mc-tx-sort-btn" data-sort="${s.id}"
+                    style="padding:5px 10px; border-radius:6px; border:none; font-size:11.5px; font-weight:800; cursor:pointer; background:${activeTxSort === s.id ? "#0f766e" : "transparent"}; color:${activeTxSort === s.id ? "#fff" : mutedCol};">
+                    ${s.label}
+                  </button>`
+                )
+                .join("")}
+            </div>
+            <select id="mc-tx-party-select" style="flex:1 1 160px; min-height:36px; padding:6px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:12.5px; font-weight:700;">
+              <option value="ALL" ${activeTxParty === "ALL" ? "selected" : ""}>All Salers / Parties (${uniqueParties.length})</option>
+              ${uniqueParties
+                .map(
+                  (p) => `<option value="${esc(p.name)}" ${activeTxParty.toLowerCase() === p.name.toLowerCase() ? "selected" : ""}>${esc(p.name)} (${p.count})${p.due > 0 ? ` · Due ${fmtInr(p.due)}` : ""}</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+
+          ${
+            selectedPartyStat
+              ? `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:9px 12px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; border:1px solid ${dark ? "rgba(45,212,191,0.3)" : "#99f6e4"}; margin-bottom:10px; font-size:12px; font-weight:700;">
+                  <span><strong>${esc(selectedPartyStat.name)}</strong> · ${selectedPartyStat.count} bills</span>
+                  <span style="display:flex; gap:10px; flex-wrap:wrap; font-variant-numeric:tabular-nums;">
+                    ${selectedPartyStat.purchase > 0 ? `<span style="color:#b45309;">Pur: ${fmtInr(selectedPartyStat.purchase)}</span>` : ""}
+                    ${selectedPartyStat.sale > 0 ? `<span style="color:#059669;">Sale: ${fmtInr(selectedPartyStat.sale)}</span>` : ""}
+                    ${selectedPartyStat.due > 0 ? `<span style="color:#dc2626;">Udhar Due: ${fmtInr(selectedPartyStat.due)}</span>` : ""}
+                  </span>
+                </div>`
+              : ""
+          }
+
+          <input type="search" id="mc-tx-search-input" value="${esc(txSearchQuery)}" placeholder="🔍 Search by Saler, Customer, Bill #, Item, Chai, or UTR Ref..." style="margin-bottom:12px;" />
 
           <div style="display:flex; flex-direction:column; gap:8px;">
             ${
               filteredTxs.length === 0
-                ? `<div style="padding:24px; text-align:center; color:${mutedCol}; border:1px dashed ${borderCol}; border-radius:12px; font-size:13px;">No bills recorded yet. Create a Purchase or Sale bill above.</div>`
-                : filteredTxs
-                    .map((tx) => {
-                      const isPur = tx.type === "purchase";
-                      const itemsSummary = (tx.items || [])
-                        .map((i) => `${i.name} × ${i.qty}`)
-                        .slice(0, 3)
-                        .join(", ");
-                      const moreCount = (tx.items || []).length > 3 ? ` +${tx.items.length - 3} more` : "";
-                      return `
-                        <div class="mc-tx-row" data-txid="${esc(tx.id)}"
-                          style="padding:12px 14px; border-radius:12px; border:1px solid ${borderCol}; background:${subBg}; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; cursor:pointer;">
-                          <div>
-                            <div style="font-size:14px; font-weight:800;">
-                              <span style="color:${isPur ? "#b45309" : "#059669"}; font-size:11.5px; font-weight:800; text-transform:uppercase; margin-right:6px;">
-                                ${isPur ? "PURCHASE" : "SALE"}
-                              </span>
-                              ${esc(tx.partyName)}
+                ? `<div style="padding:24px; text-align:center; color:${mutedCol}; border:1px dashed ${borderCol}; border-radius:12px; font-size:13px;">No matching entries found.</div>`
+                : (() => {
+                    let lastGroupKey = null;
+                    return filteredTxs
+                      .map((tx) => {
+                        const isPur = tx.type === "purchase";
+                        const petty = isPettyTx(tx);
+                        const dueInfo = getTxDueInfo(tx);
+                        const itemsSummary = (tx.items || [])
+                          .map((i) => `${i.name} × ${i.qty}`)
+                          .slice(0, 3)
+                          .join(", ");
+                        const moreCount = (tx.items || []).length > 3 ? ` +${tx.items.length - 3} more` : "";
+                        let groupHeader = "";
+                        if (activeTxSort === "party" && activeTxParty === "ALL") {
+                          const gk = String(tx.partyName || "Party").trim().toLowerCase();
+                          if (gk !== lastGroupKey) {
+                            lastGroupKey = gk;
+                            const pst = partyStatsMap.get(gk);
+                            groupHeader = `
+                              <div class="mc-tx-party-hdr" data-party="${esc(pst?.name || tx.partyName)}"
+                                style="margin-top:6px; padding:7px 11px; border-radius:9px; background:${dark ? "#1e293b" : "#e2e8f0"}; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:12px; font-weight:800; cursor:pointer;">
+                                <span>${esc(pst?.name || tx.partyName)} (${pst?.count || 1})</span>
+                                <span style="font-variant-numeric:tabular-nums;">
+                                  ${pst && pst.due > 0 ? `<span style="color:#dc2626;">Due: ${fmtInr(pst.due)}</span>` : `${fmtInr((pst?.purchase || 0) + (pst?.sale || 0))}`}
+                                </span>
+                              </div>`;
+                          }
+                        }
+                        const badgeText = petty ? (isPur ? "KHARCHA" : "RECEIVED") : (isPur ? "PURCHASE" : "SALE");
+                        const badgeColor = petty ? (isPur ? "#b45309" : "#059669") : (isPur ? "#b45309" : "#059669");
+                        return `${groupHeader}
+                          <div class="mc-tx-row" data-txid="${esc(tx.id)}"
+                            style="padding:12px 14px; border-radius:12px; border:1px solid ${dueInfo.isUdhar ? "#fca5a5" : borderCol}; background:${subBg}; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; cursor:pointer;">
+                            <div style="min-width:0; flex:1 1 180px;">
+                              <div style="font-size:14px; font-weight:800; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                <span style="color:${badgeColor}; font-size:11px; font-weight:800; text-transform:uppercase;">${badgeText}</span>
+                                <span>${esc(tx.partyName)}</span>
+                                ${dueInfo.isUdhar ? `<span style="font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:#fee2e2; color:#b91c1c;">DUE ${fmtInr(dueInfo.due)}</span>` : ""}
+                              </div>
+                              <div style="font-size:12px; color:${mutedCol}; margin-top:2px;">
+                                ${esc(tx.billNumber)} · ${esc(tx.txDate)} · ${esc(tx.paymentMethod)}${tx.upiRef ? ` · Ref ${esc(tx.upiRef)}` : ""}
+                              </div>
+                              <div style="font-size:12px; margin-top:3px; color:${dark ? "#cbd5e1" : "#334155"};">${esc(itemsSummary)}${esc(moreCount)}</div>
                             </div>
-                            <div style="font-size:12px; color:${mutedCol}; margin-top:2px;">
-                              ${esc(tx.billNumber)} · ${esc(tx.txDate)} · ${esc(tx.paymentMethod)}${tx.upiRef ? ` · Ref ${esc(tx.upiRef)}` : ""}
+                            <div style="text-align:right;">
+                              <div style="font-size:16px; font-weight:800; font-variant-numeric:tabular-nums; color:${badgeColor};">
+                                ${fmtInr(tx.totalAmount)}
+                              </div>
+                              <div style="font-size:11px; color:${mutedCol}; font-weight:700;">Tap for Bill Details →</div>
                             </div>
-                            <div style="font-size:12px; margin-top:3px; color:${dark ? "#cbd5e1" : "#334155"};">${esc(itemsSummary)}${esc(moreCount)}</div>
                           </div>
-                          <div style="text-align:right;">
-                            <div style="font-size:16px; font-weight:800; font-variant-numeric:tabular-nums; color:${isPur ? "#b45309" : "#059669"};">
-                              ${fmtInr(tx.totalAmount)}
-                            </div>
-                            <div style="font-size:11px; color:${mutedCol}; font-weight:700;">Tap for Bill Details →</div>
-                          </div>
-                        </div>
-                      `;
-                    })
-                    .join("")
+                        `;
+                      })
+                      .join("");
+                  })()
             }
           </div>
         </div>
@@ -2071,6 +2455,11 @@
         renderBillsWorkspace();
       };
     }
+    document.getElementById("mc-open-petty-btn")?.addEventListener("click", openPettyCashModal);
+    document.getElementById("mc-kpi-udhar-btn")?.addEventListener("click", () => {
+      activeTxFilter = activeTxFilter === "udhar" ? "all" : "udhar";
+      renderBillsWorkspace();
+    });
     document.getElementById("bill-mode-purchase").onclick = () => {
       activeBillMode = "purchase";
       renderBillsWorkspace();
@@ -2249,6 +2638,25 @@
     view.querySelectorAll(".mc-tx-filter-btn").forEach((btn) => {
       btn.onclick = () => {
         activeTxFilter = btn.dataset.f;
+        renderBillsWorkspace();
+      };
+    });
+
+    view.querySelectorAll(".mc-tx-sort-btn").forEach((btn) => {
+      btn.onclick = () => {
+        activeTxSort = btn.dataset.sort;
+        renderBillsWorkspace();
+      };
+    });
+
+    document.getElementById("mc-tx-party-select")?.addEventListener("change", (e) => {
+      activeTxParty = e.target.value || "ALL";
+      renderBillsWorkspace();
+    });
+
+    view.querySelectorAll(".mc-tx-party-hdr").forEach((hdr) => {
+      hdr.onclick = () => {
+        activeTxParty = hdr.dataset.party || "ALL";
         renderBillsWorkspace();
       };
     });
@@ -2442,6 +2850,31 @@
           </div>
         </div>
 
+        ${(() => {
+          const dueInfo = getTxDueInfo(tx);
+          if (!dueInfo.isUdhar) return "";
+          return `
+            <div style="padding:10px 12px; border-radius:11px; background:${dark ? "rgba(220,38,38,0.16)" : "#fef2f2"}; border:1px solid #fca5a5; margin-bottom:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                <span style="font-size:12.5px; font-weight:800; color:#dc2626;">Pending Udhar Due</span>
+                <strong style="font-size:16px; color:#dc2626; font-variant-numeric:tabular-nums;">${fmtInr(dueInfo.due)}</strong>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <select id="mc-tx-settle-mode" style="flex:1; min-height:36px; padding:6px 8px; border-radius:8px; border:1px solid ${borderCol}; background:${cardBg}; color:inherit; font-size:12px; font-weight:700;">
+                  <option value="Cash">Cash</option>
+                  <option value="PhonePe">PhonePe</option>
+                  <option value="GPay">GPay</option>
+                  <option value="Paytm">Paytm</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Bank">Bank</option>
+                </select>
+                <button type="button" id="mc-tx-settle-btn" style="min-height:36px; padding:6px 12px; border-radius:8px; border:none; background:#15803d; color:#fff; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;">
+                  Mark Paid
+                </button>
+              </div>
+            </div>`;
+        })()}
+
         <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px;">
           <button type="button" id="mc-tx-print-btn" style="min-height:40px; border-radius:10px; border:1px solid ${borderCol}; background:${cardBg}; color:inherit; font-weight:600; font-size:13px; cursor:pointer;">Print</button>
           <button type="button" id="mc-tx-pdf-btn" style="min-height:40px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600; font-size:13px; cursor:pointer;">PDF Bill</button>
@@ -2459,6 +2892,42 @@
     modal.addEventListener("click", (e) => {
       if (e.target === modal) modal.remove();
     });
+
+    const settleBtn = document.getElementById("mc-tx-settle-btn");
+    if (settleBtn) {
+      settleBtn.onclick = async () => {
+        const settleMode = document.getElementById("mc-tx-settle-mode")?.value || "Cash";
+        const cleanedNotes = String(tx.notes || "")
+          .replace(/(?:udhar\s*\/\s*account\s*[·,\s]*)?(?:paid|down)\s*[:\-]?\s*₹?\s*[\d,]+(?:\.\d+)?\s*[·,\s]*(?:balance\s*due|kist\s*due|udhar\s*due)\s*[:\-]?\s*₹?\s*[\d,]+(?:\.\d+)?/gi, "")
+          .replace(/\s*·\s*·\s*/g, " · ")
+          .replace(/^[·\s]+|[·\s]+$/g, "");
+        const updatedNotes = [cleanedNotes, `Udhar Settled (${settleMode}) · Paid Full`].filter(Boolean).join(" · ");
+        const updatedTx = { ...tx, paymentMethod: settleMode, notes: updatedNotes };
+        settleBtn.disabled = true;
+        settleBtn.textContent = "Saving...";
+        const fbNow = window.mcFirebase?.getState?.();
+        if (fbNow && fbNow.user && !tx._localOnly) {
+          try {
+            if (typeof window.mcFirebase?.markTransactionPaid === "function") {
+              await window.mcFirebase.markTransactionPaid(tx.id, settleMode, updatedNotes);
+            } else {
+              await window.mcFirebase.saveTransaction(updatedTx);
+            }
+          } catch (err) {
+            toast(err?.message || "Could not update in cloud", true);
+            settleBtn.disabled = false;
+            settleBtn.textContent = "Mark Paid";
+            return;
+          }
+        } else {
+          const cache = getCachedTransactions().map((t) => (t.id === tx.id ? updatedTx : t));
+          setCachedTransactions(cache);
+        }
+        modal.remove();
+        renderBillsWorkspace();
+        toast(`Udhar marked paid (${settleMode})!`);
+      };
+    }
 
     document.getElementById("mc-tx-print-btn").onclick = () => window.print();
 

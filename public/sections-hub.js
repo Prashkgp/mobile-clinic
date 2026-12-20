@@ -383,6 +383,7 @@
     "#mc-live-imei-scanner",
     "#scanner-modal:not(.hidden)",
     "#mc-alert-modal:not(.hidden)",
+    "#mc-petty-modal",
     "#mc-confirm-modal",
     "#mc-day-only-cal-modal",
     "#mc-pay-date-cal-modal",
@@ -1435,6 +1436,7 @@
     const qtyEl = document.getElementById("mc-qs-qty");
     const rateEl = document.getElementById("mc-qs-rate");
     const paidEl = document.getElementById("mc-qs-paid");
+    const payModeEl = document.getElementById("mc-qs-paymode");
     const kistToggle = document.getElementById("mc-qs-enable-kist");
     const kistFields = document.getElementById("mc-qs-kist-fields");
     const interestEl = document.getElementById("mc-qs-interest");
@@ -1442,6 +1444,15 @@
     const sumEl = document.getElementById("mc-qs-summary");
     let paidTouched = false;
     paidEl.addEventListener("input", () => { paidTouched = true; updateSummary(); });
+    payModeEl?.addEventListener("change", () => {
+      if (payModeEl.value === "Udhar / Account") {
+        paidEl.value = "0";
+        paidTouched = true;
+      } else if (!(kistToggle && kistToggle.checked) && Number(paidEl.value || 0) === 0) {
+        paidTouched = false;
+      }
+      updateSummary();
+    });
 
     function setBuyerMode(nextMode) {
       buyerType = nextMode;
@@ -1484,8 +1495,9 @@
         const perMonth = Math.ceil(totalDue / months);
         sumEl.innerHTML = `Total: <strong>${fmtInr(baseTotal + interestAmt)}</strong> · Paid: ${fmtInr(paid)} · <strong>${months} Kists of ${fmtInr(perMonth)}/mo</strong>`;
       } else {
+        const isUdharMode = payModeEl?.value === "Udhar / Account";
         sumEl.innerHTML = principal > 0
-          ? `Total: <strong>${fmtInr(baseTotal)}</strong> · Paid: ${fmtInr(paid)} · Balance Due: <strong>${fmtInr(principal)}</strong>`
+          ? `Total: <strong>${fmtInr(baseTotal)}</strong> · Paid: ${fmtInr(paid)} · ${isUdharMode ? "Udhar Due" : "Balance Due"}: <strong style="color:#b45309;">${fmtInr(principal)}</strong>`
           : `Total: <strong>${fmtInr(baseTotal)}</strong> · <strong>Paid in Full</strong>`;
       }
     }
@@ -1565,7 +1577,13 @@
       const perMonth = useKist && remainingDue > 0 ? Math.ceil(remainingDue / totalKists) : 0;
       const startMonth = useKist ? (document.getElementById("mc-qs-start-month")?.value || curYM) : null;
 
-      const labelName = qty > 1 ? `${item.name} × ${qty}` : item.name;
+      const compatStr = String(item.compatible_models || "").trim();
+      const rawItemName = String(item.name || "Item").trim();
+      const billItemName =
+        compatStr && !rawItemName.toLowerCase().includes(compatStr.toLowerCase())
+          ? `${rawItemName} — ${compatStr}`
+          : rawItemName;
+      const labelName = qty > 1 ? `${billItemName} × ${qty}` : billItemName;
 
       // 1. Deduct stock
       if (typeof window.changeStock === "function" && currentStock > 0) {
@@ -1607,16 +1625,16 @@
             remainingDue > 0
               ? useKist
                 ? `Down: ${fmtInr(paid)} · Kist Due: ${fmtInr(remainingDue)}`
-                : `Paid: ${fmtInr(paid)} · Balance Due: ${fmtInr(remainingDue)}`
+                : `Udhar / Account · Paid: ${fmtInr(paid)} · Balance Due: ${fmtInr(remainingDue)}`
               : "Paid Full"
           ].filter(Boolean);
           savedTx = await window.mcAutoCreateBillFromExternal({
             type: "sale",
             partyName,
             partyPhone,
-            items: [{ name: item.name, qty, rate }],
+            items: [{ name: billItemName, qty, rate }],
             totalAmount: totalWithInterest,
-            paymentMethod: remainingDue > 0 ? (useKist ? "Kist / Khata" : payMode) : payMode,
+            paymentMethod: remainingDue > 0 ? (useKist ? "Kist / Khata" : payMode === "Cash" ? "Udhar / Account" : payMode) : payMode,
             notes: noteParts.join(" · ")
           });
         } catch {}
@@ -1641,6 +1659,7 @@
           <strong>Sale saved${showKhata ? ` to ${esc(sectionTitle)} Khata` : ""}!</strong><br/>
           ${esc(partyName)} (${buyerType === "saler" ? esc(salerSectionLabel) : "Customer"}) · ${esc(labelName)} · <strong>${fmtInr(totalWithInterest)}</strong>
           ${billNo ? `<br/><span style="font-size:12px; opacity:0.85;">Bill #: ${esc(billNo)}</span>` : ""}
+          ${remainingDue > 0 && !useKist ? `<br/><span style="font-size:12px; font-weight:700; color:#b45309;">Udhar Due: ${fmtInr(remainingDue)} — track &amp; settle in Bills → Udhar / Due</span>` : ""}
         </div>
 
         ${
