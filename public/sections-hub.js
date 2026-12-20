@@ -1,0 +1,2037 @@
+// =========================================================
+// MOBILE CLINIC — 4-SECTION HUB, BACK-BUTTON GUARD,
+// SECTION-SCOPED FIXED SALERS MANAGER (NO KYC),
+// CUSTOMER VS SALER QUICK-SALE SHEET (ADMIN KHATA/KIST CONTROL)
+// & DAILY SALER / PURCHASER PDF STATEMENT GENERATOR
+// =========================================================
+(function () {
+  const MC_SECTION_KEY = "mc_active_section_v1";
+  const MC_LOCAL_TX_KEY = "mc_bills_transactions_cache_v1";
+  const MC_SECTION_SALERS_KEY = "mc_section_salers_v1";
+
+  // Pre-seeded ONLY for Mobile Phones — Folders & Parts start empty for user to add their own!
+  const DEFAULT_MOBILE_SALERS = [
+    "Durgaji Ateli",
+    "Puranmal & Company",
+    "Kailashchand & Brothers",
+    "Single Brothers",
+    "Shree Vinayak Distribution",
+    "Naveen Agency",
+    "Mittal Mobile",
+    "Laxmi Enterprises",
+    "MM Electronics",
+    "Deepak Soni Online"
+  ];
+
+  let lastBackPressAt = 0;
+  let guardInstalled = false;
+  let activeSection = localStorage.getItem(MC_SECTION_KEY) || "hub"; // "hub" | "mobile" | "parts" | "folders" | "khata_center"
+
+  function esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtInr(n) {
+    return "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+  }
+
+  function isDark() {
+    return typeof window.isDarkModeActive === "function"
+      ? window.isDarkModeActive()
+      : document.body.classList.contains("dark-mode");
+  }
+
+  function getPerms() {
+    return typeof window.mcGetEffectivePermissions === "function"
+      ? window.mcGetEffectivePermissions()
+      : {
+          sectionMobile: true,
+          sectionParts: true,
+          sectionFolders: true,
+          sectionKhata: true,
+          khata: true,
+          folders: true,
+          stock: true,
+          delhi: true,
+          restock: true,
+          secondhand: true,
+          bills: true,
+          viewCostPrice: true,
+          canDelete: true
+        };
+  }
+
+  function isAdmin() {
+    return typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
+  }
+
+  // Khata & Kist is strictly Admin-only unless Admin explicitly checks sectionKhata for a staff worker
+  function canAccessKhata() {
+    if (isAdmin()) return true;
+    const p = getPerms();
+    return p.sectionKhata === true;
+  }
+  window.mcCanAccessKhata = canAccessKhata;
+
+  function toast(msg, isError = false) {
+    if (typeof window.mcShowToast === "function") window.mcShowToast(msg, isError);
+  }
+
+  function lockWithPin() {
+    if (typeof window.lockMobileClinicNow === "function") {
+      window.lockMobileClinicNow();
+    } else if (window.mcFirebase?.signOut) {
+      window.mcFirebase.signOut();
+    }
+  }
+
+  // =========================================================
+  // 0. SECTION-SCOPED FIXED SALERS STORE (mobile / folders / parts)
+  //    Mobile has the 10 pre-seeded salers; Folders & Parts start empty!
+  // =========================================================
+  function normalizeSalerSection(sec) {
+    const s = String(sec || "").toLowerCase();
+    if (s.includes("folder") || s.includes("display")) return "folders";
+    if (s.includes("part") || s.includes("accessor") || s.includes("panel") || s.includes("battery") || s.includes("cable") || s.includes("headphone")) return "parts";
+    return "mobile";
+  }
+
+  function loadSalersStore() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(MC_SECTION_SALERS_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return {
+          mobile: Array.isArray(raw.mobile) ? raw.mobile : [],
+          folders: Array.isArray(raw.folders) ? raw.folders : [],
+          parts: Array.isArray(raw.parts) ? raw.parts : []
+        };
+      }
+    } catch {}
+
+    // One-time initialization: seed the 10 fixed salers ONLY in mobile!
+    const seeded = {
+      mobile: DEFAULT_MOBILE_SALERS.map((name, idx) => ({
+        id: `mob_seed_${idx + 1}`,
+        name,
+        phone: "",
+        note: ""
+      })),
+      folders: [],
+      parts: []
+    };
+    saveSalersStore(seeded);
+    return seeded;
+  }
+
+  function saveSalersStore(store) {
+    try {
+      localStorage.setItem(MC_SECTION_SALERS_KEY, JSON.stringify(store));
+    } catch {}
+  }
+
+  function getSectionSalers(section) {
+    const store = loadSalersStore();
+    if (section === "all") {
+      const seen = new Set();
+      const all = [];
+      ["mobile", "folders", "parts"].forEach((k) => {
+        store[k].forEach((entry) => {
+          const key = String(entry.name || "").trim().toLowerCase();
+          if (!key || seen.has(key)) return;
+          seen.add(key);
+          all.push({ ...entry, section: k });
+        });
+      });
+      return all;
+    }
+    const secKey = normalizeSalerSection(section);
+    return (store[secKey] || []).map((e) => ({ ...e, section: secKey }));
+  }
+
+  function getSectionSalerNames(section) {
+    return getSectionSalers(section).map((e) => e.name);
+  }
+
+  function addSectionSaler(section, data) {
+    const cleanName = String(data?.name || "").trim();
+    if (!cleanName) return null;
+    const secKey = normalizeSalerSection(section);
+    const store = loadSalersStore();
+    const exists = store[secKey].find((e) => e.name.trim().toLowerCase() === cleanName.toLowerCase());
+    if (exists) {
+      if (data.phone !== undefined) exists.phone = String(data.phone || "").trim();
+      if (data.note !== undefined) exists.note = String(data.note || "").trim();
+      saveSalersStore(store);
+      return exists;
+    }
+    const entry = {
+      id: `${secKey}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      name: cleanName,
+      phone: String(data?.phone || "").trim(),
+      note: String(data?.note || "").trim()
+    };
+    store[secKey].push(entry);
+    saveSalersStore(store);
+    return entry;
+  }
+
+  function updateSectionSaler(section, id, data) {
+    const secKey = normalizeSalerSection(section);
+    const store = loadSalersStore();
+    const target = store[secKey].find((e) => String(e.id) === String(id));
+    if (!target) return null;
+    const cleanName = String(data?.name || "").trim();
+    if (cleanName) target.name = cleanName;
+    target.phone = String(data?.phone || "").trim();
+    target.note = String(data?.note || "").trim();
+    saveSalersStore(store);
+    return target;
+  }
+
+  function deleteSectionSaler(section, id) {
+    const secKey = normalizeSalerSection(section);
+    const store = loadSalersStore();
+    store[secKey] = store[secKey].filter((e) => String(e.id) !== String(id));
+    saveSalersStore(store);
+  }
+
+  window.mcGetSectionSalers = getSectionSalers;
+  window.mcGetSectionSalerNames = getSectionSalerNames;
+  window.mcAddSectionSaler = addSectionSaler;
+  window.mcUpdateSectionSaler = updateSectionSaler;
+  window.mcDeleteSectionSaler = deleteSectionSaler;
+
+  // Clean Manage Salers modal (tab toggle across Mobile / Folders / Parts + Add / Edit / Delete, NO KYC!)
+  window.mcOpenSalersManager = function (initialSection = "mobile", onChanged = null) {
+    document.getElementById("mc-salers-manager-modal")?.remove();
+    let curSec = normalizeSalerSection(initialSection);
+    let editingId = null;
+
+    const secLabels = {
+      mobile: "Mobile Phones",
+      folders: "Folders & Displays",
+      parts: "Parts & Accessories"
+    };
+
+    const modal = document.createElement("div");
+    modal.id = "mc-salers-manager-modal";
+    modal.className = "mc-sheet-overlay";
+    modal.style.zIndex = "10175";
+
+    const close = () => {
+      modal.remove();
+      if (typeof onChanged === "function") onChanged();
+    };
+
+    function render() {
+      const dark = isDark();
+      const list = getSectionSalers(curSec);
+      const editingItem = editingId ? list.find((s) => String(s.id) === String(editingId)) : null;
+
+      modal.innerHTML = `
+        <div class="mc-sheet-card" role="dialog" aria-modal="true" style="max-width:500px; max-height:92vh; overflow-y:auto;">
+          <div class="mc-sheet-head">
+            <div>
+              <h3 class="mc-sheet-title">Fixed Salers Manager</h3>
+              <p class="mc-sheet-sub">Separate salers for Mobile Phones, Folders, and Parts (no KYC needed).</p>
+            </div>
+            <button type="button" class="mc-sheet-close" id="mc-sm-close" aria-label="Close">✕</button>
+          </div>
+
+          <!-- Section toggle -->
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:4px; border-radius:11px; background:${dark ? "#0f172a" : "#f1f5f9"}; border:1px solid var(--border-subtle); margin-bottom:12px;">
+            ${["mobile", "folders", "parts"]
+              .map(
+                (s) => `
+              <button type="button" class="mc-sm-tab" data-sec="${s}" style="border:none; border-radius:8px; padding:8px 6px; font-size:12px; font-weight:800; cursor:pointer; background:${curSec === s ? "#0f766e" : "transparent"}; color:${curSec === s ? "#fff" : "var(--muted)"};">
+                ${s === "mobile" ? "Mobile" : s === "folders" ? "Folders" : "Parts"}
+              </button>`
+              )
+              .join("")}
+          </div>
+
+          <!-- Add / Edit Form -->
+          <form id="mc-sm-form" style="display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:12px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid var(--border-subtle); margin-bottom:12px;">
+            <div style="font-size:12px; font-weight:800; color:#0f766e;">
+              ${editingItem ? `Edit Saler (${esc(secLabels[curSec])})` : `+ Add New ${esc(secLabels[curSec])} Saler`}
+            </div>
+            <div class="mc-field-row">
+              <div class="mc-field">
+                <label for="mc-sm-name">Saler / Shop Name *</label>
+                <input id="mc-sm-name" type="text" required placeholder="e.g., Sharma Display House" value="${esc(editingItem?.name || "")}" />
+              </div>
+              <div class="mc-field">
+                <label for="mc-sm-phone">Phone # (optional)</label>
+                <input id="mc-sm-phone" type="tel" placeholder="10-digit number" value="${esc(editingItem?.phone || "")}" />
+              </div>
+            </div>
+            <div class="mc-field">
+              <label for="mc-sm-note">City / Note (optional)</label>
+              <input id="mc-sm-note" type="text" placeholder="e.g., Delhi Karol Bagh / Narnaul" value="${esc(editingItem?.note || "")}" />
+            </div>
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+              ${editingItem ? `<button type="button" id="mc-sm-cancel-edit" class="mc-btn-secondary" style="padding:8px 14px;">Cancel</button>` : ""}
+              <button type="submit" class="mc-btn-primary" style="padding:8px 16px;">${editingItem ? "Save Changes" : "Add Saler"}</button>
+            </div>
+          </form>
+
+          <!-- List -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:12.5px;">${esc(secLabels[curSec])} Salers (${list.length})</strong>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:7px; max-height:260px; overflow-y:auto;">
+            ${
+              list.length === 0
+                ? `<div style="padding:18px 12px; text-align:center; border:1px dashed var(--border-subtle); border-radius:12px; color:var(--muted); font-size:12.5px;">
+                    No fixed salers added for ${esc(secLabels[curSec])} yet.<br/>Use the form above to add your first saler.
+                  </div>`
+                : list
+                    .map(
+                      (s) => `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 12px; border-radius:11px; border:1px solid var(--border-subtle); background:${dark ? "#111827" : "#fff"};">
+                  <div style="min-width:0;">
+                    <div style="font-size:13.5px; font-weight:800; overflow:hidden; text-overflow:ellipsis;">${esc(s.name)}</div>
+                    ${s.phone || s.note ? `<div style="font-size:11.5px; color:var(--muted);">${[s.phone, s.note].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
+                  </div>
+                  <div style="display:flex; gap:6px; flex-shrink:0;">
+                    <button type="button" class="mc-sm-edit" data-id="${esc(s.id)}" style="border:1px solid var(--border-subtle); background:var(--input-bg); color:var(--text); padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer;">Edit</button>
+                    <button type="button" class="mc-sm-del" data-id="${esc(s.id)}" style="border:1px solid rgba(220,38,38,0.3); background:transparent; color:#dc2626; padding:5px 9px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer;">Del</button>
+                  </div>
+                </div>`
+                    )
+                    .join("")
+            }
+          </div>
+        </div>
+      `;
+
+      modal.querySelector("#mc-sm-close").onclick = close;
+      modal.querySelectorAll(".mc-sm-tab").forEach((b) => {
+        b.onclick = () => {
+          curSec = b.dataset.sec;
+          editingId = null;
+          render();
+        };
+      });
+      modal.querySelector("#mc-sm-cancel-edit")?.addEventListener("click", () => {
+        editingId = null;
+        render();
+      });
+      modal.querySelector("#mc-sm-form").onsubmit = (e) => {
+        e.preventDefault();
+        const name = modal.querySelector("#mc-sm-name").value.trim();
+        const phone = modal.querySelector("#mc-sm-phone").value.trim();
+        const note = modal.querySelector("#mc-sm-note").value.trim();
+        if (!name) return;
+        if (editingId) {
+          updateSectionSaler(curSec, editingId, { name, phone, note });
+          toast(`Updated saler "${name}"`);
+          editingId = null;
+        } else {
+          addSectionSaler(curSec, { name, phone, note });
+          toast(`Added "${name}" to ${secLabels[curSec]} salers`);
+        }
+        if (typeof onChanged === "function") onChanged();
+        render();
+      };
+      modal.querySelectorAll(".mc-sm-edit").forEach((btn) => {
+        btn.onclick = () => {
+          editingId = btn.dataset.id;
+          render();
+          setTimeout(() => modal.querySelector("#mc-sm-name")?.focus(), 40);
+        };
+      });
+      modal.querySelectorAll(".mc-sm-del").forEach((btn) => {
+        btn.onclick = async () => {
+          const ok =
+            typeof window.mcConfirmAction === "function"
+              ? await window.mcConfirmAction("Remove this saler from the list?")
+              : true;
+          if (!ok) return;
+          deleteSectionSaler(curSec, btn.dataset.id);
+          if (editingId === btn.dataset.id) editingId = null;
+          if (typeof onChanged === "function") onChanged();
+          render();
+        };
+      });
+    }
+
+    modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+    document.body.appendChild(modal);
+    render();
+  };
+
+  // =========================================================
+  // 1. HARDWARE / BROWSER BACK BUTTON GUARD
+  // =========================================================
+  const MODAL_CLOSERS = [
+    "#mc-salers-manager-modal",
+    "#mc-daily-party-pdf-modal",
+    "#mc-quick-sell-modal",
+    "#mc-agreement-form-modal",
+    "#mc-full-passbook-modal",
+    "#mc-kist-modal-overlay",
+    "#mc-edit-item-overlay",
+    "#mc-tx-detail-modal",
+    "#mc-pay-import-modal",
+    "#mc-quick-settings-modal",
+    "#mc-more-nav-modal",
+    "#mc-account-modal",
+    "#mc-prompt-sheet-modal",
+    "#mc-install-guide-modal",
+    "#mc-sh-docs-modal",
+    "#mc-wa-share-modal",
+    "#mc-confirm-modal",
+    "#mc-alert-modal:not(.hidden)",
+    "#scanner-modal:not(.hidden)"
+  ];
+
+  function closeTopmostModalIfAny() {
+    for (const sel of MODAL_CLOSERS) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const computed = window.getComputedStyle(el);
+      if (computed.display === "none" || computed.visibility === "hidden") continue;
+      if (el.id === "scanner-modal" && typeof window.closeScanner === "function") {
+        window.closeScanner();
+        return true;
+      }
+      if (el.id === "mc-alert-modal" && typeof window.closeMcAlert === "function") {
+        window.closeMcAlert();
+        return true;
+      }
+      el.remove();
+      return true;
+    }
+    return false;
+  }
+
+  function pushGuardState() {
+    try {
+      window.history.pushState({ mcGuard: true, section: activeSection }, "", window.location.href);
+    } catch {}
+  }
+
+  function installBackButtonGuard() {
+    if (guardInstalled) return;
+    guardInstalled = true;
+    try {
+      window.history.replaceState({ mcRoot: true }, "", window.location.href);
+      window.history.pushState({ mcGuard: true, section: activeSection }, "", window.location.href);
+    } catch {}
+
+    window.addEventListener("popstate", () => {
+      if (closeTopmostModalIfAny()) {
+        pushGuardState();
+        return;
+      }
+
+      const curTab = sessionStorage.getItem("mc_active_workspace_tab");
+      const hubVisible = document.getElementById("mc-sections-hub")?.classList.contains("active-hub");
+      if (activeSection !== "hub" || (curTab === "admin" && !hubVisible)) {
+        openSectionsHub(false);
+        pushGuardState();
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackPressAt < 2000) return;
+      lastBackPressAt = now;
+      toast("Press Back again to exit Mobile Clinic");
+      pushGuardState();
+    });
+  }
+
+  // =========================================================
+  // 2. HEADER "SECTIONS" BUTTON, SECTION BAR & HUB
+  // =========================================================
+  const SECTION_META = {
+    mobile: { title: "Mobiles", sub: "New & 2nd Hand" },
+    parts: { title: "Parts", sub: "Spares & Accessories" },
+    folders: { title: "Folders", sub: "Displays & Models" },
+    khata_center: { title: "Khata / Kist", sub: "Admin Ledger" }
+  };
+
+  function ensureHeaderSectionsButton() {
+    const actionsEl = document.querySelector("header.top-bar .header-actions");
+    if (!actionsEl || document.getElementById("mc-header-sections-btn")) return;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "mc-header-sections-btn";
+    btn.className = "theme-btn";
+    btn.title = "Switch Section";
+    btn.textContent = "Sections";
+    btn.style.cssText = "font-weight:800; padding:0 11px;";
+    btn.onclick = () => openSectionsHub(true);
+    actionsEl.insertBefore(btn, actionsEl.firstChild);
+  }
+
+  function ensureSectionContainers() {
+    const header = document.querySelector("header.top-bar");
+    if (!header || !header.parentNode) return {};
+    ensureHeaderSectionsButton();
+
+    let bar = document.getElementById("mc-section-bar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "mc-section-bar";
+      bar.className = "mc-section-bar hidden";
+      header.parentNode.insertBefore(bar, header.nextSibling);
+    }
+
+    let hub = document.getElementById("mc-sections-hub");
+    if (!hub) {
+      hub = document.createElement("section");
+      hub.id = "mc-sections-hub";
+      hub.className = "mc-sections-hub hidden";
+      bar.parentNode.insertBefore(hub, bar.nextSibling);
+    }
+
+    return { bar, hub };
+  }
+
+  function renderSectionBar() {
+    const { bar } = ensureSectionContainers();
+    if (!bar) return;
+
+    if (activeSection === "hub") {
+      bar.classList.add("hidden");
+      return;
+    }
+
+    const meta = SECTION_META[activeSection] || { title: "Mobile Clinic", sub: "" };
+    const salerSec = ["mobile", "parts", "folders"].includes(activeSection) ? activeSection : "mobile";
+    bar.classList.remove("hidden");
+    bar.innerHTML = `
+      <button type="button" class="mc-sec-back-btn" id="mc-sec-back-hub" aria-label="Back to sections">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        <span>Back</span>
+      </button>
+      <div class="mc-sec-title-wrap">
+        <div class="mc-sec-title">${esc(meta.title)}</div>
+        ${meta.sub ? `<div class="mc-sec-sub">${esc(meta.sub)}</div>` : ""}
+      </div>
+      <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+        <button type="button" class="mc-sec-icon-btn" id="mc-sec-salers-btn" title="Manage Salers" aria-label="Manage Salers">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </button>
+        <button type="button" class="mc-sec-icon-btn mc-sec-accent" id="mc-sec-daily-pdf-btn" title="Daily Party PDF" aria-label="Daily Party PDF">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+        </button>
+        <button type="button" class="mc-sec-icon-btn mc-sec-danger" id="mc-sec-logout-btn" title="Lock with PIN or Fingerprint" aria-label="Lock app">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </button>
+      </div>
+    `;
+
+    document.getElementById("mc-sec-back-hub").onclick = () => openSectionsHub(true);
+    document.getElementById("mc-sec-salers-btn").onclick = () => window.mcOpenSalersManager(salerSec);
+    document.getElementById("mc-sec-daily-pdf-btn").onclick = () => window.mcOpenDailyPartyPdfModal(activeSection);
+    document.getElementById("mc-sec-logout-btn").onclick = () => lockWithPin();
+  }
+
+  function getHubCardsForPermissions() {
+    const p = getPerms();
+    const showKhata = canAccessKhata();
+    const cards = [
+      {
+        id: "mobile",
+        show: p.sectionMobile !== false,
+        title: "Mobile Phones",
+        desc: showKhata
+          ? "New & 2nd hand phones, add stock, salers & Khata/Kist"
+          : "New & 2nd hand phones, add stock & mobile salers",
+        meta: showKhata ? "Kist enabled" : "Stock & Salers",
+        accent: "#0f766e",
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`
+      },
+      {
+        id: "parts",
+        show: p.sectionParts !== false,
+        title: "Parts & Accessories",
+        desc: "Spare parts, body panel, add stock & parts salers",
+        meta: "Own salers · No Kist",
+        accent: "#1d4ed8",
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
+      },
+      {
+        id: "folders",
+        show: p.sectionFolders !== false,
+        title: "Folders & Displays",
+        desc: "Company brand, model finder & dedicated folder salers",
+        meta: "Own salers · No Kist",
+        accent: "#b45309",
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`
+      },
+      {
+        id: "khata_center",
+        show: showKhata,
+        title: "Khata & Kist Center",
+        desc: "All 4 separate Khatas, bills, cheques & hardbook forms",
+        meta: "Admin Ledger",
+        accent: "#7c2d12",
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`
+      }
+    ];
+    return cards.filter((c) => c.show);
+  }
+
+  function renderSectionsHub() {
+    const { hub } = ensureSectionContainers();
+    if (!hub) return;
+    const p = getPerms();
+    const showAdmin = isAdmin();
+    const cards = getHubCardsForPermissions();
+    const fb = window.mcFirebase?.getState?.();
+    const previewWorker =
+      fb?.previewWorkerId && Array.isArray(fb?.workers)
+        ? fb.workers.find((w) => String(w.id) === String(fb.previewWorkerId))
+        : null;
+    const activeAdminDoc =
+      fb?.user && Array.isArray(fb?.admins)
+        ? fb.admins.find((a) => a.uid === fb.user.uid)
+        : null;
+    const rawName = previewWorker
+      ? previewWorker.name
+      : fb?.workerDoc?.name
+      ? fb.workerDoc.name
+      : activeAdminDoc?.displayName &&
+        activeAdminDoc.displayName !== "Shop Owner" &&
+        activeAdminDoc.displayName !== "Shop Admin"
+      ? activeAdminDoc.displayName
+      : fb?.user?.displayName || (fb?.user?.email ? String(fb.user.email).split("@")[0] : "");
+    const cleanWord = String(rawName || "")
+      .replace(/[._-]+/g, " ")
+      .trim()
+      .split(/\s+/)[0] || "";
+    const firstWord = cleanWord ? cleanWord.charAt(0).toUpperCase() + cleanWord.slice(1) : "";
+
+    hub.innerHTML = `
+      <div class="mc-hub-head">
+        <h2>${firstWord ? `Welcome, ${esc(firstWord)}` : "Choose a section"}</h2>
+        <p>Tap a section below to open its stock and salers.</p>
+      </div>
+
+      <div class="mc-hub-grid">
+        ${
+          cards.length === 0
+            ? `<div style="grid-column:1/-1; padding:24px; text-align:center; border:1px dashed var(--border-subtle); border-radius:16px; color:var(--muted); font-size:13.5px;">No sections are enabled for your account yet. Ask the Admin to enable access.</div>`
+            : cards
+                .map(
+                  (c) => `
+          <button type="button" class="mc-hub-card" data-section="${c.id}" style="--hub-accent:${c.accent};">
+            <span class="mc-hub-icon">${c.icon}</span>
+            <span class="mc-hub-card-body">
+              <span class="mc-hub-card-title">${esc(c.title)}</span>
+              <span class="mc-hub-card-desc">${esc(c.desc)}</span>
+              <span class="mc-hub-card-meta">${esc(c.meta)}</span>
+            </span>
+            <svg class="mc-hub-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>`
+                )
+                .join("")
+        }
+      </div>
+
+      <div class="mc-hub-footer">
+        ${p.bills !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-bills-btn">Bills</button>` : ""}
+        <button type="button" class="mc-hub-util-btn" id="mc-hub-salers-btn">Manage Salers</button>
+        <button type="button" class="mc-hub-util-btn" id="mc-hub-daily-pdf-btn">Daily Party PDF</button>
+        ${showAdmin ? `<button type="button" class="mc-hub-util-btn mc-hub-admin-btn" id="mc-hub-admin-btn">Admin Setup</button>` : ""}
+        <button type="button" class="mc-hub-util-btn mc-hub-logout-btn" id="mc-hub-logout-btn">Log Out (PIN)</button>
+      </div>
+    `;
+
+    hub.querySelectorAll(".mc-hub-card").forEach((btn) => {
+      btn.addEventListener("click", () => openSection(btn.dataset.section));
+    });
+
+    document.getElementById("mc-hub-salers-btn")?.addEventListener("click", () => {
+      window.mcOpenSalersManager("mobile");
+    });
+
+    document.getElementById("mc-hub-daily-pdf-btn")?.addEventListener("click", () => {
+      window.mcOpenDailyPartyPdfModal("all");
+    });
+
+    const billsBtn = document.getElementById("mc-hub-bills-btn");
+    if (billsBtn) {
+      billsBtn.onclick = () => {
+        activeSection = "bills_only";
+        localStorage.setItem(MC_SECTION_KEY, "hub");
+        hideHubOverlay();
+        renderSectionBarForCustom("Purchase & Sale Bills");
+        if (typeof window.switchIsolatedWorkspace === "function") {
+          window.switchIsolatedWorkspace("bills");
+        }
+        renderSectionDock();
+        pushGuardState();
+      };
+    }
+
+    const adminBtn = document.getElementById("mc-hub-admin-btn");
+    if (adminBtn) {
+      adminBtn.onclick = () => {
+        hideHubOverlay();
+        activeSection = "admin_only";
+        renderSectionBarForCustom("Admin Setup");
+        if (typeof window.switchIsolatedWorkspace === "function") {
+          window.switchIsolatedWorkspace("admin");
+        }
+        renderSectionDock();
+        pushGuardState();
+      };
+    }
+
+    document.getElementById("mc-hub-logout-btn").onclick = () => lockWithPin();
+  }
+
+  function renderSectionBarForCustom(title) {
+    const { bar } = ensureSectionContainers();
+    if (!bar) return;
+    bar.classList.remove("hidden");
+    bar.innerHTML = `
+      <button type="button" class="mc-sec-back-btn" id="mc-sec-back-hub" aria-label="Back to sections">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
+        <span>Sections</span>
+      </button>
+      <div class="mc-sec-title-wrap">
+        <div class="mc-sec-title">${esc(title)}</div>
+      </div>
+      <button type="button" class="mc-sec-logout-btn" id="mc-sec-logout-btn">Lock</button>
+    `;
+    document.getElementById("mc-sec-back-hub").onclick = () => openSectionsHub(true);
+    document.getElementById("mc-sec-logout-btn").onclick = () => lockWithPin();
+  }
+
+  function hideAllWorkspaceViews() {
+    document.querySelectorAll("#mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view").forEach((el) => {
+      el.style.display = "none";
+    });
+    document.querySelectorAll("#view-inventory, #view-customers").forEach((el) => {
+      el.classList.add("hidden");
+      el.style.display = "";
+    });
+  }
+
+  function hideHubOverlay() {
+    const hub = document.getElementById("mc-sections-hub");
+    if (hub) {
+      hub.classList.add("hidden");
+      hub.classList.remove("active-hub");
+      hub.style.display = "none";
+    }
+    document.body.classList.remove("mc-hub-open");
+  }
+
+  function openSectionsHub(pushHistory = true) {
+    activeSection = "hub";
+    localStorage.setItem(MC_SECTION_KEY, "hub");
+    window.mcActiveStockSectionScope = "all";
+    document.body.classList.add("mc-hub-open");
+    hideAllWorkspaceViews();
+
+    const { bar, hub } = ensureSectionContainers();
+    if (bar) bar.classList.add("hidden");
+    if (hub) {
+      renderSectionsHub();
+      hub.classList.remove("hidden");
+      hub.classList.add("active-hub");
+      hub.style.display = "block";
+    }
+    const dock = document.getElementById("mc-app-dock");
+    if (dock) dock.style.setProperty("display", "none", "important");
+    if (pushHistory) pushGuardState();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  window.mcOpenSectionsHub = openSectionsHub;
+
+  // =========================================================
+  // 3. TAILORED BOTTOM DOCK PER SECTION
+  //    (Khata/Kist tabs strictly hidden unless Admin or explicitly allowed!)
+  // =========================================================
+  function getDockItemsForSection(sec) {
+    const p = getPerms();
+    const showKhata = canAccessKhata();
+
+    if (sec === "mobile") {
+      return [
+        { id: "mob_stock", label: "Phones", show: p.sectionMobile !== false, run: () => activateStockView("mobile", "all") },
+        { id: "mob_add", label: "Add Stock", show: p.sectionMobile !== false && p.restock !== false, run: () => activateRestockView("mobile") },
+        { id: "mob_2nd", label: "2nd Hand", show: p.sectionMobile !== false && p.secondhand !== false, run: () => window.switchIsolatedWorkspace("secondhand") },
+        { id: "mob_khata", label: "Khata/Kist", show: showKhata && p.sectionMobile !== false, run: () => activateKhataSection("mobile") }
+      ].filter((x) => x.show);
+    }
+    if (sec === "parts") {
+      return [
+        { id: "parts_stock", label: "Stock", show: p.sectionParts !== false, run: () => activateStockView("parts", "all") },
+        { id: "parts_add", label: "Add Stock", show: p.sectionParts !== false && p.restock !== false, run: () => activateRestockView("parts") }
+      ].filter((x) => x.show);
+    }
+    if (sec === "folders") {
+      return [
+        { id: "fld_stock", label: "Folders", show: p.sectionFolders !== false, run: () => activateStockView("folders", "Folder") },
+        { id: "fld_finder", label: "Finder", show: p.sectionFolders !== false, run: () => window.switchIsolatedWorkspace("folders") }
+      ].filter((x) => x.show);
+    }
+    if (sec === "khata_center" && showKhata) {
+      return [
+        { id: "kc_mobile", label: "Mobile (Kist)", show: true, run: () => activateKhataSection("mobile") },
+        { id: "kc_parts", label: "Parts", show: true, run: () => activateKhataSection("parts") },
+        { id: "kc_folders", label: "Folders", show: true, run: () => activateKhataSection("folders") },
+        { id: "kc_general", label: "General", show: true, run: () => activateKhataSection("general") }
+      ];
+    }
+    return [];
+  }
+
+  let activeSectionDockId = "";
+
+  function iconForDockId(id) {
+    if (id.includes("khata") || id.startsWith("kc_")) {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
+    }
+    if (id.includes("bills")) {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+    }
+    if (id.includes("add")) {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+    }
+    if (id.includes("finder")) {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
+    }
+    if (id.includes("2nd")) {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`;
+    }
+    return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`;
+  }
+
+  function renderSectionDock() {
+    const dock = document.getElementById("mc-app-dock");
+    if (!dock) return;
+
+    const items = getDockItemsForSection(activeSection);
+    if (activeSection === "hub" || activeSection === "admin_only" || activeSection === "bills_only" || items.length === 0) {
+      dock.style.setProperty("display", "none", "important");
+      return;
+    }
+
+    dock.style.setProperty("display", "flex", "important");
+    dock.innerHTML = items
+      .map(
+        (it) => `
+      <button type="button" class="mc-dock-tab ${activeSectionDockId === it.id ? "active" : ""}" data-sec-dock="${it.id}">
+        <span class="mc-dock-icon-pill">${iconForDockId(it.id)}</span>
+        <span style="font-size:10.5px; font-weight:600; white-space:nowrap;">${esc(it.label)}</span>
+      </button>`
+      )
+      .join("");
+
+    dock.querySelectorAll("[data-sec-dock]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const match = items.find((i) => i.id === btn.dataset.secDock);
+        if (!match) return;
+        activeSectionDockId = match.id;
+        dock.querySelectorAll(".mc-dock-tab").forEach((b) => b.classList.toggle("active", b === btn));
+        match.run();
+      });
+    });
+  }
+
+  function activateStockView(sectionScope, catDefault = "all") {
+    window.mcActiveStockSectionScope = sectionScope;
+    window.mcActiveStockCatFilter = "ALL";
+    window.mcActiveStockSubFilter = "";
+    const invView = document.getElementById("view-inventory");
+    if (invView) { invView.classList.remove("hidden"); invView.style.display = ""; }
+    if (typeof window.switchIsolatedWorkspace === "function") {
+      window.switchIsolatedWorkspace("stock");
+    }
+    setTimeout(() => {
+      const h = document.querySelector("#view-inventory .mc-inventory-card h2");
+      if (h) {
+        const map = {
+          mobile: "Mobile Phones Stock",
+          parts: "Parts & Accessories Stock",
+          folders: "Folders & Displays Stock",
+          all: "Shop Inventory"
+        };
+        h.textContent = map[sectionScope] || "Shop Inventory";
+      }
+      const addCard = document.getElementById("item-form")?.closest(".card");
+      const invCard = document.querySelector("#view-inventory .mc-inventory-card");
+      if (addCard) addCard.style.setProperty("display", "none", "important");
+      if (invCard) invCard.style.setProperty("display", "", "important");
+
+      const ringBar = document.getElementById("mc-stock-ig-rings-bar");
+      if (ringBar) ringBar.style.display = sectionScope === "parts" ? "" : "none";
+      if (typeof window.setCategoryFilter === "function") window.setCategoryFilter("all");
+      if (typeof window.renderTable === "function") window.renderTable();
+      ensureStockTapHint(sectionScope);
+    }, 80);
+  }
+
+  function ensureStockTapHint(sectionScope) {
+    const invCard = document.querySelector("#view-inventory .mc-inventory-card");
+    if (!invCard) return;
+    let hint = document.getElementById("mc-stock-tap-hint");
+    if (!hint) {
+      hint = document.createElement("div");
+      hint.id = "mc-stock-tap-hint";
+      hint.className = "mc-stock-tap-hint";
+      const controls = invCard.querySelector(".table-controls");
+      if (controls && controls.parentNode) controls.parentNode.insertBefore(hint, controls.nextSibling);
+    }
+    hint.textContent =
+      sectionScope === "folders"
+        ? "Tap any folder to sell to a Regular Customer or Fixed Folder Saler."
+        : sectionScope === "mobile"
+        ? "Tap any phone to sell to a Regular Customer (full details) or Fixed Mobile Saler."
+        : "Tap any item to sell to a Regular Customer or Fixed Parts Saler.";
+  }
+
+  function activateRestockView(sectionScope) {
+    window.mcActiveStockSectionScope = sectionScope;
+    const invView = document.getElementById("view-inventory");
+    if (invView) { invView.classList.remove("hidden"); invView.style.display = ""; }
+    if (typeof window.switchIsolatedWorkspace === "function") {
+      window.switchIsolatedWorkspace("restock");
+    }
+    setTimeout(() => {
+      const addCard = document.getElementById("item-form")?.closest(".card");
+      const invCard = document.querySelector("#view-inventory .mc-inventory-card");
+      if (addCard) addCard.style.setProperty("display", "", "important");
+      if (invCard) invCard.style.setProperty("display", "none", "important");
+
+      const heading = addCard?.querySelector("h2");
+      if (heading) {
+        heading.textContent =
+          sectionScope === "mobile"
+            ? "Add / Restock Mobile Phone"
+            : sectionScope === "folders"
+            ? "Add / Restock Folder / Display"
+            : "Add / Restock Part or Accessory";
+      }
+
+      if (typeof window.mcRenderScopedRestockPills === "function") {
+        window.mcRenderScopedRestockPills(true, sectionScope);
+      }
+      const sel = document.getElementById("item-category");
+      const hidden = document.getElementById("mc-restock-cat-sel");
+      if (sectionScope === "folders") {
+        if (sel) sel.value = "Folder";
+        if (hidden) hidden.value = "Folder/Display";
+      } else if (sectionScope === "mobile") {
+        if (sel) sel.value = "Mobile Phones";
+        if (hidden) hidden.value = "Mobile phones";
+      } else if (sectionScope === "parts") {
+        if (sel && /mobile|folder/i.test(sel.value)) sel.value = "Body Panel";
+      }
+      if (typeof window.toggleCategoryFields === "function") window.toggleCategoryFields();
+    }, 90);
+  }
+
+  window.mcOpenSectionAddStock = function (sectionScope) {
+    const targetSec = ["mobile", "parts", "folders"].includes(sectionScope) ? sectionScope : activeSection;
+    if (["mobile", "parts", "folders"].includes(targetSec) && activeSection !== targetSec) {
+      activeSection = targetSec;
+      localStorage.setItem(MC_SECTION_KEY, targetSec);
+      hideHubOverlay();
+      renderSectionBar();
+    }
+    const items = getDockItemsForSection(targetSec);
+    const addDock = items.find((i) => i.id.includes("_add"));
+    if (addDock) activeSectionDockId = addDock.id;
+    activateRestockView(targetSec);
+    renderSectionDock();
+  };
+
+  function activateKhataSection(khataSec) {
+    if (!canAccessKhata()) {
+      toast("Khata / Kist is Admin-only unless enabled for your account.", true);
+      return;
+    }
+    window.mcActiveKhataSection = khataSec;
+    const custView = document.getElementById("view-customers");
+    if (custView) { custView.classList.remove("hidden"); custView.style.display = ""; }
+    if (typeof window.switchIsolatedWorkspace === "function") {
+      window.switchIsolatedWorkspace("khata");
+    }
+    setTimeout(() => {
+      if (typeof window.mcApplyKhataSectionMode === "function") window.mcApplyKhataSectionMode();
+      if (typeof window.renderCustomerTable === "function") window.renderCustomerTable();
+    }, 100);
+  }
+
+  function openSection(secId, pushHistory = true) {
+    const p = getPerms();
+    const allowedMap = {
+      mobile: p.sectionMobile !== false,
+      parts: p.sectionParts !== false,
+      folders: p.sectionFolders !== false,
+      khata_center: canAccessKhata()
+    };
+    if (!SECTION_META[secId] || !allowedMap[secId]) {
+      openSectionsHub(pushHistory);
+      return;
+    }
+    activeSection = secId;
+    localStorage.setItem(MC_SECTION_KEY, secId);
+    hideHubOverlay();
+    renderSectionBar();
+
+    const items = getDockItemsForSection(secId);
+    if (items.length > 0) {
+      activeSectionDockId = items[0].id;
+      items[0].run();
+    }
+    renderSectionDock();
+    if (pushHistory) pushGuardState();
+  }
+  window.mcOpenSection = openSection;
+
+  // =========================================================
+  // 4. DIRECT ITEM DETAILS & QUICK SALE SHEET
+  //    Toggle: [ Regular Customer ] vs [ Fixed Saler ]
+  //    - Customer + Mobile: full customer details + IMEI + Kist (if allowed)
+  //    - Customer + Folders/Parts: NO KYC / NO forced details!
+  //    - Fixed Saler: scoped salers for THAT section (mobile vs folders vs parts)
+  //      + inline Add / Edit Salers button, NO KYC, NO Kist!
+  // =========================================================
+  window.mcOpenItemSellSheet = function (itemId) {
+    const list = Array.isArray(window.inventory) ? window.inventory : [];
+    const item = list.find((it) => String(it.id) === String(itemId));
+    if (!item) return;
+
+    document.getElementById("mc-quick-sell-modal")?.remove();
+    const dark = isDark();
+    const perms = getPerms();
+    const showKhata = canAccessKhata();
+    const section = typeof window.mcGetItemSectionBucket === "function"
+      ? window.mcGetItemSectionBucket(item)
+      : "parts";
+    const isMobile = section === "mobile";
+    const isFolder = section === "folders";
+    const itemMeta = isFolder && typeof window.mcGetItemMeta === "function" ? window.mcGetItemMeta(item) : {};
+    const companyName = itemMeta.company ? String(itemMeta.company).trim() : "";
+
+    const sectionTitle =
+      section === "mobile"
+        ? "Mobile Phones"
+        : section === "folders"
+        ? "Folders & Displays"
+        : "Parts & Accessories";
+    const salerSectionLabel =
+      section === "mobile" ? "Mobile Saler" : section === "folders" ? "Folder Saler" : "Parts Saler";
+
+    const currentStock = Number(item.stock || 0);
+    const defaultRate = Number(item.sell_price || 0);
+    const buyPrice = Number(item.buy_price || 0);
+    const canSeeBuy = perms.viewCostPrice !== false;
+
+    let buyerType = "customer"; // "customer" | "saler"
+
+    const modal = document.createElement("div");
+    modal.id = "mc-quick-sell-modal";
+    modal.className = "mc-sheet-overlay";
+    modal.style.zIndex = "10160";
+
+    const now = new Date();
+    const curYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+    modal.innerHTML = `
+      <div class="mc-sheet-card" role="dialog" aria-modal="true" style="max-width:480px; max-height:92vh; overflow-y:auto;">
+        <div class="mc-sheet-head">
+          <div style="min-width:0;">
+            <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:#0f766e; margin-bottom:2px;">
+              ${esc(sectionTitle)}${companyName ? ` · ${esc(companyName)}` : ""}${item.box_serial ? ` · Box #${esc(item.box_serial)}` : ""}
+            </div>
+            <h3 class="mc-sheet-title" style="overflow:hidden; text-overflow:ellipsis;">${esc(item.name)}</h3>
+            <p class="mc-sheet-sub">
+              In stock: <strong>${currentStock} pcs</strong>
+              ${defaultRate > 0 ? ` · Sell: <strong>${fmtInr(defaultRate)}</strong>` : ""}
+              ${canSeeBuy && buyPrice > 0 ? ` · Buy: <strong>${fmtInr(buyPrice)}</strong>` : ""}
+            </p>
+            ${item.compatible_models ? `<div style="font-size:14px; font-weight:700; color:var(--text); margin-top:4px;">Fits: ${esc(item.compatible_models)}</div>` : ""}
+          </div>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button type="button" id="mc-qs-edit-item" title="Edit Item" style="border:1px solid var(--border-subtle); background:var(--input-bg); color:var(--text); padding:0 10px; height:34px; border-radius:9px; font-size:12.5px; font-weight:700; cursor:pointer;">Edit</button>
+            <button type="button" class="mc-sheet-close" id="mc-qs-close" aria-label="Close">✕</button>
+          </div>
+        </div>
+
+        <form id="mc-quick-sell-form" class="mc-sheet-form">
+          <!-- BUYER TYPE TOGGLE: REGULAR CUSTOMER vs FIXED SALER -->
+          <div>
+            <div style="font-size:11.5px; font-weight:700; color:var(--muted); margin-bottom:5px;">Selling to:</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:4px; border-radius:11px; background:${dark ? "#0f172a" : "#f1f5f9"}; border:1px solid var(--border-subtle);">
+              <button type="button" id="mc-qs-mode-customer" style="border:none; border-radius:8px; padding:9px 8px; font-size:12.5px; font-weight:800; cursor:pointer; background:#0f766e; color:#fff;">
+                Regular Customer
+              </button>
+              <button type="button" id="mc-qs-mode-saler" style="border:none; border-radius:8px; padding:9px 8px; font-size:12.5px; font-weight:800; cursor:pointer; background:transparent; color:var(--muted);">
+                Fixed ${esc(salerSectionLabel)}
+              </button>
+            </div>
+          </div>
+
+          <!-- CUSTOMER FIELDS -->
+          <div id="mc-qs-customer-wrap">
+            ${
+              isMobile
+                ? `
+                <div class="mc-field-row">
+                  <div class="mc-field">
+                    <label for="mc-qs-cust-name">Customer name *</label>
+                    <input id="mc-qs-cust-name" type="text" placeholder="e.g., Rahul Sharma" />
+                  </div>
+                  <div class="mc-field">
+                    <label for="mc-qs-cust-phone">Mobile # (optional)</label>
+                    <input id="mc-qs-cust-phone" type="tel" placeholder="10-digit number" />
+                  </div>
+                </div>
+                ${
+                  showKhata
+                    ? `<div style="font-size:11.5px; color:var(--primary, #0f766e); font-weight:700; margin-top:4px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                         <span>Saving opens Khata / Kist automatically</span>
+                         <button type="button" id="mc-qs-jump-khata-now" style="border:none; background:transparent; color:var(--primary, #0f766e); font-size:11.5px; font-weight:800; text-decoration:underline; cursor:pointer; padding:2px 0;">Open Khata →</button>
+                       </div>`
+                    : ""
+                }`
+                : `
+                <div class="mc-field">
+                  <label for="mc-qs-cust-name">Customer name (optional)</label>
+                  <input id="mc-qs-cust-name" type="text" placeholder="Leave blank for Walk-in Customer" />
+                  <input id="mc-qs-cust-phone" type="hidden" value="" />
+                </div>`
+            }
+          </div>
+
+          <!-- FIXED SALER FIELDS (SCOPED TO THIS SECTION, NO KYC) -->
+          <div id="mc-qs-saler-wrap" style="display:none;">
+            <div class="mc-field">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <label for="mc-qs-saler-select" style="margin:0;">Select ${esc(salerSectionLabel)} *</label>
+                <button type="button" id="mc-qs-manage-salers-btn" style="border:none; background:transparent; color:#0f766e; font-size:12px; font-weight:800; cursor:pointer; padding:2px 4px;">Edit / Add Salers</button>
+              </div>
+              <select id="mc-qs-saler-select"></select>
+              <div id="mc-qs-saler-chips" style="display:flex; flex-wrap:wrap; gap:5px; margin-top:7px;"></div>
+              <div id="mc-qs-new-saler-box" style="display:none; flex-direction:column; gap:6px; margin-top:8px; padding:10px; border-radius:10px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid var(--border-subtle);">
+                <input id="mc-qs-new-saler-name" type="text" placeholder="New saler / shop name *" />
+                <input id="mc-qs-new-saler-phone" type="tel" placeholder="Phone # (optional)" />
+              </div>
+            </div>
+          </div>
+
+          <div class="mc-field-row">
+            <div class="mc-field">
+              <label for="mc-qs-qty">Qty</label>
+              <input id="mc-qs-qty" type="number" min="1" max="${Math.max(1, currentStock || 999)}" value="1" required />
+            </div>
+            <div class="mc-field">
+              <label for="mc-qs-rate">Price (₹ each)</label>
+              <input id="mc-qs-rate" type="number" min="0" value="${defaultRate || ""}" placeholder="Enter ₹" required />
+            </div>
+          </div>
+
+          <div class="mc-field-row">
+            <div class="mc-field">
+              <label for="mc-qs-paid">Paid today (₹)</label>
+              <input id="mc-qs-paid" type="number" min="0" value="${defaultRate || ""}" placeholder="Amount paid now" required />
+            </div>
+            <div class="mc-field">
+              <label for="mc-qs-paymode">Payment mode</label>
+              <select id="mc-qs-paymode">
+                <option value="Cash">Cash</option>
+                <option value="PhonePe">PhonePe</option>
+                <option value="GPay">GPay</option>
+                <option value="Paytm">Paytm</option>
+                <option value="Cheque">Cheque</option>
+                <option value="Udhar / Account">Udhar / Account</option>
+              </select>
+            </div>
+          </div>
+
+          ${
+            isMobile
+              ? `
+              <div class="mc-field">
+                <label for="mc-qs-imei">IMEI (optional)</label>
+                <input id="mc-qs-imei" type="text" value="${esc(item.barcode || "")}" placeholder="15-digit IMEI" />
+              </div>`
+              : ""
+          }
+
+          ${
+            isMobile && showKhata
+              ? `
+              <div id="mc-qs-kist-wrap">
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; cursor:pointer; padding:4px 0;">
+                  <input type="checkbox" id="mc-qs-enable-kist" />
+                  <span>Sell on Kist (EMI) plan</span>
+                </label>
+                <div id="mc-qs-kist-fields" style="display:none; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid var(--border-subtle); border-radius:12px; padding:10px; gap:8px; flex-direction:column;">
+                  <div class="mc-field-row">
+                    <div class="mc-field">
+                      <label for="mc-qs-interest">Interest %</label>
+                      <input id="mc-qs-interest" type="number" min="0" step="0.1" value="0" />
+                    </div>
+                    <div class="mc-field">
+                      <label for="mc-qs-months">Total kists (months)</label>
+                      <input id="mc-qs-months" type="number" min="1" value="6" />
+                    </div>
+                  </div>
+                  <div class="mc-field">
+                    <label for="mc-qs-start-month">1st kist month</label>
+                    <input id="mc-qs-start-month" type="month" value="${curYM}" />
+                  </div>
+                </div>
+              </div>`
+              : ""
+          }
+
+          <div id="mc-qs-summary" style="font-size:13px; padding:10px 12px; border-radius:11px; background:${dark ? "#0f172a" : "#f0fdfa"}; border:1px solid ${dark ? "#1e293b" : "#99f6e4"}; color:${dark ? "#e2e8f0" : "#115e59"}; font-weight:600;"></div>
+
+          <div id="mc-qs-err" class="mc-sheet-err" style="display:none;"></div>
+
+          <div class="mc-sheet-actions">
+            <button type="button" class="mc-btn-secondary" id="mc-qs-cancel">Cancel</button>
+            <button type="submit" class="mc-btn-primary" id="mc-qs-submit">Save Sale & Create Bill</button>
+          </div>
+        </form>
+
+        <div id="mc-qs-done" style="display:none; flex-direction:column; gap:10px;"></div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const close = () => modal.remove();
+    modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+    document.getElementById("mc-qs-close").onclick = close;
+    document.getElementById("mc-qs-cancel").onclick = close;
+    document.getElementById("mc-qs-edit-item").onclick = () => {
+      close();
+      if (typeof window.editItem === "function") window.editItem(item.id);
+    };
+    document.getElementById("mc-qs-jump-khata-now")?.addEventListener("click", () => {
+      close();
+      if (activeSection !== "mobile") openSection("mobile");
+      activeSectionDockId = "mob_khata";
+      renderSectionDock();
+      activateKhataSection("mobile");
+    });
+
+    const modeCustBtn = document.getElementById("mc-qs-mode-customer");
+    const modeSalerBtn = document.getElementById("mc-qs-mode-saler");
+    const custWrap = document.getElementById("mc-qs-customer-wrap");
+    const salerWrap = document.getElementById("mc-qs-saler-wrap");
+    const kistWrap = document.getElementById("mc-qs-kist-wrap");
+    const salerSel = document.getElementById("mc-qs-saler-select");
+    const salerChips = document.getElementById("mc-qs-saler-chips");
+    const newSalerBox = document.getElementById("mc-qs-new-saler-box");
+    const newSalerName = document.getElementById("mc-qs-new-saler-name");
+    const newSalerPhone = document.getElementById("mc-qs-new-saler-phone");
+
+    function populateSectionSalers(preselectName = "") {
+      const salers = getSectionSalers(section);
+      const opts = [
+        `<option value="">${salers.length ? `-- Choose ${esc(salerSectionLabel)} --` : `-- No ${esc(salerSectionLabel)} added yet --`}</option>`,
+        ...salers.map((s) => `<option value="${esc(s.name)}" ${preselectName && preselectName === s.name ? "selected" : ""}>${esc(s.name)}${s.phone ? ` (${esc(s.phone)})` : ""}</option>`),
+        `<option value="__new__">+ Add New ${esc(salerSectionLabel)}...</option>`
+      ];
+      salerSel.innerHTML = opts.join("");
+
+      if (salers.length === 0) {
+        salerSel.value = "__new__";
+        newSalerBox.style.display = "flex";
+        salerChips.innerHTML = `<div style="font-size:11.5px; color:var(--muted);">No fixed ${esc(salerSectionLabel.toLowerCase())}s yet — enter one below or tap <strong>Edit / Add Salers</strong>.</div>`;
+      } else {
+        newSalerBox.style.display = salerSel.value === "__new__" ? "flex" : "none";
+        salerChips.innerHTML = salers
+          .slice(0, 6)
+          .map(
+            (s) =>
+              `<button type="button" class="mc-qs-saler-chip" data-name="${esc(s.name)}" style="border:1px solid var(--border-subtle); background:${preselectName === s.name ? "#0f766e" : "var(--input-bg)"}; color:${preselectName === s.name ? "#fff" : "var(--text)"}; padding:4px 9px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">${esc(s.name)}</button>`
+          )
+          .join("");
+        salerChips.querySelectorAll(".mc-qs-saler-chip").forEach((chip) => {
+          chip.onclick = () => {
+            salerSel.value = chip.dataset.name || "";
+            newSalerBox.style.display = "none";
+            salerChips.querySelectorAll(".mc-qs-saler-chip").forEach((c) => {
+              const active = c === chip;
+              c.style.background = active ? "#0f766e" : "var(--input-bg)";
+              c.style.color = active ? "#fff" : "var(--text)";
+              c.style.borderColor = active ? "#0f766e" : "var(--border-subtle)";
+            });
+          };
+        });
+      }
+    }
+
+    salerSel.addEventListener("change", () => {
+      newSalerBox.style.display = salerSel.value === "__new__" ? "flex" : "none";
+      if (salerSel.value === "__new__") newSalerName.focus();
+    });
+
+    document.getElementById("mc-qs-manage-salers-btn").onclick = () => {
+      window.mcOpenSalersManager(section, () => populateSectionSalers(salerSel.value !== "__new__" ? salerSel.value : ""));
+    };
+
+    const qtyEl = document.getElementById("mc-qs-qty");
+    const rateEl = document.getElementById("mc-qs-rate");
+    const paidEl = document.getElementById("mc-qs-paid");
+    const kistToggle = document.getElementById("mc-qs-enable-kist");
+    const kistFields = document.getElementById("mc-qs-kist-fields");
+    const interestEl = document.getElementById("mc-qs-interest");
+    const monthsEl = document.getElementById("mc-qs-months");
+    const sumEl = document.getElementById("mc-qs-summary");
+    let paidTouched = false;
+    paidEl.addEventListener("input", () => { paidTouched = true; updateSummary(); });
+
+    function setBuyerMode(nextMode) {
+      buyerType = nextMode;
+      const isCust = buyerType === "customer";
+      modeCustBtn.style.background = isCust ? "#0f766e" : "transparent";
+      modeCustBtn.style.color = isCust ? "#fff" : "var(--muted)";
+      modeSalerBtn.style.background = !isCust ? "#0f766e" : "transparent";
+      modeSalerBtn.style.color = !isCust ? "#fff" : "var(--muted)";
+      custWrap.style.display = isCust ? "" : "none";
+      salerWrap.style.display = !isCust ? "" : "none";
+      if (kistWrap) {
+        kistWrap.style.display = isCust ? "" : "none";
+        if (!isCust && kistToggle) {
+          kistToggle.checked = false;
+          if (kistFields) kistFields.style.display = "none";
+        }
+      }
+      if (!isCust) populateSectionSalers();
+      updateSummary();
+    }
+
+    modeCustBtn.onclick = () => setBuyerMode("customer");
+    modeSalerBtn.onclick = () => setBuyerMode("saler");
+
+    function updateSummary() {
+      const qty = Math.max(1, Number(qtyEl.value) || 1);
+      const rate = Math.max(0, Number(rateEl.value) || 0);
+      const baseTotal = qty * rate;
+      if (!paidTouched && !(kistToggle && kistToggle.checked)) {
+        paidEl.value = baseTotal > 0 ? String(baseTotal) : "";
+      }
+      const paid = Math.max(0, Number(paidEl.value) || 0);
+      const principal = Math.max(0, baseTotal - paid);
+
+      if (buyerType === "customer" && isMobile && showKhata && kistToggle && kistToggle.checked && principal > 0) {
+        const ratePct = Math.max(0, Number(interestEl?.value) || 0);
+        const months = Math.max(1, Number(monthsEl?.value) || 1);
+        const interestAmt = Math.round((principal * ratePct) / 100);
+        const totalDue = principal + interestAmt;
+        const perMonth = Math.ceil(totalDue / months);
+        sumEl.innerHTML = `Total: <strong>${fmtInr(baseTotal + interestAmt)}</strong> · Paid: ${fmtInr(paid)} · <strong>${months} Kists of ${fmtInr(perMonth)}/mo</strong>`;
+      } else {
+        sumEl.innerHTML = principal > 0
+          ? `Total: <strong>${fmtInr(baseTotal)}</strong> · Paid: ${fmtInr(paid)} · Balance Due: <strong>${fmtInr(principal)}</strong>`
+          : `Total: <strong>${fmtInr(baseTotal)}</strong> · <strong>Paid in Full</strong>`;
+      }
+    }
+
+    qtyEl.addEventListener("input", updateSummary);
+    rateEl.addEventListener("input", updateSummary);
+    if (kistToggle) {
+      kistToggle.addEventListener("change", () => {
+        if (kistFields) kistFields.style.display = kistToggle.checked ? "flex" : "none";
+        if (kistToggle.checked && !paidTouched) paidEl.value = "0";
+        updateSummary();
+      });
+    }
+    interestEl?.addEventListener("input", updateSummary);
+    monthsEl?.addEventListener("input", updateSummary);
+    setBuyerMode("customer");
+
+    const form = document.getElementById("mc-quick-sell-form");
+    const errEl = document.getElementById("mc-qs-err");
+    const submitBtn = document.getElementById("mc-qs-submit");
+    const doneEl = document.getElementById("mc-qs-done");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errEl.style.display = "none";
+
+      let partyName = "";
+      let partyPhone = "";
+      if (buyerType === "saler") {
+        if (salerSel.value === "__new__") {
+          partyName = newSalerName.value.trim();
+          partyPhone = newSalerPhone.value.trim();
+          if (!partyName) {
+            errEl.textContent = `Please enter the new ${salerSectionLabel.toLowerCase()} name.`;
+            errEl.style.display = "block";
+            return;
+          }
+          addSectionSaler(section, { name: partyName, phone: partyPhone });
+        } else {
+          partyName = salerSel.value.trim();
+          if (!partyName) {
+            errEl.textContent = `Please select a ${salerSectionLabel.toLowerCase()}.`;
+            errEl.style.display = "block";
+            return;
+          }
+          const matched = getSectionSalers(section).find((s) => s.name === partyName);
+          partyPhone = matched?.phone || "";
+        }
+      } else {
+        partyName = (document.getElementById("mc-qs-cust-name")?.value || "").trim();
+        partyPhone = (document.getElementById("mc-qs-cust-phone")?.value || "").trim();
+        if (isMobile && !partyName) {
+          errEl.textContent = "Please enter the customer's name.";
+          errEl.style.display = "block";
+          return;
+        }
+        if (!partyName) partyName = "Walk-in Customer";
+      }
+
+      const qty = Math.max(1, Number(qtyEl.value) || 1);
+      const rate = Math.max(0, Number(rateEl.value) || 0);
+      const paid = Math.max(0, Number(paidEl.value) || 0);
+      const payMode = document.getElementById("mc-qs-paymode").value || "Cash";
+      const useKist = Boolean(buyerType === "customer" && isMobile && showKhata && kistToggle && kistToggle.checked);
+      const imeiVal = isMobile ? (document.getElementById("mc-qs-imei")?.value || "").trim() : "";
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Saving...";
+
+      const baseTotal = qty * rate;
+      const principal = Math.max(0, baseTotal - paid);
+      const interestPct = useKist ? Math.max(0, Number(interestEl?.value) || 0) : 0;
+      const interestAmt = useKist ? Math.round((principal * interestPct) / 100) : 0;
+      const totalWithInterest = baseTotal + interestAmt;
+      const remainingDue = principal + interestAmt;
+      const totalKists = useKist ? Math.max(1, Number(monthsEl?.value) || 1) : 1;
+      const perMonth = useKist && remainingDue > 0 ? Math.ceil(remainingDue / totalKists) : 0;
+      const startMonth = useKist ? (document.getElementById("mc-qs-start-month")?.value || curYM) : null;
+
+      const labelName = qty > 1 ? `${item.name} × ${qty}` : item.name;
+
+      // 1. Deduct stock
+      if (typeof window.changeStock === "function" && currentStock > 0) {
+        try { await window.changeStock(item.id, -Math.min(qty, currentStock)); } catch {}
+      } else {
+        item.stock = Math.max(0, currentStock - qty);
+        if (typeof window.renderTable === "function") window.renderTable();
+      }
+
+      // 2. Save Khata record ONLY when Khata is allowed (Admin or enabled staff)
+      let savedCust = null;
+      if (showKhata && typeof window.mcPersistNewDirectSaleRecord === "function") {
+        savedCust = await window.mcPersistNewDirectSaleRecord(
+          {
+            customer_name: partyName,
+            customer_phone: partyPhone,
+            item_name: labelName,
+            imei: imeiVal,
+            sold_price: totalWithInterest,
+            kist_remaining: remainingDue,
+            interest_rate: interestPct,
+            total_kists: totalKists,
+            monthly_kist_amount: perMonth,
+            start_month: startMonth
+          },
+          section
+        );
+      }
+
+      // 3. Auto-create Sale Bill
+      let savedTx = null;
+      if (typeof window.mcAutoCreateBillFromExternal === "function") {
+        try {
+          const noteParts = [
+            `Section: ${sectionTitle}`,
+            buyerType === "saler" ? `Fixed ${salerSectionLabel}` : "Regular Customer",
+            companyName ? `Brand: ${companyName}` : "",
+            imeiVal ? `IMEI: ${imeiVal}` : "",
+            remainingDue > 0
+              ? useKist
+                ? `Down: ${fmtInr(paid)} · Kist Due: ${fmtInr(remainingDue)}`
+                : `Paid: ${fmtInr(paid)} · Balance Due: ${fmtInr(remainingDue)}`
+              : "Paid Full"
+          ].filter(Boolean);
+          savedTx = await window.mcAutoCreateBillFromExternal({
+            type: "sale",
+            partyName,
+            partyPhone,
+            items: [{ name: item.name, qty, rate }],
+            totalAmount: totalWithInterest,
+            paymentMethod: remainingDue > 0 ? (useKist ? "Kist / Khata" : payMode) : payMode,
+            notes: noteParts.join(" · ")
+          });
+        } catch {}
+      }
+
+      const meta = {
+        custName: partyName,
+        phone: partyPhone,
+        imei: imeiVal,
+        itemName: labelName,
+        regularKist: perMonth,
+        currentDue: remainingDue
+      };
+      const billNo = savedTx?.billNumber || "";
+      const todayStr = new Date().toLocaleDateString("en-IN");
+      const showKycDocs = buyerType === "customer" && isMobile && showKhata;
+
+      form.style.display = "none";
+      doneEl.style.display = "flex";
+      doneEl.innerHTML = `
+        <div style="padding:12px 14px; border-radius:12px; background:${dark ? "rgba(16,185,129,0.14)" : "#ecfdf5"}; border:1px solid #6ee7b7; font-size:13.5px; line-height:1.45;">
+          <strong>Sale saved${showKhata ? ` to ${esc(sectionTitle)} Khata` : ""}!</strong><br/>
+          ${esc(partyName)} (${buyerType === "saler" ? esc(salerSectionLabel) : "Customer"}) · ${esc(labelName)} · <strong>${fmtInr(totalWithInterest)}</strong>
+          ${billNo ? `<br/><span style="font-size:12px; opacity:0.85;">Bill #: ${esc(billNo)}</span>` : ""}
+        </div>
+
+        ${
+          showKycDocs
+            ? `
+            <button type="button" id="mc-qsd-hardbook" class="mc-btn-primary" style="width:100%; background:#7c2d12;">
+              Hardbook Form (Signature &amp; Face Photo)
+            </button>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <button type="button" id="mc-qsd-cheque" class="mc-btn-secondary">Cheques &amp; Docs</button>
+              <button type="button" id="mc-qsd-passbook" class="mc-btn-secondary">Khata Passbook</button>
+            </div>`
+            : ""
+        }
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" id="mc-qsd-bills" class="mc-btn-secondary">View / Share Bill</button>
+          <button type="button" id="mc-qsd-wa" class="mc-btn-secondary" style="color:#059669; border-color:#86efac;">Share WhatsApp</button>
+        </div>
+        <button type="button" id="mc-qsd-daily-pdf" class="mc-btn-secondary" style="width:100%;">
+          Today's PDF for ${esc(partyName)}
+        </button>
+        ${
+          showKhata
+            ? `<button type="button" id="mc-qsd-khata-go" class="mc-btn-secondary" style="width:100%;">
+                Open ${esc(sectionTitle)} Khata
+              </button>`
+            : ""
+        }
+      `;
+
+      document.getElementById("mc-qsd-hardbook")?.addEventListener("click", () => {
+        if (typeof window.openCustomerAgreementFormModal === "function") {
+          window.openCustomerAgreementFormModal({
+            customerName: partyName,
+            mobileNumber: partyPhone,
+            itemName: labelName,
+            imei: imeiVal,
+            itemPrice: String(totalWithInterest),
+            purchaseDate: todayStr,
+            onSignedPng: (pngUrl) => {
+              try {
+                const key = partyName.trim().toLowerCase();
+                const vault = JSON.parse(localStorage.getItem("mc_kist_passbook_vault_v1") || "{}");
+                vault[key] = vault[key] || { bill_photos: [], cheque_photos: [], form_photos: [], person_photos: [], govt_id_photos: [] };
+                vault[key].form_photos = Array.isArray(vault[key].form_photos) ? vault[key].form_photos : [];
+                vault[key].form_photos.push(pngUrl);
+                localStorage.setItem("mc_kist_passbook_vault_v1", JSON.stringify(vault));
+              } catch {}
+              if (typeof window.mcOpenWhatsAppShareModal === "function") {
+                window.mcOpenWhatsAppShareModal({
+                  title: `${partyName} — Hardbook Form`,
+                  message: `Mobile Clinic Hardbook Agreement\nParty: ${partyName}\nItem: ${labelName}\nAmount: ₹${totalWithInterest}\nDate: ${todayStr}`,
+                  phone: partyPhone,
+                  imageDataUrl: pngUrl
+                });
+              } else {
+                toast("Hardbook form saved!");
+              }
+            }
+          });
+        }
+      });
+
+      document.getElementById("mc-qsd-cheque")?.addEventListener("click", () => {
+        if (typeof window.openFullKistPassbookModal === "function") {
+          window.openFullKistPassbookModal(partyName, meta, "cheque_photos");
+        }
+      });
+
+      document.getElementById("mc-qsd-passbook")?.addEventListener("click", () => {
+        if (typeof window.openFullKistPassbookModal === "function") {
+          window.openFullKistPassbookModal(partyName, meta, "passbook");
+        }
+      });
+
+      document.getElementById("mc-qsd-bills").onclick = () => {
+        close();
+        if (typeof window.switchIsolatedWorkspace === "function") {
+          window.switchIsolatedWorkspace("bills");
+        }
+      };
+
+      document.getElementById("mc-qsd-wa").onclick = () => {
+        const msg = [
+          `*Mobile Clinic — Sale Receipt*`,
+          billNo ? `Bill #: ${billNo}` : "",
+          `Date: ${todayStr}`,
+          `Party: ${partyName}`,
+          `Item: ${labelName}`,
+          `Total: ${fmtInr(totalWithInterest)}`,
+          `Paid Today: ${fmtInr(paid)} (${payMode})`,
+          remainingDue > 0 ? `Balance Due: ${fmtInr(remainingDue)}` : `Status: Paid Full`
+        ]
+          .filter(Boolean)
+          .join("\n");
+        if (typeof window.mcOpenWhatsAppShareModal === "function") {
+          window.mcOpenWhatsAppShareModal({
+            title: `Share Receipt — ${partyName}`,
+            message: msg,
+            phone: partyPhone
+          });
+        } else {
+          toast("Receipt ready to share!");
+        }
+      };
+
+      document.getElementById("mc-qsd-daily-pdf").onclick = () => {
+        close();
+        window.mcOpenDailyPartyPdfModal(section, partyName, "sale");
+      };
+
+      document.getElementById("mc-qsd-khata-go")?.addEventListener("click", () => {
+        close();
+        openSection(section);
+        setTimeout(() => activateKhataSection(section), 60);
+      });
+
+      if (savedCust && typeof window.renderCustomerTable === "function") {
+        window.renderCustomerTable();
+      }
+      toast(`Sale saved & Bill ${billNo || ""} created`);
+
+      // Automatically take user to Khata/Kist when selling a mobile phone to a regular customer
+      if (buyerType === "customer" && isMobile && showKhata) {
+        if (activeSection !== "mobile") {
+          activeSection = "mobile";
+          localStorage.setItem(MC_SECTION_KEY, "mobile");
+          renderSectionBar();
+        }
+        activeSectionDockId = "mob_khata";
+        renderSectionDock();
+        activateKhataSection("mobile");
+        setTimeout(() => {
+          close();
+        }, 450);
+      }
+    });
+  };
+
+  // =========================================================
+  // 5. DAILY SALER / PURCHASER PDF STATEMENT GENERATOR
+  // =========================================================
+  function normalizeTxDateToIso(raw) {
+    if (!raw) return "";
+    const s = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+    return "";
+  }
+
+  function getTodayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function formatIsoToDisplay(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "";
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y}`;
+  }
+
+  function getAllBillsMerged() {
+    let local = [];
+    try { local = JSON.parse(localStorage.getItem(MC_LOCAL_TX_KEY) || "[]"); } catch { local = []; }
+    const fb = window.mcFirebase?.getState?.();
+    const cloud = fb && Array.isArray(fb.transactions) ? fb.transactions : [];
+    const seen = new Set();
+    const merged = [];
+    [...cloud, ...(Array.isArray(local) ? local : [])].forEach((tx) => {
+      if (!tx) return;
+      const key = tx.billNumber || tx.id || `${tx.partyName}_${tx.totalAmount}_${tx.txDate}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      merged.push(tx);
+    });
+    return merged;
+  }
+
+  window.mcOpenDailyPartyPdfModal = function (defaultSection = "all", defaultParty = "ALL", defaultType = "both") {
+    document.getElementById("mc-daily-party-pdf-modal")?.remove();
+    const dark = isDark();
+    const allTx = getAllBillsMerged();
+
+    const scopedNames = ["mobile", "folders", "parts"].includes(defaultSection)
+      ? getSectionSalerNames(defaultSection)
+      : getSectionSalerNames("all");
+    const partySet = new Set(scopedNames);
+    allTx.forEach((tx) => {
+      if (tx.partyName && String(tx.partyName).trim()) partySet.add(String(tx.partyName).trim());
+    });
+    const allParties = Array.from(partySet).sort((a, b) => a.localeCompare(b));
+
+    const modal = document.createElement("div");
+    modal.id = "mc-daily-party-pdf-modal";
+    modal.className = "mc-sheet-overlay";
+    modal.style.zIndex = "10180";
+
+    const todayIso = getTodayIso();
+    const shiftIso = (daysAgo) => {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - daysAgo);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    };
+    const datePills = [
+      { label: "Today", iso: todayIso },
+      { label: "Yesterday", iso: shiftIso(1) },
+      { label: "2 days ago", iso: shiftIso(2) },
+      { label: "3 days ago", iso: shiftIso(3) }
+    ];
+
+    modal.innerHTML = `
+      <div class="mc-sheet-card" role="dialog" aria-modal="true" style="max-width:560px; max-height:92vh; overflow-y:auto;">
+        <div class="mc-sheet-head">
+          <div>
+            <h3 class="mc-sheet-title">Daily Party PDF</h3>
+            <p class="mc-sheet-sub">Pick a date and party to download or share.</p>
+          </div>
+          <button type="button" class="mc-sheet-close" id="mc-dp-close" aria-label="Close">✕</button>
+        </div>
+
+        <div class="mc-sheet-form" style="gap:10px;">
+          <div class="mc-field">
+            <label>Date</label>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              ${datePills
+                .map(
+                  (dp, idx) => `
+                <button type="button" class="mc-dp-pill" data-iso="${dp.iso}"
+                  style="border:1px solid ${idx === 0 ? "#0f766e" : "var(--border-subtle)"}; background:${idx === 0 ? "#0f766e" : "var(--input-bg)"}; color:${idx === 0 ? "#fff" : "var(--text)"}; padding:7px 12px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer;">
+                  ${dp.label}
+                </button>`
+                )
+                .join("")}
+              <button type="button" id="mc-dp-other-btn"
+                style="border:1px solid var(--border-subtle); background:var(--input-bg); color:var(--text); padding:7px 12px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer;">
+                <span id="mc-dp-custom-lbl">Other Date</span>
+              </button>
+            </div>
+            <div id="mc-dp-custom-row" style="display:none; margin-top:8px;">
+              <input type="date" id="mc-dp-date" value="${todayIso}" style="width:100%; min-height:42px; padding:8px 12px; border-radius:10px; border:1.5px solid #0f766e; background:var(--card-solid); color:var(--text); font-size:14px; font-weight:700;" />
+            </div>
+          </div>
+
+          <div class="mc-field-row">
+            <div class="mc-field">
+              <label for="mc-dp-type">Type</label>
+              <select id="mc-dp-type">
+                <option value="both" ${defaultType === "both" ? "selected" : ""}>All (Pur &amp; Sale)</option>
+                <option value="purchase" ${defaultType === "purchase" ? "selected" : ""}>Purchases</option>
+                <option value="sale" ${defaultType === "sale" ? "selected" : ""}>Sales</option>
+              </select>
+            </div>
+            <div class="mc-field">
+              <label for="mc-dp-party">Party</label>
+              <select id="mc-dp-party">
+                <option value="ALL">All Parties</option>
+                ${allParties.map((p) => `<option value="${esc(p)}" ${defaultParty === p ? "selected" : ""}>${esc(p)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div id="mc-dp-preview" style="border:1px solid var(--border-subtle); border-radius:12px; background:${dark ? "#0f172a" : "#f8fafc"}; padding:10px; max-height:260px; overflow-y:auto; font-size:12.5px;"></div>
+
+          <div id="mc-dp-totals" style="font-size:13px; font-weight:800; padding:8px 12px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;"></div>
+
+          <div class="mc-sheet-actions">
+            <button type="button" class="mc-btn-secondary" id="mc-dp-cancel">Close</button>
+            <button type="button" class="mc-btn-primary" id="mc-dp-download">Download / Share PDF</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+    document.getElementById("mc-dp-close").onclick = close;
+    document.getElementById("mc-dp-cancel").onclick = close;
+
+    const dateEl = document.getElementById("mc-dp-date");
+    const typeEl = document.getElementById("mc-dp-type");
+    const partyEl = document.getElementById("mc-dp-party");
+    const previewEl = document.getElementById("mc-dp-preview");
+    const totalsEl = document.getElementById("mc-dp-totals");
+    const dlBtn = document.getElementById("mc-dp-download");
+
+    function computeRows() {
+      const targetIso = dateEl.value;
+      const targetType = typeEl.value;
+      const targetParty = partyEl.value;
+
+      const rows = [];
+      let totalPur = 0;
+      let totalSale = 0;
+
+      allTx.forEach((tx) => {
+        const txIso = normalizeTxDateToIso(tx.txDate);
+        if (targetIso && txIso !== targetIso) return;
+        const kind = tx.type === "sale" ? "sale" : "purchase";
+        if (targetType !== "both" && kind !== targetType) return;
+        const pName = String(tx.partyName || "Party").trim();
+        if (targetParty !== "ALL" && pName.toLowerCase() !== targetParty.toLowerCase()) return;
+
+        const items = Array.isArray(tx.items) && tx.items.length ? tx.items : [{ name: tx.notes || "Bill Entry", qty: 1, rate: tx.totalAmount || 0 }];
+        items.forEach((it) => {
+          const qty = Math.max(1, Number(it.qty) || 1);
+          const rate = Math.max(0, Number(it.rate) || 0);
+          const amt = Number(it.total) > 0 ? Number(it.total) : qty * rate;
+          if (kind === "purchase") totalPur += amt;
+          else totalSale += amt;
+          rows.push({
+            type: kind === "purchase" ? "Purchase" : "Sale",
+            party: pName,
+            billNo: tx.billNumber || "—",
+            item: String(it.name || "Item").trim(),
+            qty,
+            rate,
+            amt
+          });
+        });
+      });
+
+      return { rows, totalPur, totalSale, targetIso, targetParty, targetType };
+    }
+
+    function renderPreview() {
+      const { rows, totalPur, totalSale } = computeRows();
+      if (rows.length === 0) {
+        previewEl.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted);">No bills found for the selected date and party.</div>`;
+        totalsEl.innerHTML = `<span>0 items</span><span>Total: ₹0</span>`;
+        dlBtn.disabled = true;
+        dlBtn.style.opacity = "0.55";
+        return;
+      }
+
+      dlBtn.disabled = false;
+      dlBtn.style.opacity = "1";
+      previewEl.innerHTML = `
+        <table style="width:100%; border-collapse:collapse; font-size:12px;">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border-subtle); text-align:left; color:var(--muted);">
+              <th style="padding:5px 4px;">Type</th>
+              <th style="padding:5px 4px;">Party</th>
+              <th style="padding:5px 4px;">Item</th>
+              <th style="padding:5px 4px; text-align:right;">Qty</th>
+              <th style="padding:5px 4px; text-align:right;">Rate</th>
+              <th style="padding:5px 4px; text-align:right;">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map(
+                (r) => `
+              <tr style="border-bottom:1px solid rgba(148,163,184,0.2);">
+                <td style="padding:6px 4px; font-weight:700; color:${r.type === "Sale" ? "#059669" : "#b45309"};">${r.type === "Sale" ? "Sale" : "Pur"}</td>
+                <td style="padding:6px 4px;">${esc(r.party)}</td>
+                <td style="padding:6px 4px;"><strong>${esc(r.item)}</strong></td>
+                <td style="padding:6px 4px; text-align:right;">${r.qty}</td>
+                <td style="padding:6px 4px; text-align:right;">${fmtInr(r.rate)}</td>
+                <td style="padding:6px 4px; text-align:right; font-weight:700;">${fmtInr(r.amt)}</td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      `;
+
+      const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+      totalsEl.innerHTML = `
+        <span>${rows.length} lines · ${totalQty} pcs</span>
+        <span>${totalPur > 0 ? `Pur: ${fmtInr(totalPur)} ` : ""}${totalSale > 0 ? `Sale: ${fmtInr(totalSale)}` : ""}</span>
+      `;
+    }
+
+    const otherBtn = document.getElementById("mc-dp-other-btn");
+    const customRow = document.getElementById("mc-dp-custom-row");
+    const syncDatePillUi = (iso, forceOther = false) => {
+      let matched = false;
+      modal.querySelectorAll(".mc-dp-pill").forEach((pill) => {
+        const active = !forceOther && pill.dataset.iso === iso;
+        if (active) matched = true;
+        pill.style.background = active ? "#0f766e" : "var(--input-bg)";
+        pill.style.color = active ? "#fff" : "var(--text)";
+        pill.style.borderColor = active ? "#0f766e" : "var(--border-subtle)";
+      });
+      const isOtherActive = forceOther || !matched;
+      if (otherBtn) {
+        otherBtn.style.background = isOtherActive ? "#0f766e" : "var(--input-bg)";
+        otherBtn.style.color = isOtherActive ? "#fff" : "var(--text)";
+        otherBtn.style.borderColor = isOtherActive ? "#0f766e" : "var(--border-subtle)";
+      }
+      const lbl = document.getElementById("mc-dp-custom-lbl");
+      if (lbl) lbl.textContent = matched && !forceOther ? "Other Date" : formatIsoToDisplay(iso);
+      if (customRow) customRow.style.display = isOtherActive ? "block" : "none";
+    };
+
+    modal.querySelectorAll(".mc-dp-pill").forEach((pill) => {
+      pill.onclick = () => {
+        dateEl.value = pill.dataset.iso;
+        syncDatePillUi(pill.dataset.iso, false);
+        renderPreview();
+      };
+    });
+    otherBtn?.addEventListener("click", () => {
+      syncDatePillUi(dateEl.value || todayIso, true);
+      dateEl.focus();
+      if (typeof dateEl.showPicker === "function") {
+        try { dateEl.showPicker(); } catch {}
+      }
+    });
+
+    dateEl.addEventListener("change", () => {
+      syncDatePillUi(dateEl.value, false);
+      renderPreview();
+    });
+    dateEl.addEventListener("input", () => {
+      if (dateEl.value) {
+        syncDatePillUi(dateEl.value, false);
+        renderPreview();
+      }
+    });
+    typeEl.addEventListener("change", renderPreview);
+    partyEl.addEventListener("change", renderPreview);
+    renderPreview();
+
+    dlBtn.onclick = async () => {
+      const { rows, totalPur, totalSale, targetIso, targetParty, targetType } = computeRows();
+      if (!rows.length) return;
+      const jsPdfCtor = window.jspdf?.jsPDF;
+      if (!jsPdfCtor) {
+        toast("PDF library not loaded yet. Please wait and try again.", true);
+        return;
+      }
+
+      const displayDate = formatIsoToDisplay(targetIso);
+      const doc = new jsPdfCtor({ orientation: "portrait", unit: "pt", format: "a4" });
+
+      doc.setFillColor(15, 118, 110);
+      doc.rect(0, 0, doc.internal.pageSize.getWidth(), 74, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(18);
+      doc.setFont(undefined, "bold");
+      doc.text("Mobile Clinic — Daily Party Sheet", 36, 36);
+      doc.setFontSize(10.5);
+      doc.setFont(undefined, "normal");
+      const typeLabel = targetType === "both" ? "Purchases & Sales" : targetType === "purchase" ? "Purchases" : "Sales";
+      doc.text(`Date: ${displayDate}   |   Party: ${targetParty === "ALL" ? "All Parties" : targetParty}   |   ${typeLabel}`, 36, 56);
+
+      doc.setTextColor(15, 23, 42);
+      const body = rows.map((r, i) => [
+        String(i + 1),
+        r.type,
+        r.party,
+        r.item,
+        String(r.qty),
+        `Rs. ${Math.round(r.rate).toLocaleString("en-IN")}`,
+        `Rs. ${Math.round(r.amt).toLocaleString("en-IN")}`
+      ]);
+
+      if (typeof doc.autoTable === "function") {
+        doc.autoTable({
+          startY: 92,
+          head: [["#", "Type", "Party", "Item Name", "Qty", "Rate", "Amount"]],
+          body,
+          styles: { fontSize: 9.5, cellPadding: 6 },
+          headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontStyle: "bold" },
+          columnStyles: {
+            0: { halign: "center", cellWidth: 26 },
+            4: { halign: "right", cellWidth: 38 },
+            5: { halign: "right", cellWidth: 68 },
+            6: { halign: "right", cellWidth: 74, fontStyle: "bold" }
+          },
+          margin: { left: 32, right: 32 }
+        });
+      }
+
+      const finalY = (doc.lastAutoTable?.finalY || 140) + 22;
+      const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+      doc.setFontSize(11);
+      doc.setFont(undefined, "bold");
+      doc.text(`Total Items: ${rows.length} lines (${totalQty} pcs)`, 36, finalY);
+      if (totalPur > 0) doc.text(`Total Purchases: Rs. ${Math.round(totalPur).toLocaleString("en-IN")}`, 36, finalY + 18);
+      if (totalSale > 0) doc.text(`Total Sales: Rs. ${Math.round(totalSale).toLocaleString("en-IN")}`, 36, finalY + (totalPur > 0 ? 36 : 18));
+
+      const safeParty = targetParty === "ALL" ? "All-Parties" : targetParty.replace(/[^a-zA-Z0-9_-]+/g, "_");
+      const filename = `MobileClinic_${safeParty}_${targetIso}.pdf`;
+
+      try {
+        const blob = doc.output("blob");
+        const file = new File([blob], filename, { type: "application/pdf" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: `Mobile Clinic — ${targetParty === "ALL" ? "Daily Sheet" : targetParty} (${displayDate})`
+          });
+          toast("PDF shared!");
+          return;
+        }
+      } catch {}
+
+      doc.save(filename);
+      toast(`PDF saved: ${filename}`);
+    };
+  };
+
+  // =========================================================
+  // 6. BOOTSTRAP
+  // =========================================================
+  function bootSectionsHub() {
+    ensureSectionContainers();
+    installBackButtonGuard();
+
+    const fb = window.mcFirebase?.getState?.();
+    if (fb && fb.user && fb.roleResolved) {
+      if (isAdmin() && sessionStorage.getItem("mc_active_workspace_tab") === "admin") {
+        activeSection = "admin_only";
+        renderSectionBarForCustom("Admin Setup");
+        renderSectionDock();
+        return;
+      }
+    }
+
+    if (activeSection === "hub" || !SECTION_META[activeSection]) {
+      openSectionsHub(false);
+    } else {
+      openSection(activeSection, false);
+    }
+  }
+
+  window.mcBootSectionsHub = bootSectionsHub;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => setTimeout(bootSectionsHub, 180));
+  } else {
+    setTimeout(bootSectionsHub, 180);
+  }
+})();

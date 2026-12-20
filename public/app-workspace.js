@@ -265,6 +265,7 @@ function getCategoryTree() {
     const allCats = new Set([...Object.keys(DEFAULT_CATEGORY_SUBCATEGORIES), ...Object.keys(saved)]);
     for (const cat of allCats) {
       if (delCats.has(cat)) continue;
+      if (String(cat).trim().toLowerCase() === "other") continue;
       const blocked = new Set(delSubs[cat] || []);
       const combined = Array.from(new Set([...(DEFAULT_CATEGORY_SUBCATEGORIES[cat] || []), ...(saved[cat] || [])]));
       merged[cat] = combined.filter((s) => !blocked.has(s));
@@ -333,8 +334,12 @@ function deleteSubcategoryFromTree(cat, sub) {
 // 1. 4.8s ANIMATED RAJASTHANI MASCOT SPLASH SCREEN
 // =========================================================
 function showMascotSplashScreen() {
-  if (sessionStorage.getItem("mc_splash_shown")) return;
-  sessionStorage.setItem("mc_splash_shown", "1");
+  try {
+    if (localStorage.getItem("mc_mascot_splash_seen_v2") === "1") return;
+    localStorage.setItem("mc_mascot_splash_seen_v2", "1");
+  } catch {
+    return;
+  }
 
   const splash = document.createElement("div");
   splash.id = "mc-cool-splash";
@@ -785,14 +790,14 @@ function buildReorderedDock() {
       }
       .mc-dock-tab {
         flex: 1 1 0 !important; border:none !important; background:transparent !important; color:#475569 !important;
-        padding:7px 4px !important; border-radius:12px !important; cursor:pointer !important;
-        display:flex !important; flex-direction:column !important; align-items:center !important; gap:2px !important; min-width:0 !important;
+        padding:4px 2px !important; border-radius:14px !important; cursor:pointer !important;
+        display:flex !important; flex-direction:column !important; align-items:center !important; gap:3px !important; min-width:0 !important;
       }
-      .mc-dock-tab.active { background:#0f766e !important; color:#fff !important; box-shadow:0 2px 8px rgba(15,118,110,0.28) !important; }
+      .mc-dock-tab.active { background:transparent !important; color:var(--primary, #0f766e) !important; box-shadow:none !important; }
       button[data-mc-hidden-action="1"] { display:none !important; }
       .mc-ig-ring-btn { border:none; background:transparent; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:5px; min-width:74px; }
       .mc-ig-ring-circle { width:54px; height:54px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:23px; background:#f8fafc; border:1.5px solid #cbd5e1; transition:transform .15s ease, border-color .15s ease; }
-      .mc-ig-ring-btn.active .mc-ig-ring-circle { border:2px solid #0f766e; background:#f0fdfa; transform:translateY(-2px); }
+      .mc-ig-ring-btn.active .mc-ig-ring-circle { border:2px solid var(--primary, #0f766e); background:color-mix(in srgb, var(--primary, #0f766e) 12%, transparent); transform:translateY(-2px); }
     `;
     document.head.appendChild(st);
   }
@@ -835,7 +840,7 @@ function buildReorderedDock() {
 
   dock.innerHTML = tabs.map((t) => `
     <button type="button" class="mc-dock-tab" data-mc-tab="${t.id}">
-      ${t.svg}
+      <span class="mc-dock-icon-pill">${t.svg}</span>
       <span style="font-size:10.5px; font-weight:600; white-space:nowrap;">${t.label}</span>
     </button>`).join("");
 
@@ -896,8 +901,8 @@ function findShopInventoryCard() {
 }
 
 function applyStrictTabVisibility(tabId) {
-  const addCard = findAddRestockCard();
-  const invCard = findShopInventoryCard();
+  const addCard = document.getElementById("item-form")?.closest(".card") || findAddRestockCard();
+  const invCard = document.querySelector("#view-inventory .mc-inventory-card") || findShopInventoryCard();
   if (tabId === "restock") {
     if (addCard) addCard.style.setProperty("display", "", "important");
     if (invCard) invCard.style.setProperty("display", "none", "important");
@@ -926,6 +931,10 @@ function openQuickSettingsSheet() {
   document.getElementById("mc-quick-settings-modal")?.remove();
   const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
   const isPrivacy = document.body.classList.contains("mc-privacy-active");
+  const perms = typeof window.mcGetEffectivePermissions === "function" ? window.mcGetEffectivePermissions() : {};
+  const isAdmin = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
+  const canSeeCost = perms.viewCostPrice !== false;
+  const canScan = perms.stock !== false || perms.khata !== false || perms.secondhand !== false;
 
   const cardBg = dark ? "#111827" : "#ffffff";
   const fg = dark ? "#f8fafc" : "#0f172a";
@@ -949,24 +958,30 @@ function openQuickSettingsSheet() {
         <button type="button" id="mc-qs-theme" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
           <span>Appearance</span><span style="color:${muted}; font-weight:500;">${dark ? "Dark mode" : "Light mode"}</span>
         </button>
+        ${canSeeCost ? `
         <button type="button" id="mc-qs-privacy" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
           <span>Buy prices</span><span style="color:${muted}; font-weight:500;">${isPrivacy ? "Hidden" : "Visible"}</span>
-        </button>
+        </button>` : ""}
         <button type="button" id="mc-qs-color" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
           <span>Accent color</span><span style="color:${muted}; font-weight:500;">Customize</span>
         </button>
+        ${canScan ? `
         <button type="button" id="mc-qs-scan" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
           <span>Scan barcode / IMEI</span><span style="color:${muted}; font-weight:500;">Open</span>
-        </button>
+        </button>` : ""}
         ${!isAppStandaloneMode() ? `
         <button type="button" id="mc-qs-install" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
           <span>Install app on phone</span><span style="color:#0f766e; font-weight:600;">${window.__mcDeferredInstallPrompt ? "Install" : "How to"}</span>
         </button>` : ""}
+        <button type="button" id="mc-qs-hub" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
+          <span>Switch section</span><span style="color:#0f766e; font-weight:600;">All 4</span>
+        </button>
+        ${isAdmin ? `
         <button type="button" id="mc-qs-admin" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:#0f766e; font-size:14px; font-weight:600; cursor:pointer;">
           <span>Admin setup</span><span style="color:${muted}; font-weight:500;">Manage</span>
-        </button>
-        <button type="button" id="mc-qs-lock" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; background:transparent; color:#dc2626; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Lock app now</span><span style="color:#dc2626; opacity:0.75; font-weight:500;">PIN</span>
+        </button>` : ""}
+        <button type="button" id="mc-qs-logout" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; background:transparent; color:#dc2626; font-size:14px; font-weight:700; cursor:pointer;">
+          <span>Log out</span><span style="color:#dc2626; opacity:0.8; font-weight:500;">Lock (PIN)</span>
         </button>
       </div>
     </div>
@@ -975,14 +990,20 @@ function openQuickSettingsSheet() {
   const close = () => modal.remove();
   modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close-qs]")) close(); });
   document.getElementById("mc-qs-theme").onclick = () => { close(); if (typeof window.toggleTheme === "function") window.toggleTheme(); };
-  document.getElementById("mc-qs-privacy").onclick = () => {
-    close();
-    if (typeof window.toggleCounterPrivacy === "function") window.toggleCounterPrivacy();
-    else if (typeof toggleCounterPrivacy === "function") toggleCounterPrivacy();
-    else document.getElementById("privacy-toggle-btn")?.click();
-  };
+  const privacyBtn = document.getElementById("mc-qs-privacy");
+  if (privacyBtn) {
+    privacyBtn.onclick = () => {
+      close();
+      if (typeof window.toggleCounterPrivacy === "function") window.toggleCounterPrivacy();
+      else if (typeof toggleCounterPrivacy === "function") toggleCounterPrivacy();
+      else document.getElementById("privacy-toggle-btn")?.click();
+    };
+  }
   document.getElementById("mc-qs-color").onclick = () => { close(); if (typeof window.toggleColorDrawer === "function") window.toggleColorDrawer(); };
-  document.getElementById("mc-qs-scan").onclick = () => { close(); if (typeof window.openScanner === "function") window.openScanner("barcode"); };
+  const scanBtn = document.getElementById("mc-qs-scan");
+  if (scanBtn) {
+    scanBtn.onclick = () => { close(); if (typeof window.openScanner === "function") window.openScanner("barcode"); };
+  }
   const installBtn = document.getElementById("mc-qs-install");
   if (installBtn) {
     installBtn.onclick = () => {
@@ -990,11 +1011,24 @@ function openQuickSettingsSheet() {
       triggerPwaInstallOrGuide();
     };
   }
-  document.getElementById("mc-qs-admin").onclick = () => { close(); window.switchIsolatedWorkspace("admin"); };
-  document.getElementById("mc-qs-lock").onclick = () => {
+  const hubBtn = document.getElementById("mc-qs-hub");
+  if (hubBtn) {
+    hubBtn.onclick = () => {
+      close();
+      if (typeof window.mcOpenSectionsHub === "function") window.mcOpenSectionsHub();
+    };
+  }
+  const adminQsBtn = document.getElementById("mc-qs-admin");
+  if (adminQsBtn) {
+    adminQsBtn.onclick = () => { close(); window.switchIsolatedWorkspace("admin"); };
+  }
+  document.getElementById("mc-qs-logout").onclick = () => {
     close();
-    if (typeof window.lockMobileClinicNow === "function") window.lockMobileClinicNow();
-    else if (typeof window.lockShopApp === "function") window.lockShopApp();
+    if (typeof window.lockMobileClinicNow === "function") {
+      window.lockMobileClinicNow();
+    } else if (window.mcFirebase?.signOut) {
+      window.mcFirebase.signOut();
+    }
   };
 }
 
@@ -1125,12 +1159,14 @@ function openMoreNavigationSheet() {
   const border = dark ? "#1f2937" : "#e2e8f0";
   const surface = dark ? "#1e293b" : "#f8fafc";
 
+  const isAdmin = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
   const items = [
     { id: "delhi", title: "Delhi Purchase List", sub: "Low-stock items to buy & PDF", show: perms.delhi !== false },
     { id: "restock", title: "Add or Restock Item", sub: "Only when not buying from fixed suppliers", show: perms.restock !== false },
     { id: "secondhand", title: "2nd Hand Phones", sub: "Buy/sell records & seller IDs", show: perms.secondhand !== false },
-    { id: "admin", title: "Admin Setup", sub: "Link 2 Gmails, staff & app lock", show: true }
+    { id: "admin", title: "Admin Setup", sub: "Link 2 Gmails, staff & app lock", show: isAdmin }
   ].filter((i) => i.show);
+  if (items.length === 0) return;
 
   const modal = document.createElement("div");
   modal.id = "mc-more-nav-modal";
@@ -1175,15 +1211,32 @@ function openMoreNavigationSheet() {
 
 window.switchIsolatedWorkspace = function (tabId) {
   const perms = typeof window.mcGetEffectivePermissions === "function" ? window.mcGetEffectivePermissions() : null;
-  if (tabId !== "admin" && perms && perms[tabId] === false) {
-    const fallbackTab = ["khata", "bills", "stock", "folders", "secondhand", "delhi", "restock"].find((t) => perms[t] !== false) || "khata";
+  const isAdmin = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
+  const khataAllowed = isAdmin || (perms && perms.sectionKhata === true);
+  if (tabId === "admin" && !isAdmin) {
+    const fallbackTab = ["stock", "bills", "folders", "secondhand", "delhi", "restock", ...(khataAllowed ? ["khata"] : [])].find((t) => !perms || (t === "khata" ? khataAllowed : perms[t] !== false)) || "stock";
+    tabId = fallbackTab;
+  } else if (tabId === "khata" && !khataAllowed) {
+    const fallbackTab = ["stock", "bills", "folders", "secondhand", "delhi", "restock"].find((t) => !perms || perms[t] !== false) || "stock";
+    window.mcShowToast("Khata / Kist is Admin-only unless enabled for your account.", true);
+    tabId = fallbackTab;
+  } else if (tabId !== "admin" && perms && perms[tabId] === false) {
+    const fallbackTab = ["stock", "bills", "folders", "secondhand", "delhi", "restock", ...(khataAllowed ? ["khata"] : [])].find((t) => t === "khata" ? khataAllowed : perms[t] !== false) || "stock";
     window.mcShowToast("This section is restricted for your worker account.", true);
     tabId = fallbackTab;
   }
 
   sessionStorage.setItem("mc_active_workspace_tab", tabId);
+  const hubEl = document.getElementById("mc-sections-hub");
+  if (hubEl) {
+    hubEl.classList.add("hidden");
+    hubEl.classList.remove("active-hub");
+    hubEl.style.display = "none";
+  }
+  document.body.classList.remove("mc-hub-open");
   const isMoreSection = ["delhi", "restock", "secondhand", "admin"].includes(tabId);
   document.querySelectorAll("#mc-app-dock .mc-dock-tab").forEach((b) => {
+    if (b.dataset.secDock) return;
     const active = b.dataset.mcTab === tabId || (b.dataset.mcTab === "more" && isMoreSection);
     b.classList.toggle("active", active);
   });
@@ -1328,12 +1381,17 @@ function renderSubTypePopoverForCategory(cat, targetContainer, onPick) {
   });
 }
 
-function getAllSalersList() {
+function getAllSalersList(sectionOverride = null) {
+  if (typeof window.mcGetSectionSalerNames === "function") {
+    return window.mcGetSectionSalerNames(sectionOverride || "all");
+  }
   let custom = [];
   try { custom = JSON.parse(localStorage.getItem(MC_CUSTOM_SALERS_KEY) || "[]"); } catch (e) { custom = []; }
+  const sec = sectionOverride || "mobile";
+  const base = sec === "mobile" || sec === "all" ? DEFAULT_FIXED_SALERS : [];
   const out = [];
   const seen = new Set();
-  [...DEFAULT_FIXED_SALERS, ...(Array.isArray(custom) ? custom : [])].forEach((s) => {
+  [...base, ...(Array.isArray(custom) ? custom : [])].forEach((s) => {
     const clean = String(s || "").trim();
     if (!clean) return;
     const key = clean.toLowerCase();
@@ -1354,9 +1412,13 @@ function getCustomSalersSet() {
   }
 }
 
-function saveCustomSalerName(name) {
+function saveCustomSalerName(name, sectionOverride = "mobile") {
   const clean = String(name || "").trim();
   if (!clean) return;
+  if (typeof window.mcAddSectionSaler === "function") {
+    window.mcAddSectionSaler(sectionOverride || "mobile", { name: clean });
+    return;
+  }
   let custom = [];
   try { custom = JSON.parse(localStorage.getItem(MC_CUSTOM_SALERS_KEY) || "[]"); } catch (e) { custom = []; }
   const exists = [...DEFAULT_FIXED_SALERS, ...custom].some((s) => String(s || "").trim().toLowerCase() === clean.toLowerCase());
@@ -1390,19 +1452,33 @@ function recordItemSaler(itemName, salerName) {
 function syncNativeCategorySelect(catLabel) {
   const sel = document.getElementById("item-category");
   if (!sel) return;
-  const low = String(catLabel || "").toLowerCase();
-  let targetVal = "Other";
+  const cleanLabel = String(catLabel || "").trim();
+  const low = cleanLabel.toLowerCase();
+  let targetVal = "Body Panel";
   if (low.includes("mobile") || low.includes("phone")) targetVal = "Mobile Phones";
   else if (low.includes("folder") || low.includes("display")) targetVal = "Folder";
+  else if (low.includes("body") || low.includes("panel")) targetVal = "Body Panel";
   else if (low.includes("batter")) targetVal = "Battery";
   else if (low.includes("cable") || low.includes("charger")) targetVal = "Cables";
   else if (low.includes("headphone") || low.includes("earphone") || low.includes("neckband") || low.includes("accessories")) targetVal = "Headphones";
+  else if (cleanLabel && !Array.from(sel.options).some((o) => o.value === cleanLabel)) {
+    const opt = document.createElement("option");
+    opt.value = cleanLabel;
+    opt.textContent = cleanLabel;
+    sel.appendChild(opt);
+    targetVal = cleanLabel;
+  } else if (cleanLabel) {
+    targetVal = cleanLabel;
+  }
   if (Array.from(sel.options).some((o) => o.value === targetVal)) {
     sel.value = targetVal;
     if (typeof window.toggleCategoryFields === "function") {
       try { window.toggleCategoryFields(); } catch (e) {}
     }
   }
+  // Keep custom category name visible in hidden field for accurate saving
+  const hiddenCat = document.getElementById("mc-restock-cat-sel");
+  if (hiddenCat && cleanLabel) hiddenCat.value = cleanLabel;
 }
 
 function renderAddRestockSalerPills() {
@@ -1410,6 +1486,8 @@ function renderAddRestockSalerPills() {
   if (existing) existing.remove();
 }
 
+window.getAllSalersList = getAllSalersList;
+window.saveCustomSalerName = saveCustomSalerName;
 window.recordItemSaler = recordItemSaler;
 window.decorateInventoryRowsWithSaler = decorateInventoryRowsWithSaler;
 
@@ -1444,11 +1522,30 @@ function decorateInventoryRowsWithSaler() {
   });
 }
 
-function renderRestockCategoryPills(forceRebuild = false) {
-  const addCard = findAddRestockCard();
+function getScopedRestockCategories(allCats, scope) {
+  const sec = scope || window.mcActiveStockSectionScope || "all";
+  const clean = allCats.filter((c) => String(c).trim().toLowerCase() !== "other");
+  if (sec === "mobile") {
+    const m = clean.filter((c) => /mobile|phone/i.test(c));
+    return m.length ? m : ["Mobile phones"];
+  }
+  if (sec === "folders") {
+    const f = clean.filter((c) => /folder|display/i.test(c));
+    return f.length ? f : ["Folder/Display"];
+  }
+  if (sec === "parts") {
+    const p = clean.filter((c) => !/mobile|phone|folder|display/i.test(c));
+    return p.length ? p : ["Body Panel", "spare parts", "accessories"];
+  }
+  return clean;
+}
+
+function renderRestockCategoryPills(forceRebuild = false, scopeOverride = null) {
+  const addCard = document.getElementById("item-form")?.closest(".card") || findAddRestockCard();
   if (!addCard) return;
+  const activeScope = scopeOverride || window.mcActiveStockSectionScope || "all";
   const existing = document.getElementById("mc-restock-cat-wrapper");
-  if (existing && !forceRebuild) {
+  if (existing && !forceRebuild && existing.dataset.scope === activeScope) {
     renderAddRestockSalerPills(false);
     return;
   }
@@ -1457,25 +1554,33 @@ function renderRestockCategoryPills(forceRebuild = false) {
   addCard.querySelectorAll("select").forEach((sel) => sel.style.setProperty("display", "none", "important"));
   const tree = getCategoryTree();
   const icons = getCategoryIcons();
-  const cats = Object.keys(tree);
+  const cats = getScopedRestockCategories(Object.keys(tree), activeScope);
   const firstCat = cats[0] || "";
   syncNativeCategorySelect(firstCat);
 
   const wrap = document.createElement("div");
   wrap.id = "mc-restock-cat-wrapper";
+  wrap.dataset.scope = activeScope;
   wrap.style.cssText = "width:100%; grid-column:1/-1; margin:2px 0 4px; display:flex; flex-direction:column; gap:8px;";
+  const hideCatRow = activeScope === "mobile" || activeScope === "folders";
+  const isPartsScope = activeScope === "parts";
+  const prettyCatLabel = (raw) =>
+    String(raw || "").replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  const partsBrands = ["Universal", "Samsung", "Vivo", "Oppo", "Realme", "Mi/Redmi", "OnePlus", "Apple", "Poco"];
+  const darkMode = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+
   wrap.innerHTML = `
-    <div id="mc-restock-cat-pills" style="display:flex; flex-wrap:wrap; gap:7px; align-items:center;">
+    <div id="mc-restock-cat-pills" style="display:${hideCatRow ? "none" : "flex"}; flex-wrap:wrap; gap:7px; align-items:center;">
       ${cats.map((c, idx) => `
         <span style="display:inline-flex; align-items:center; gap:3px; padding:4px 6px 4px 12px; border-radius:999px;
           border:${idx === 0 ? "none" : "1px solid #cbd5e1"};
           background:${idx === 0 ? "#0f766e" : "#f8fafc"};">
-          <button type="button" class="mc-restock-cat-pill" data-cat="${c}"
+          <button type="button" class="mc-restock-cat-pill" data-cat="${mcEsc(c)}"
             style="border:none; background:transparent; padding:3px 4px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;
             color:${idx === 0 ? "#fff" : "#0f172a"};">
-            ${icons[c] || "📦"} ${c}
+            ${icons[c] || "📦"} ${mcEsc(prettyCatLabel(c))}
           </button>
-          <button type="button" class="mc-del-cat-btn" data-del-cat="${c}" title="Delete category"
+          <button type="button" class="mc-del-cat-btn" data-del-cat="${mcEsc(c)}" title="Delete category"
             style="border:none; background:rgba(255,255,255,0.85); color:#dc2626; width:19px; height:19px; border-radius:50%; font-size:11px; font-weight:900; cursor:pointer; line-height:1;">×</button>
         </span>`).join("")}
       <button type="button" id="mc-add-new-cat-btn"
@@ -1484,19 +1589,59 @@ function renderRestockCategoryPills(forceRebuild = false) {
       </button>
     </div>
     <div id="mc-restock-sub-holder" style="width:100%;"></div>
-    <input type="hidden" id="mc-restock-cat-sel" value="${firstCat}" />
+    <input type="hidden" id="mc-restock-cat-sel" value="${mcEsc(firstCat)}" />
+    <input type="hidden" id="mc-restock-sub-sel" value="" />
     <span id="mc-restock-sub-badge" style="font-size:12px; font-weight:800; color:#4f46e5;"></span>
-    <input type="text" id="mc-restock-box-num" placeholder="📦 Box Number (Optional)"
-      style="display:${firstCat === "Mobile phones" ? "none" : "block"}; max-width:240px; padding:8px 12px; border-radius:10px; border:1.5px solid #cbd5e1; font-weight:800; font-size:12px; background:#fff;" />
+    ${isPartsScope ? `
+      <div id="mc-parts-brand-block" style="display:flex; flex-direction:column; gap:6px; padding-top:2px;">
+        <div style="font-size:11.5px; font-weight:800; color:${darkMode ? "#cbd5e1" : "#475569"};">Company / Brand *</div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${partsBrands.map((b) => `
+            <button type="button" class="mc-parts-brand-chip" data-brand="${mcEsc(b)}"
+              style="border:1px solid ${darkMode ? "#334155" : "#cbd5e1"}; background:${darkMode ? "#1e293b" : "#f8fafc"}; color:${darkMode ? "#e2e8f0" : "#0f172a"}; padding:5px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">
+              ${mcEsc(b)}
+            </button>`).join("")}
+        </div>
+        <input type="text" id="parts-company" list="mc-parts-brand-list" placeholder="Or type company / brand name *"
+          style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${darkMode ? "#334155" : "#cbd5e1"}; background:${darkMode ? "#0f172a" : "#fff"}; color:${darkMode ? "#f8fafc" : "#0f172a"}; font-size:13px; font-weight:700;" />
+        <datalist id="mc-parts-brand-list">${partsBrands.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
+      </div>
+    ` : ""}
   `;
 
   // Exact form field order: 1. Item Name -> 2. Type -> 3. Saler -> 4. Current Stock -> 5. Alert Limit -> 6. Buy -> 7. Sell -> 8. IMEI
   const form = document.getElementById("item-form") || addCard.querySelector("form") || addCard;
   const itemNameInput = form.querySelector("#item-name");
   if (itemNameInput) {
+    itemNameInput.required = !isPartsScope;
+    if (isPartsScope) {
+      itemNameInput.placeholder = "Specific name (optional — auto-fills)";
+    }
     itemNameInput.insertAdjacentElement("afterend", wrap);
   } else {
     form.insertBefore(wrap, form.firstChild);
+  }
+
+  if (isPartsScope) {
+    const partsCompInput = wrap.querySelector("#parts-company");
+    const syncBrandChips = (val) => {
+      const low = String(val || "").trim().toLowerCase();
+      wrap.querySelectorAll(".mc-parts-brand-chip").forEach((cBtn) => {
+        const on = low && cBtn.dataset.brand.toLowerCase() === low;
+        cBtn.style.background = on ? "#0f766e" : (darkMode ? "#1e293b" : "#f8fafc");
+        cBtn.style.color = on ? "#fff" : (darkMode ? "#e2e8f0" : "#0f172a");
+        cBtn.style.borderColor = on ? "#0f766e" : (darkMode ? "#334155" : "#cbd5e1");
+      });
+    };
+    wrap.querySelectorAll(".mc-parts-brand-chip").forEach((cBtn) => {
+      cBtn.addEventListener("click", () => {
+        if (partsCompInput) partsCompInput.value = cBtn.dataset.brand;
+        syncBrandChips(cBtn.dataset.brand);
+      });
+    });
+    if (partsCompInput) {
+      partsCompInput.addEventListener("input", () => syncBrandChips(partsCompInput.value));
+    }
   }
 
   renderAddRestockSalerPills(forceRebuild);
@@ -1506,10 +1651,10 @@ function renderRestockCategoryPills(forceRebuild = false) {
     btn.addEventListener("click", () => {
       const cat = btn.dataset.cat;
       document.getElementById("mc-restock-cat-sel").value = cat;
+      const subSelEl = document.getElementById("mc-restock-sub-sel");
+      if (subSelEl) subSelEl.value = "";
+      document.getElementById("mc-restock-sub-badge").textContent = "";
       syncNativeCategorySelect(cat);
-      const boxInput = document.getElementById("mc-restock-box-num");
-      if (boxInput) boxInput.style.display = (cat === "Mobile phones") ? "none" : "block";
-
       wrap.querySelectorAll(".mc-restock-cat-pill").forEach((b) => {
         const active = b.dataset.cat === cat;
         const pillWrap = b.parentElement;
@@ -1519,7 +1664,9 @@ function renderRestockCategoryPills(forceRebuild = false) {
       });
       subHolder.innerHTML = "";
       renderSubTypePopoverForCategory(cat, subHolder, (sub) => {
-        document.getElementById("mc-restock-sub-badge").textContent = `Selected: ${cat} → ${sub}`;
+        const subEl = document.getElementById("mc-restock-sub-sel");
+        if (subEl) subEl.value = sub || "";
+        document.getElementById("mc-restock-sub-badge").textContent = `Selected: ${prettyCatLabel(cat)} → ${sub}`;
       });
     });
   });
@@ -1562,6 +1709,8 @@ function renderRestockCategoryPills(forceRebuild = false) {
   });
 }
 
+window.mcRenderScopedRestockPills = renderRestockCategoryPills;
+
 function enforceNoSellButtonsAndAestheticCategories() {
   const activeTab = sessionStorage.getItem("mc_active_workspace_tab") || "khata";
   applyStrictTabVisibility(activeTab);
@@ -1587,7 +1736,6 @@ function enforceNoSellButtonsAndAestheticCategories() {
   decorateInventoryRowsWithSaler();
 
   const tree = getCategoryTree();
-  const icons = getCategoryIcons();
   const stockTable = Array.from(document.querySelectorAll("table")).find((t) => {
     const h = (t.querySelector("thead")?.textContent || t.querySelector("thead")?.innerText || "").toUpperCase();
     return h.includes("STOCK") && h.includes("ALERT");
@@ -1598,30 +1746,42 @@ function enforceNoSellButtonsAndAestheticCategories() {
     bar.style.cssText = "padding:0 0 10px 0; margin-bottom:10px; border-bottom:1px solid var(--border-subtle, #e2e8f0);";
     const wrap = stockTable.closest(".table-wrap, .table-responsive, .table-wrapper") || stockTable;
     wrap.parentNode.insertBefore(bar, wrap);
+    const partsCats = Object.keys(tree).filter((cat) => !/mobile|phone|folder|display|^other$/i.test(cat));
     bar.innerHTML = `
       <div style="display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch;">
         <button type="button" class="mc-ig-ring-btn active" onclick="filterStockByCat('ALL', this)">All</button>
-        ${Object.keys(tree).map((cat) => `
+        ${partsCats.map((cat) => `
           <button type="button" class="mc-ig-ring-btn" onclick="filterStockByCat('${cat.replace(/'/g, "\\'")}', this)">${cat}</button>`).join("")}
       </div>
       <div id="mc-stock-subtype-holder"></div>`;
   }
 }
 
+window.mcNormalizeStockCategoryBucket = function (rawCat) {
+  const c = String(rawCat || "").trim().toLowerCase();
+  if (!c) return "other";
+  if (c.includes("mobile") || c.includes("phone")) return "mobile";
+  if (c.includes("folder") || c.includes("display") || c.includes("lcd") || c.includes("screen")) return "folder";
+  if (c.includes("panel") || c.includes("body") || c.includes("chrome") || c.includes("middle")) return "body panel";
+  if (c.includes("spare") || c.includes("flex") || c.includes("jack") || c.includes("battery") || c.includes("mic") || c.includes("speaker") || c.includes("ringer") || c.includes("camera")) return "spare parts";
+  if (c.includes("accessor") || c.includes("cable") || c.includes("charger") || c.includes("headphone") || c.includes("earphone") || c.includes("neckband") || c.includes("airpod") || c.includes("watch") || c.includes("power bank")) return "accessories";
+  return c;
+};
+
+window.mcActiveStockCatFilter = "ALL";
+window.mcActiveStockSubFilter = "";
+
 window.filterStockByCat = function (cat, btnEl) {
+  window.mcActiveStockCatFilter = cat || "ALL";
+  window.mcActiveStockSubFilter = "";
   document.querySelectorAll("#mc-stock-ig-rings-bar .mc-ig-ring-btn").forEach((b) => b.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
 
-  document.querySelectorAll("table").forEach((t) => {
-    const h = (t.querySelector("thead")?.textContent || t.querySelector("thead")?.innerText || "").toUpperCase();
-    if (!h.includes("STOCK") || !h.includes("ALERT")) return;
-    t.querySelectorAll("tbody tr").forEach((tr) => {
-      const match = (cat === "ALL" || (tr.innerText || "").toLowerCase().includes(cat.toLowerCase()));
-      tr.dataset.mcCatHidden = match ? "" : "1";
-      tr.style.display = match ? "" : "none";
-    });
-  });
-  enforceTop5RowsLimit();
+  if (typeof window.setCategoryFilter === "function" && (cat === "ALL" || cat === "all")) {
+    window.setCategoryFilter("all");
+  } else if (typeof window.renderTable === "function") {
+    window.renderTable();
+  }
 
   const holder = document.getElementById("mc-stock-subtype-holder");
   if (holder) {
@@ -1629,18 +1789,8 @@ window.filterStockByCat = function (cat, btnEl) {
     const tree = getCategoryTree();
     if (cat !== "ALL" && (tree[cat] || []).length > 0) {
       renderSubTypePopoverForCategory(cat, holder, (sub) => {
-        document.querySelectorAll("table").forEach((t) => {
-          const h = (t.querySelector("thead")?.textContent || t.querySelector("thead")?.innerText || "").toUpperCase();
-          if (!h.includes("STOCK") || !h.includes("ALERT")) return;
-          t.querySelectorAll("tbody tr").forEach((tr) => {
-            const match = (sub === "General")
-              ? (tr.innerText || "").toLowerCase().includes(cat.toLowerCase())
-              : (tr.innerText || "").toLowerCase().includes(sub.toLowerCase());
-            tr.dataset.mcCatHidden = match ? "" : "1";
-            tr.style.display = match ? "" : "none";
-          });
-        });
-        enforceTop5RowsLimit();
+        window.mcActiveStockSubFilter = sub && sub !== "General" ? sub : "";
+        if (typeof window.renderTable === "function") window.renderTable();
       });
     }
   }
@@ -1845,6 +1995,21 @@ function renderFolderFinderWorkspace() {
         return entry && (entry.enabled || Number(entry.buy) > 0 || Number(entry.sell) > 0);
       });
 
+      const invList = Array.isArray(window.inventory) ? window.inventory : [];
+      const cardTitleLow = String(c.title || "").trim().toLowerCase();
+      const matchedInv = invList.find((it) => {
+        const nm = String(it.name || "").trim().toLowerCase();
+        if (!nm) return false;
+        if (nm === cardTitleLow || (cardTitleLow.length > 3 && nm.includes(cardTitleLow))) return true;
+        const itCompat = String(it.compatible_models || "").toLowerCase();
+        if (itCompat && (c.exactModels || []).some((m) => String(m).length > 3 && itCompat.includes(String(m).toLowerCase()))) {
+          return /folder|display/i.test(String(it.category || "") + " " + nm);
+        }
+        return false;
+      });
+      const stockQty = matchedInv ? Number(matchedInv.stock || 0) : 0;
+      const effectiveBox = (matchedInv && matchedInv.box_serial) || boxes[c.id] || "";
+
       const variantsBlockHtml = configuredVariants.length > 0 ? `
         <div style="margin-top:9px; padding:8px 10px; border-radius:10px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; display:flex; flex-direction:column; gap:5px;">
           <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800; text-transform:uppercase; color:${dark ? "#94a3b8" : "#64748b"}; letter-spacing:0.03em;">
@@ -1853,9 +2018,13 @@ function renderFolderFinderWorkspace() {
           </div>
           ${configuredVariants.map((v) => {
             const entry = vMap[v];
+            const qBox = entry.box || "";
             return `
               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums;">
-                <span style="padding:2px 7px; border-radius:6px; font-size:10.5px; font-weight:800; background:${dark ? "rgba(15,118,110,0.2)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">${mcEsc(v)}</span>
+                <span style="display:inline-flex; align-items:center; gap:5px;">
+                  <span style="padding:2px 7px; border-radius:6px; font-size:10.5px; font-weight:800; background:${dark ? "rgba(15,118,110,0.2)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">${mcEsc(v)}</span>
+                  ${qBox ? `<span style="font-size:10.5px; color:${dark ? "#94a3b8" : "#64748b"};">Box #${mcEsc(qBox)}</span>` : ""}
+                </span>
                 <span style="color:${dark ? "#e2e8f0" : "#0f172a"};">
                   <span class="mc-cost-sensitive" style="color:#b45309;">B: ${formatVariantPrice(entry.buy)}</span>
                   <span style="opacity:0.45; margin:0 3px;">|</span>
@@ -1866,31 +2035,47 @@ function renderFolderFinderWorkspace() {
         </div>` : "";
 
       return `
-      <div style="padding:14px; border-radius:14px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"};">
+      <div style="padding:14px; border-radius:14px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${matchedInv && stockQty > 0 ? "rgba(15,118,110,0.4)" : (dark ? "#1f2937" : "#e2e8f0")};">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; margin-bottom:4px;">
           <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
             <strong style="font-size:14px; word-break:break-word; color:${dark ? "#f8fafc" : "#0f172a"};">${mcEsc(c.title)}</strong>
             <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:700;">
               ${c.brand ? `<span>${mcEsc(c.brand)}</span>` : ""}
               ${c.type ? `<span>· ${mcEsc(c.type)}</span>` : ""}
-              ${boxes[c.id] ? `<span style="color:#0f766e;">· 📦 Box #${mcEsc(boxes[c.id])}</span>` : ""}
+              ${effectiveBox ? `<span style="color:#0f766e;">· Box #${mcEsc(effectiveBox)}</span>` : ""}
             </div>
           </div>
           <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
-            <button type="button" onclick="window.mcEditFolderCard('${mcEsc(c.id)}')" title="Edit Folder, Box #, Phones & Quality Prices"
+            <button type="button" onclick="window.mcEditFolderCard('${mcEsc(c.id)}')" title="Edit Folder"
               style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#334155"}; padding:4px 9px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">
-              ✏️ Edit
+              Edit
             </button>
             <button type="button" class="delete-btn" onclick="window.mcDeleteFolderCard('${mcEsc(c.id)}')" title="Delete Folder Card"
               style="border:1px solid ${dark ? "rgba(248,113,113,0.35)" : "#fecaca"}; background:${dark ? "rgba(220,38,38,0.18)" : "#fee2e2"}; color:${dark ? "#fca5a5" : "#dc2626"}; padding:4px 7px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer;">
-              🗑️
+              ✕
             </button>
           </div>
         </div>
-        <div style="margin-top:8px; font-size:12px; font-weight:600; color:${dark ? "#cbd5e1" : "#334155"}; line-height:1.5;">
-          ${(c.exactModels || []).map((m) => mcEsc(m)).join(" · ")}
+        <div style="margin-top:6px; font-size:12px; font-weight:600; color:${dark ? "#cbd5e1" : "#334155"}; line-height:1.45;">
+          ${(c.exactModels || []).map((m) => mcEsc(m)).join(", ")}
         </div>
         ${variantsBlockHtml}
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; padding-top:9px; border-top:1px solid ${dark ? "#1f2937" : "#f1f5f9"};">
+          <span style="font-size:11.5px; font-weight:800; color:${matchedInv && stockQty > 0 ? "#059669" : (dark ? "#94a3b8" : "#64748b")};">
+            ${matchedInv && stockQty > 0 ? `In shop: ${stockQty} pcs` : "Not in shop yet"}
+          </span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" onclick="window.mcAddFolderCardToStock('${mcEsc(c.id)}')"
+              style="border:1px solid #0f766e; background:${dark ? "rgba(15,118,110,0.18)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:800; cursor:pointer;">
+              + Stock
+            </button>
+            ${matchedInv && stockQty > 0 ? `
+              <button type="button" onclick="window.mcOpenItemSellSheet && window.mcOpenItemSellSheet('${mcEsc(String(matchedInv.id))}')"
+                style="border:none; background:#0f766e; color:#fff; padding:5px 12px; border-radius:8px; font-size:11.5px; font-weight:800; cursor:pointer;">
+                Sell
+              </button>` : ""}
+          </div>
+        </div>
       </div>`;
     }).join("") : `<div style="grid-column:1/-1; text-align:center; padding:18px; font-weight:700; color:#64748b;">No matching folder found.</div>`;
   };
@@ -2032,17 +2217,211 @@ window.mcQuickAddFolderQuality = function (folderId) {
   };
 };
 
+const MC_FIXED_BRAND_PRESETS = [
+  "Samsung",
+  "Vivo",
+  "Oppo",
+  "Realme",
+  "Mi/Redmi",
+  "OnePlus",
+  "iPhone",
+  "Poco",
+  "Motorola",
+  "Infinix/Tecno"
+];
+
+function mcDeriveCommaModelsFromFolderName(raw) {
+  const txt = String(raw || "").trim();
+  if (!txt) return "";
+  if (/[\/|,;+]/.test(txt)) {
+    return txt
+      .split(/[\/|,;+]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(", ");
+  }
+  return txt.replace(/\b(folder|display|combo|lcd|incell|oled|gx|dd|og)\b/gi, "").replace(/\s+/g, " ").trim();
+}
+
+window.mcGetAllFolderFinderCards = function () {
+  const all = getAllMergedFolderCards();
+  const boxes = getFolderBoxes();
+  return all.map((c) => {
+    const vMap = getCardDefaultVariantsMap(c);
+    const qualities = getAllFolderQualitiesList(c);
+    const enabled = qualities.filter((q) => vMap[q] && (vMap[q].enabled || Number(vMap[q].buy) > 0 || Number(vMap[q].sell) > 0));
+    const first = enabled.length ? vMap[enabled[0]] : null;
+    return {
+      ...c,
+      box: boxes[c.id] || "",
+      defaultBuy: first && Number(first.buy) > 0 ? Number(first.buy) : 0,
+      defaultSell: first && Number(first.sell) > 0 ? Number(first.sell) : 0
+    };
+  });
+};
+
+window.mcAddFolderCardToStock = function (folderId) {
+  const card = getAllMergedFolderCards().find((c) => c.id === folderId);
+  if (!card) return;
+  document.getElementById("mc-finder-addstock-modal")?.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const boxes = getFolderBoxes();
+  const vMap = getCardDefaultVariantsMap(card);
+  const qualities = getAllFolderQualitiesList(card);
+  const enabledQuals = qualities.filter((q) => vMap[q]?.enabled || Number(vMap[q]?.buy) > 0 || Number(vMap[q]?.sell) > 0);
+  const opts = enabledQuals.length ? enabledQuals : qualities;
+  const firstQ = opts[0] || "Incell";
+  const firstEntry = vMap[firstQ] || { buy: "", sell: "", box: "" };
+
+  const modal = document.createElement("div");
+  modal.id = "mc-finder-addstock-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10095; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.7); backdrop-filter:blur(5px); padding:14px;";
+  modal.innerHTML = `
+    <div style="max-width:420px; width:100%; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:20px; padding:18px; border:1px solid ${dark ? "#334155" : "#e2e8f0"};">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0; font-size:16px; font-weight:800;">Add to Shop Stock</h3>
+          <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:2px;">${mcEsc(card.title)}</div>
+        </div>
+        <button type="button" id="mc-fas-close" style="border:1px solid ${dark ? "#334155" : "#e2e8f0"}; width:32px; height:32px; border-radius:9px; background:${dark ? "#1e293b" : "#f8fafc"}; color:inherit; font-weight:800; cursor:pointer;">✕</button>
+      </div>
+
+      <form id="mc-fas-form" style="display:flex; flex-direction:column; gap:10px;">
+        <div>
+          <label style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">Quality</label>
+          <select id="mc-fas-qual" style="width:100%; padding:10px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:inherit; font-weight:700;">
+            ${opts.map((q) => `<option value="${mcEsc(q)}">${mcEsc(q)}</option>`).join("")}
+          </select>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">Qty *</label>
+            <input type="number" id="mc-fas-qty" min="1" value="1" required style="width:100%; padding:10px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:inherit; font-weight:700;" />
+          </div>
+          <div>
+            <label style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">Box #</label>
+            <input type="text" id="mc-fas-box" value="${mcEsc(firstEntry.box || boxes[card.id] || "")}" placeholder="e.g. 4" style="width:100%; padding:10px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:inherit; font-weight:700;" />
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">Buy ₹</label>
+            <input type="number" id="mc-fas-buy" min="0" value="${firstEntry.buy !== "" && firstEntry.buy !== undefined ? mcEsc(firstEntry.buy) : ""}" placeholder="0" style="width:100%; padding:10px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:inherit; font-weight:700;" />
+          </div>
+          <div>
+            <label style="display:block; font-size:11.5px; font-weight:700; margin-bottom:4px;">Sell ₹</label>
+            <input type="number" id="mc-fas-sell" min="0" value="${firstEntry.sell !== "" && firstEntry.sell !== undefined ? mcEsc(firstEntry.sell) : ""}" placeholder="0" style="width:100%; padding:10px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:inherit; font-weight:700;" />
+          </div>
+        </div>
+        <button type="submit" style="min-height:44px; border-radius:11px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:13.5px; cursor:pointer;">Save to Shop Stock</button>
+      </form>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
+  document.getElementById("mc-fas-close").onclick = () => modal.remove();
+
+  const qualSel = document.getElementById("mc-fas-qual");
+  qualSel.onchange = () => {
+    const q = qualSel.value;
+    const en = vMap[q] || {};
+    document.getElementById("mc-fas-buy").value = en.buy !== "" && en.buy !== undefined ? en.buy : "";
+    document.getElementById("mc-fas-sell").value = en.sell !== "" && en.sell !== undefined ? en.sell : "";
+    document.getElementById("mc-fas-box").value = en.box || boxes[card.id] || "";
+  };
+
+  document.getElementById("mc-fas-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const qual = qualSel.value.trim();
+    const qty = Math.max(1, Number(document.getElementById("mc-fas-qty").value) || 1);
+    const boxVal = document.getElementById("mc-fas-box").value.trim();
+    const buyVal = Math.max(0, Number(document.getElementById("mc-fas-buy").value) || 0);
+    const sellVal = Math.max(0, Number(document.getElementById("mc-fas-sell").value) || 0);
+
+    const itemName = `${card.title} (${qual})`.trim();
+    const compatStr = (card.exactModels || []).join(", ") || card.title;
+
+    // Save quality price + separate Box # back to Finder card
+    const updatedVariants = { ...vMap };
+    updatedVariants[qual] = { enabled: true, buy: buyVal || "", sell: sellVal || "", box: boxVal };
+    const overrides = getFolderOverrides();
+    overrides[folderId] = {
+      title: card.title,
+      brand: card.brand,
+      type: card.type,
+      exactModels: card.exactModels || [],
+      variants: updatedVariants
+    };
+    saveFolderOverrides(overrides);
+
+    if (typeof window.db !== "undefined" && window.db) {
+      const invList = Array.isArray(window.inventory) ? window.inventory : [];
+      const existing = invList.find((it) => String(it.name || "").trim().toLowerCase() === itemName.toLowerCase());
+      if (existing) {
+        const nextStock = Number(existing.stock || 0) + qty;
+        await window.db.from("products").update({
+          stock: nextStock,
+          buy_price: buyVal || Number(existing.buy_price || 0),
+          sell_price: sellVal || Number(existing.sell_price || 0),
+          box_serial: boxVal || existing.box_serial || null,
+          compatible_models: compatStr
+        }).eq("id", existing.id);
+      } else {
+        await window.db.from("products").insert([{
+          name: itemName,
+          category: "Folder",
+          box_serial: boxVal || null,
+          compatible_models: compatStr,
+          stock: qty,
+          min_limit: 2,
+          buy_price: buyVal,
+          sell_price: sellVal
+        }]);
+      }
+      if (typeof window.mcSaveItemMeta === "function") {
+        window.mcSaveItemMeta(existing?.id || null, itemName, { company: card.brand || "" });
+      }
+      if (typeof window.loadInventory === "function") await window.loadInventory();
+    }
+
+    if (qty > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
+      try {
+        await window.mcAutoCreateBillFromExternal({
+          type: "purchase",
+          partyName: "Shop Folder Entry",
+          items: [{ name: itemName, qty, rate: buyVal }],
+          totalAmount: qty * buyVal,
+          paymentMethod: "Cash",
+          notes: `Folder Finder · Box #${boxVal || "-"} · ${card.brand || ""}`.trim()
+        });
+      } catch {}
+    }
+
+    if (typeof window.mcShowToast === "function") window.mcShowToast(`Added ${qty} pcs & created purchase bill`);
+    modal.remove();
+    renderFolderFinderWorkspace();
+  };
+};
+
 function buildVariantEditRowHtml(v, entry, prefix, dark) {
+  const checked = Boolean(entry?.enabled);
   return `
-    <div class="${prefix}-var-row" data-variant="${mcEsc(v)}" style="display:grid; grid-template-columns:108px 1fr 1fr; gap:7px; align-items:center;">
-      <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:900; cursor:pointer;">
-        <input type="checkbox" class="${prefix}-var-check" data-variant="${mcEsc(v)}" ${entry?.enabled ? "checked" : ""} style="width:16px; height:16px; accent-color:#6366f1;" />
-        <span>${mcEsc(v)}</span>
+    <div class="${prefix}-var-row" data-variant="${mcEsc(v)}" style="padding:7px 8px; border-radius:10px; border:1px solid ${checked ? "rgba(15,118,110,0.35)" : "transparent"}; background:${checked ? (dark ? "rgba(15,118,110,0.12)" : "#f0fdfa") : "transparent"};">
+      <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px; font-weight:800; cursor:pointer;">
+        <span style="display:flex; align-items:center; gap:7px;">
+          <input type="checkbox" class="${prefix}-var-check" data-variant="${mcEsc(v)}" ${checked ? "checked" : ""} style="width:16px; height:16px; accent-color:#0f766e;" />
+          <span>${mcEsc(v)}</span>
+        </span>
+        <span class="${prefix}-var-hint" style="font-size:11px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:600;">${checked ? "Enter prices & Box #" : "Tap to select"}</span>
       </label>
-      <input type="number" min="0" class="${prefix}-var-buy" data-variant="${mcEsc(v)}" value="${entry?.buy !== "" && entry?.buy !== undefined ? mcEsc(entry.buy) : ""}" placeholder="Buy ₹"
-        style="width:100%; padding:7px 9px; border-radius:10px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12.5px; font-weight:800; font-variant-numeric:tabular-nums;" />
-      <input type="number" min="0" class="${prefix}-var-sell" data-variant="${mcEsc(v)}" value="${entry?.sell !== "" && entry?.sell !== undefined ? mcEsc(entry.sell) : ""}" placeholder="Sell ₹"
-        style="width:100%; padding:7px 9px; border-radius:10px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12.5px; font-weight:800; font-variant-numeric:tabular-nums;" />
+      <div class="${prefix}-var-fields" style="display:${checked ? "grid" : "none"}; grid-template-columns:1fr 1fr 0.85fr; gap:6px; margin-top:7px;">
+        <input type="number" min="0" class="${prefix}-var-buy" data-variant="${mcEsc(v)}" value="${entry?.buy !== "" && entry?.buy !== undefined ? mcEsc(entry.buy) : ""}" placeholder="Buy ₹"
+          style="width:100%; padding:7px 8px; border-radius:9px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
+        <input type="number" min="0" class="${prefix}-var-sell" data-variant="${mcEsc(v)}" value="${entry?.sell !== "" && entry?.sell !== undefined ? mcEsc(entry.sell) : ""}" placeholder="Sell ₹"
+          style="width:100%; padding:7px 8px; border-radius:9px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
+        <input type="text" class="${prefix}-var-box" data-variant="${mcEsc(v)}" value="${mcEsc(entry?.box || "")}" placeholder="Box #"
+          style="width:100%; padding:7px 8px; border-radius:9px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
+      </div>
     </div>`;
 }
 
@@ -2073,7 +2452,8 @@ window.mcEditFolderCard = function (folderId) {
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
         <div>
           <label style="display:block; font-size:11.5px; font-weight:800; margin-bottom:4px; opacity:0.85;">Brand</label>
-          <input type="text" id="ef-brand" value="${mcEsc(card.brand || "")}" style="width:100%; padding:9px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:700;" />
+          <input type="text" id="ef-brand" list="ef-brand-list" value="${mcEsc(card.brand || "")}" style="width:100%; padding:9px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:700;" />
+          <datalist id="ef-brand-list">${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
         </div>
         <div>
           <label style="display:block; font-size:11.5px; font-weight:800; margin-bottom:4px; opacity:0.85;">Box #</label>
@@ -2103,15 +2483,31 @@ window.mcEditFolderCard = function (folderId) {
   document.body.appendChild(modal);
 
   const wireAutoCheck = (rootEl) => {
-    rootEl.querySelectorAll(".ef-var-buy, .ef-var-sell").forEach((inp) => {
+    rootEl.querySelectorAll(".ef-var-check").forEach((chk) => {
+      if (chk.dataset.mcWired === "1") return;
+      chk.dataset.mcWired = "1";
+      chk.addEventListener("change", () => {
+        const row = chk.closest(".ef-var-row");
+        const fields = row?.querySelector(".ef-var-fields");
+        const hint = row?.querySelector(".ef-var-hint");
+        if (fields) fields.style.display = chk.checked ? "grid" : "none";
+        if (hint) hint.textContent = chk.checked ? "Enter prices & Box #" : "Tap to select";
+        if (row) {
+          row.style.background = chk.checked ? (dark ? "rgba(15,118,110,0.12)" : "#f0fdfa") : "transparent";
+          row.style.borderColor = chk.checked ? "rgba(15,118,110,0.35)" : "transparent";
+        }
+      });
+    });
+    rootEl.querySelectorAll(".ef-var-buy, .ef-var-sell, .ef-var-box").forEach((inp) => {
       if (inp.dataset.mcWired === "1") return;
       inp.dataset.mcWired = "1";
       inp.addEventListener("input", () => {
         const v = inp.dataset.variant;
-        const buyVal = modal.querySelector(`.ef-var-buy[data-variant="${CSS.escape(v)}"]`)?.value.trim() || "";
-        const sellVal = modal.querySelector(`.ef-var-sell[data-variant="${CSS.escape(v)}"]`)?.value.trim() || "";
         const chk = modal.querySelector(`.ef-var-check[data-variant="${CSS.escape(v)}"]`);
-        if (chk && (buyVal !== "" || sellVal !== "")) chk.checked = true;
+        if (chk && !chk.checked && inp.value.trim() !== "") {
+          chk.checked = true;
+          chk.dispatchEvent(new Event("change"));
+        }
       });
     });
   };
@@ -2126,7 +2522,7 @@ window.mcEditFolderCard = function (folderId) {
       (r) => (r.dataset.variant || "").toLowerCase() === clean.toLowerCase()
     );
     if (!already) {
-      listEl.insertAdjacentHTML("beforeend", buildVariantEditRowHtml(clean, { enabled: true, buy: "", sell: "" }, "ef", dark));
+      listEl.insertAdjacentHTML("beforeend", buildVariantEditRowHtml(clean, { enabled: true, buy: "", sell: "", box: "" }, "ef", dark));
       wireAutoCheck(listEl);
     }
     document.getElementById("ef-new-qual-name").value = "";
@@ -2147,10 +2543,11 @@ window.mcEditFolderCard = function (folderId) {
       const chk = row.querySelector(".ef-var-check")?.checked || false;
       const buyRaw = row.querySelector(".ef-var-buy")?.value.trim() || "";
       const sellRaw = row.querySelector(".ef-var-sell")?.value.trim() || "";
+      const boxRaw = row.querySelector(".ef-var-box")?.value.trim() || "";
       const buyNum = buyRaw !== "" ? Math.max(0, Number(buyRaw) || 0) : "";
       const sellNum = sellRaw !== "" ? Math.max(0, Number(sellRaw) || 0) : "";
-      const enabled = chk || buyRaw !== "" || sellRaw !== "";
-      newVariants[v] = { enabled, buy: buyNum, sell: sellNum };
+      const enabled = chk || buyRaw !== "" || sellRaw !== "" || boxRaw !== "";
+      newVariants[v] = { enabled, buy: buyNum, sell: sellNum, box: boxRaw };
       if (enabled) enabledList.push(v.toUpperCase());
     });
 
@@ -2229,37 +2626,87 @@ window.mcAddCustomFolderCard = function () {
   modal.id = "mc-custom-folder-modal";
   modal.style.cssText = "position:fixed; inset:0; z-index:10080; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:14px;";
   modal.innerHTML = `
-    <div style="max-width:480px; width:100%; max-height:90vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:24px; padding:20px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
+    <div style="max-width:480px; width:100%; max-height:90vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:22px; padding:18px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h3 style="margin:0; font-size:18px; font-weight:900; color:${dark ? "#a5b4fc" : "#4f46e5"};">✨ Create Custom Folder Card</h3>
-        <button type="button" onclick="document.getElementById('mc-custom-folder-modal').remove()" style="border:none; width:30px; height:30px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
+        <h3 style="margin:0; font-size:17px; font-weight:800;">Add Folder Card</h3>
+        <button type="button" onclick="document.getElementById('mc-custom-folder-modal').remove()" style="border:1px solid ${dark ? "#334155" : "#e2e8f0"}; width:32px; height:32px; border-radius:9px; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800; cursor:pointer;">✕</button>
       </div>
-      <input type="text" id="cf-brand" placeholder="Brand (e.g. Samsung, Vivo, Oppo)" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
-      <input type="text" id="cf-title" placeholder="Folder Name" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
-      <input type="text" id="cf-box" placeholder="Box Number (Optional)" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
-      <input type="text" id="cf-models" placeholder="Compatible Models (comma separated)" style="width:100%; padding:10px 12px; border-radius:12px; border:1.5px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:10px; font-weight:700;" />
-      <div style="padding:10px; border-radius:14px; background:${dark ? "#1e293b" : "#f8fafc"}; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "#e2e8f0"}; margin-bottom:14px;">
-        <div style="font-size:11.5px; font-weight:900; margin-bottom:7px; color:${dark ? "#c7d2fe" : "#4338ca"};">💎 Variant Buy & Sell Prices (Optional)</div>
-        <div id="cf-variants-list" style="display:flex; flex-direction:column; gap:6px;">
-          ${allQualities.map((v) => buildVariantEditRowHtml(v, { enabled: false, buy: "", sell: "" }, "cf", dark)).join("")}
+
+      <div style="font-size:11.5px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; margin-bottom:5px;">Tap Brand (or type)</div>
+      <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;">
+        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="cf-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:5px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(b)}</button>`).join("")}
+      </div>
+      <input type="text" id="cf-brand" list="cf-brand-list" placeholder="Brand (e.g. Samsung, Vivo)" style="width:100%; padding:10px 12px; border-radius:11px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
+      <datalist id="cf-brand-list">${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
+
+      <input type="text" id="cf-title" placeholder="Folder Name (e.g. M30 / M30s / M21)" style="width:100%; padding:10px 12px; border-radius:11px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
+      <input type="text" id="cf-models" placeholder="Compatible Models (auto-fills as you type)" style="width:100%; padding:10px 12px; border-radius:11px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:10px; font-weight:600; font-size:13px;" />
+
+      <div style="padding:10px; border-radius:13px; background:${dark ? "#1e293b" : "#f8fafc"}; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "#e2e8f0"}; margin-bottom:14px;">
+        <div style="font-size:11.5px; font-weight:800; margin-bottom:7px; color:${dark ? "#5eead4" : "#0f766e"};">Select Quality (Each gets its own Price &amp; Box #)</div>
+        <div id="cf-variants-list" style="display:flex; flex-direction:column; gap:5px;">
+          ${allQualities.map((v) => buildVariantEditRowHtml(v, { enabled: false, buy: "", sell: "", box: "" }, "cf", dark)).join("")}
         </div>
-        <div style="display:flex; gap:6px; margin-top:9px; padding-top:8px; border-top:1px dashed ${dark ? "rgba(148,163,184,0.2)" : "#cbd5e1"};">
-          <input type="text" id="cf-new-qual-name" placeholder="Add new quality (e.g. OG, Diamond)" style="flex:1; padding:7px 10px; border-radius:10px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
-          <button type="button" id="cf-add-qual-btn" style="border:1.5px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:7px 12px; border-radius:10px; font-size:11.5px; font-weight:900; cursor:pointer; white-space:nowrap;">+ Add Quality</button>
+        <div style="display:flex; gap:6px; margin-top:8px; padding-top:8px; border-top:1px dashed ${dark ? "rgba(148,163,184,0.2)" : "#cbd5e1"};">
+          <input type="text" id="cf-new-qual-name" placeholder="Add new quality (e.g. OG, Crown)" style="flex:1; padding:7px 10px; border-radius:9px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
+          <button type="button" id="cf-add-qual-btn" style="border:1.5px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:7px 11px; border-radius:9px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Quality</button>
         </div>
       </div>
-      <button type="button" id="cf-save-btn" style="width:100%; padding:12px; border-radius:13px; border:none; background:#0f766e; color:#fff; font-weight:900; cursor:pointer;">💾 Save Folder Card</button>
+      <button type="button" id="cf-save-btn" style="width:100%; padding:12px; border-radius:12px; border:none; background:#0f766e; color:#fff; font-weight:800; cursor:pointer;">Save Folder Card</button>
     </div>`;
   document.body.appendChild(modal);
 
+  // Brand quick pills
+  const cfBrandInp = document.getElementById("cf-brand");
+  modal.querySelectorAll(".cf-brand-chip").forEach((chip) => {
+    chip.onclick = () => {
+      cfBrandInp.value = chip.dataset.brand;
+      modal.querySelectorAll(".cf-brand-chip").forEach((c) => {
+        const active = c === chip;
+        c.style.background = active ? "#0f766e" : (dark ? "#1e293b" : "#f8fafc");
+        c.style.color = active ? "#fff" : (dark ? "#e2e8f0" : "#0f172a");
+        c.style.borderColor = active ? "#0f766e" : (dark ? "#334155" : "#cbd5e1");
+      });
+    };
+  });
+
+  // Live auto-fill compatible models (comma separated) from Folder Name
+  const cfTitleInp = document.getElementById("cf-title");
+  const cfModelsInp = document.getElementById("cf-models");
+  let cfModelsManual = false;
+  cfModelsInp.addEventListener("input", () => {
+    cfModelsManual = cfModelsInp.value.trim().length > 0;
+  });
+  cfTitleInp.addEventListener("input", () => {
+    if (!cfModelsManual) cfModelsInp.value = mcDeriveCommaModelsFromFolderName(cfTitleInp.value);
+  });
+
   const wireCfAutoCheck = (rootEl) => {
-    rootEl.querySelectorAll(".cf-var-buy, .cf-var-sell").forEach((inp) => {
+    rootEl.querySelectorAll(".cf-var-check").forEach((chk) => {
+      if (chk.dataset.mcWired === "1") return;
+      chk.dataset.mcWired = "1";
+      chk.addEventListener("change", () => {
+        const row = chk.closest(".cf-var-row");
+        const fields = row?.querySelector(".cf-var-fields");
+        const hint = row?.querySelector(".cf-var-hint");
+        if (fields) fields.style.display = chk.checked ? "grid" : "none";
+        if (hint) hint.textContent = chk.checked ? "Enter prices & Box #" : "Tap to select";
+        if (row) {
+          row.style.background = chk.checked ? (dark ? "rgba(15,118,110,0.12)" : "#f0fdfa") : "transparent";
+          row.style.borderColor = chk.checked ? "rgba(15,118,110,0.35)" : "transparent";
+        }
+      });
+    });
+    rootEl.querySelectorAll(".cf-var-buy, .cf-var-sell, .cf-var-box").forEach((inp) => {
       if (inp.dataset.mcWired === "1") return;
       inp.dataset.mcWired = "1";
       inp.addEventListener("input", () => {
         const v = inp.dataset.variant;
         const chk = modal.querySelector(`.cf-var-check[data-variant="${CSS.escape(v)}"]`);
-        if (chk && inp.value.trim() !== "") chk.checked = true;
+        if (chk && !chk.checked && inp.value.trim() !== "") {
+          chk.checked = true;
+          chk.dispatchEvent(new Event("change"));
+        }
       });
     });
   };
@@ -2274,40 +2721,46 @@ window.mcAddCustomFolderCard = function () {
       (r) => (r.dataset.variant || "").toLowerCase() === clean.toLowerCase()
     );
     if (!already) {
-      listEl.insertAdjacentHTML("beforeend", buildVariantEditRowHtml(clean, { enabled: true, buy: "", sell: "" }, "cf", dark));
+      listEl.insertAdjacentHTML("beforeend", buildVariantEditRowHtml(clean, { enabled: true, buy: "", sell: "", box: "" }, "cf", dark));
       wireCfAutoCheck(listEl);
     }
     document.getElementById("cf-new-qual-name").value = "";
   };
 
   document.getElementById("cf-save-btn").onclick = () => {
-    const title = document.getElementById("cf-title").value.trim();
+    const title = cfTitleInp.value.trim();
     if (!title) return;
     const id = "cf_" + Date.now();
-    const boxVal = document.getElementById("cf-box").value.trim();
-    if (boxVal) {
-      const boxes = getFolderBoxes();
-      boxes[id] = boxVal;
-      localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(boxes));
-    }
-    const brand = document.getElementById("cf-brand").value.trim() || "Custom";
-    const exactModels = document.getElementById("cf-models").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const brand = cfBrandInp.value.trim() || "Custom";
+    const exactModels = (cfModelsInp.value.trim() || mcDeriveCommaModelsFromFolderName(title))
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     const variants = {};
     const enabledList = [];
+    let firstBox = "";
     modal.querySelectorAll(".cf-var-row").forEach((row) => {
       const v = row.dataset.variant;
       if (!v) return;
       const chk = row.querySelector(".cf-var-check")?.checked || false;
       const buyRaw = row.querySelector(".cf-var-buy")?.value.trim() || "";
       const sellRaw = row.querySelector(".cf-var-sell")?.value.trim() || "";
-      const enabled = chk || buyRaw !== "" || sellRaw !== "";
+      const boxRaw = row.querySelector(".cf-var-box")?.value.trim() || "";
+      const enabled = chk || buyRaw !== "" || sellRaw !== "" || boxRaw !== "";
+      if (enabled && boxRaw && !firstBox) firstBox = boxRaw;
       variants[v] = {
         enabled,
         buy: buyRaw !== "" ? Math.max(0, Number(buyRaw) || 0) : "",
-        sell: sellRaw !== "" ? Math.max(0, Number(sellRaw) || 0) : ""
+        sell: sellRaw !== "" ? Math.max(0, Number(sellRaw) || 0) : "",
+        box: boxRaw
       };
       if (enabled) enabledList.push(v.toUpperCase());
     });
+    if (firstBox) {
+      const boxes = getFolderBoxes();
+      boxes[id] = firstBox;
+      localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(boxes));
+    }
     const type = enabledList.length > 0 ? enabledList.join("/") : "CUSTOM";
     const custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]");
     custom.unshift({ id, brand, type, title, exactModels, variants });
@@ -2835,7 +3288,12 @@ window.mcOpenWhatsAppShareModal = function ({
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
         <div>
           <span style="font-size:10px; font-weight:900; padding:3px 9px; border-radius:999px; background:#dcfce7; color:#15803d;">WHATSAPP DIRECT SHARE</span>
-          <h3 style="margin:5px 0 0; font-size:17px; font-weight:900;">📲 ${mcEscapeHtml(title)}</h3>
+          <h3 style="margin:5px 0 0; font-size:17px; font-weight:900; display:flex; align-items:center; gap:7px;">
+            <span style="width:24px; height:24px; border-radius:50%; background:#25D366; color:#fff; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.29-1.65a11.88 11.88 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42zm-8.46 18.32h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.73.98 1-3.64-.23-.37a9.85 9.85 0 0 1-1.51-5.26c0-5.45 4.43-9.88 9.88-9.88 2.64 0 5.12 1.03 6.98 2.9a9.82 9.82 0 0 1 2.89 6.98c0 5.45-4.43 9.88-9.88 9.88zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+            </span>
+            ${mcEscapeHtml(title)}
+          </h3>
         </div>
         <button type="button" id="mc-wa-modal-close" style="border:none; width:32px; height:32px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
       </div>
@@ -2848,18 +3306,21 @@ window.mcOpenWhatsAppShareModal = function ({
       <div style="display:flex; flex-direction:column; gap:8px;">
         ${cleanPhones.map((p, idx) => `
           <a id="mc-wa-link-direct-${idx}" href="#" target="_blank" rel="noopener noreferrer"
-            style="display:flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; padding:11px 14px; border-radius:12px; background:linear-gradient(135deg,#16a34a,#15803d); color:#fff; font-weight:900; font-size:13px; box-shadow:0 6px 16px rgba(22,163,74,0.28);">
-            💬 Send to ${mcEscapeHtml(p.label)} (${mcEscapeHtml(p.raw)})
+            style="display:flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; padding:11px 14px; border-radius:12px; background:#25D366; color:#fff; font-weight:800; font-size:13px; box-shadow:0 6px 16px rgba(37,211,102,0.28);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.29-1.65a11.88 11.88 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42zm-8.46 18.32h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.73.98 1-3.64-.23-.37a9.85 9.85 0 0 1-1.51-5.26c0-5.45 4.43-9.88 9.88-9.88 2.64 0 5.12 1.03 6.98 2.9a9.82 9.82 0 0 1 2.89 6.98c0 5.45-4.43 9.88-9.88 9.88zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+            Send to ${mcEscapeHtml(p.label)} (${mcEscapeHtml(p.raw)})
           </a>`).join("")}
 
         <a id="mc-wa-link-picker" href="#" target="_blank" rel="noopener noreferrer"
-          style="display:flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; padding:11px 14px; border-radius:12px; background:${cleanPhones.length ? "#059669" : "linear-gradient(135deg,#16a34a,#15803d)"}; color:#fff; font-weight:900; font-size:13px;">
-          📲 Open WhatsApp (Pick Any Contact)
+          style="display:flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; padding:11px 14px; border-radius:12px; background:${cleanPhones.length ? "#16a34a" : "#25D366"}; color:#fff; font-weight:800; font-size:13px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.29-1.65a11.88 11.88 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42zm-8.46 18.32h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.73.98 1-3.64-.23-.37a9.85 9.85 0 0 1-1.51-5.26c0-5.45 4.43-9.88 9.88-9.88 2.64 0 5.12 1.03 6.98 2.9a9.82 9.82 0 0 1 2.89 6.98c0 5.45-4.43 9.88-9.88 9.88zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+          Open WhatsApp (Pick Any Contact)
         </a>
 
         <a id="mc-wa-link-app" href="#"
-          style="display:flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; padding:9px 14px; border-radius:12px; border:1.5px solid #16a34a; background:${dark ? "rgba(22,163,74,0.14)" : "#f0fdf4"}; color:${dark ? "#86efac" : "#15803d"}; font-weight:900; font-size:12.5px;">
-          📱 Launch WhatsApp Mobile App
+          style="display:flex; align-items:center; justify-content:center; gap:7px; text-decoration:none; padding:9px 14px; border-radius:12px; border:1.5px solid #25D366; background:${dark ? "rgba(37,211,102,0.14)" : "#f0fdf4"}; color:${dark ? "#86efac" : "#15803d"}; font-weight:800; font-size:12.5px;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          Launch WhatsApp App
         </a>
 
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:2px;">
@@ -3258,25 +3719,24 @@ window.mcOpen2ndHandDocsModal = function (id, party = "seller", docKey = "govtId
     <div style="max-width:540px; width:100%; max-height:92vh; overflow-y:auto; border-radius:22px; padding:18px;
       background:${dark ? "#111629" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"};
       border:1.5px solid rgba(99,102,241,0.4); box-shadow:0 26px 64px rgba(0,0,0,0.55);">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:12px;">
         <div>
-          <span style="font-size:10px; font-weight:900; padding:3px 9px; border-radius:999px; background:#312e81; color:#c7d2fe;">2ND HAND KYC & DOCUMENTS</span>
-          <h3 style="margin:5px 0 2px; font-size:17px; font-weight:900;">${mcEscapeHtml(it.mobileName)} ${it.imei ? `• ${mcEscapeHtml(it.imei)}` : ""}</h3>
-          <div style="font-size:12px; opacity:0.8;">${mcEscapeHtml(partyLabel)}</div>
+          <h3 style="margin:0 0 2px; font-size:17px; font-weight:800;">${mcEscapeHtml(it.mobileName)}</h3>
+          <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"};">${it.imei ? `IMEI: ${mcEscapeHtml(it.imei)} · ` : ""}${mcEscapeHtml(partyLabel)}</div>
         </div>
-        <button type="button" id="mc-sh-docs-close" style="border:none; width:32px; height:32px; border-radius:50%; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:900; cursor:pointer;">✕</button>
+        <button type="button" id="mc-sh-docs-close" style="border:1px solid ${dark ? "#334155" : "#e2e8f0"}; width:34px; height:34px; border-radius:10px; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800; cursor:pointer;">✕</button>
       </div>
 
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:4px; border-radius:12px; background:${dark ? "#0f172a" : "#f1f5f9"}; margin-bottom:12px;">
         <button type="button" onclick="window.mcOpen2ndHandDocsModal('${id}', 'seller', '${docKey}')"
-          style="padding:9px 10px; border-radius:12px; border:none; cursor:pointer; font-weight:900; font-size:12px;
-          background:${isSeller ? "linear-gradient(135deg,#6366f1,#4f46e5)" : (dark ? "#1e293b" : "#f1f5f9")}; color:${isSeller ? "#fff" : (dark ? "#cbd5e1" : "#334155")};">
-          👤 Seller Docs (${sellerTotal})
+          style="padding:9px 10px; border-radius:9px; border:none; cursor:pointer; font-weight:800; font-size:12.5px;
+          background:${isSeller ? "#0f766e" : "transparent"}; color:${isSeller ? "#fff" : (dark ? "#cbd5e1" : "#475569")};">
+          Seller (${sellerTotal})
         </button>
         <button type="button" onclick="window.mcOpen2ndHandDocsModal('${id}', 'buyer', '${docKey}')"
-          style="padding:9px 10px; border-radius:12px; border:none; cursor:pointer; font-weight:900; font-size:12px;
-          background:${!isSeller ? "linear-gradient(135deg,#10b981,#059669)" : (dark ? "#1e293b" : "#f1f5f9")}; color:${!isSeller ? "#fff" : (dark ? "#cbd5e1" : "#334155")};">
-          🛒 Buyer Docs (${buyerTotal})
+          style="padding:9px 10px; border-radius:9px; border:none; cursor:pointer; font-weight:800; font-size:12.5px;
+          background:${!isSeller ? "#0f766e" : "transparent"}; color:${!isSeller ? "#fff" : (dark ? "#cbd5e1" : "#475569")};">
+          Buyer (${buyerTotal})
         </button>
       </div>
 
@@ -3319,34 +3779,34 @@ window.mcOpen2ndHandDocsModal = function (id, party = "seller", docKey = "govtId
       ` : ""}
 
       <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-        <label style="flex:1; min-width:140px; text-align:center; padding:10px 12px; border-radius:12px; background:linear-gradient(135deg,#10b981,#059669); color:#fff; font-weight:900; font-size:12px; cursor:pointer;">
-          📷 Scan / Camera (${activeBucketCfg.shortLabel})
+        <label style="flex:1; min-width:130px; text-align:center; padding:10px 12px; border-radius:11px; background:#0f766e; color:#fff; font-weight:800; font-size:12.5px; cursor:pointer;">
+          Take Photo
           <input type="file" id="mc-sh-doc-capture" accept="image/*" capture="${activeBucketCfg.capture}" style="display:none;" />
         </label>
-        <label style="flex:1; min-width:140px; text-align:center; padding:10px 12px; border-radius:12px; background:linear-gradient(135deg,#6366f1,#4f46e5); color:#fff; font-weight:900; font-size:12px; cursor:pointer;">
-          🖼️ Upload Photo
+        <label style="flex:1; min-width:130px; text-align:center; padding:10px 12px; border-radius:11px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:700; font-size:12.5px; cursor:pointer;">
+          Upload Photo
           <input type="file" id="mc-sh-doc-upload" accept="image/*" multiple style="display:none;" />
         </label>
       </div>
 
       <div style="display:grid; grid-template-columns:1fr; gap:10px; margin-bottom:12px;">
         ${photos.length ? photos.map((src, pIdx) => `
-          <div style="border:1.5px solid ${dark ? "rgba(148,163,184,0.25)" : "#cbd5e1"}; border-radius:14px; overflow:hidden; background:${dark ? "#0b0f1d" : "#f8fafc"};">
-            <img src="${src}" style="width:100%; max-height:260px; object-fit:contain; display:block;" />
+          <div style="border:1px solid ${dark ? "rgba(148,163,184,0.25)" : "#e2e8f0"}; border-radius:12px; overflow:hidden; background:${dark ? "#0b0f1d" : "#f8fafc"};">
+            <img src="${src}" style="width:100%; max-height:240px; object-fit:contain; display:block;" />
             <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:${dark ? "#1e293b" : "#fff"};">
-              <button type="button" id="mc-sh-photo-wa-${pIdx}" data-pidx="${pIdx}" style="border:none; padding:5px 10px; border-radius:8px; background:#16a34a; color:#fff; font-size:11px; font-weight:900; cursor:pointer;">📲 WhatsApp</button>
-              <div style="display:flex; gap:10px; align-items:center;">
-                <a href="${src}" download="${mcEscapeHtml(it.mobileName || "Phone")}_${party}_${docKey}_${pIdx + 1}.png" style="font-size:11px; font-weight:800; color:#6366f1; text-decoration:none;">⬇ Save</a>
-                <button type="button" onclick="window.mcDelete2ndHandDocPhoto('${id}', '${party}', '${docKey}', ${pIdx})" style="border:none; background:none; color:#ef4444; font-size:11px; font-weight:800; cursor:pointer;">🗑️ Delete</button>
+              <button type="button" id="mc-sh-photo-wa-${pIdx}" data-pidx="${pIdx}" style="border:none; padding:5px 10px; border-radius:8px; background:#16a34a; color:#fff; font-size:11.5px; font-weight:700; cursor:pointer;">WhatsApp</button>
+              <div style="display:flex; gap:12px; align-items:center;">
+                <a href="${src}" download="${mcEscapeHtml(it.mobileName || "Phone")}_${party}_${docKey}_${pIdx + 1}.png" style="font-size:11.5px; font-weight:700; color:#0f766e; text-decoration:none;">Save</a>
+                <button type="button" onclick="window.mcDelete2ndHandDocPhoto('${id}', '${party}', '${docKey}', ${pIdx})" style="border:none; background:none; color:#ef4444; font-size:11.5px; font-weight:700; cursor:pointer;">Delete</button>
               </div>
             </div>
           </div>
-        `).join("") : `<div style="padding:18px; text-align:center; font-size:12px; opacity:0.7; border:1px dashed ${dark ? "rgba(148,163,184,0.3)" : "#cbd5e1"}; border-radius:12px;">No ${activeBucketCfg.shortLabel} saved for ${isSeller ? "Seller" : "Buyer"} yet.</div>`}
+        `).join("") : `<div style="padding:18px; text-align:center; font-size:12.5px; color:${dark ? "#94a3b8" : "#64748b"}; border:1px dashed ${dark ? "rgba(148,163,184,0.3)" : "#cbd5e1"}; border-radius:12px;">No ${activeBucketCfg.shortLabel} added yet.</div>`}
       </div>
 
       <button type="button" onclick="window.mcShare2ndHandWhatsApp('${id}')"
-        style="width:100%; padding:11px; border-radius:12px; border:none; background:linear-gradient(135deg,#16a34a,#15803d); color:#fff; font-weight:900; font-size:13px; cursor:pointer;">
-        📲 Share Complete Details & Docs on WhatsApp
+        style="width:100%; padding:11px; border-radius:11px; border:none; background:#16a34a; color:#fff; font-weight:800; font-size:13px; cursor:pointer;">
+        Share on WhatsApp
       </button>
     </div>
   `;
@@ -3502,24 +3962,28 @@ function renderSecondHandWorkspace() {
   const subBg = dark ? "#0f172a" : "#f8fafc";
 
   view.innerHTML = `
-    <div style="background:${dark ? "#111827" : "#fff"}; border:1px solid ${borderCol}; border-radius:16px; padding:18px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-        <div>
-          <h2 style="margin:0; font-size:19px; font-weight:800;">📱 2nd Hand Phones Ledger</h2>
-          <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:2px;">${items.length} phone(s) · Tap an In-Stock row to record sale</div>
+    <div style="background:${dark ? "#111827" : "#fff"}; border:1px solid ${borderCol}; border-radius:18px; padding:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+        <div style="min-width:0;">
+          <h2 style="margin:0; font-size:18px; font-weight:800;">2nd Hand Phones</h2>
+          <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:1px;">${items.length} phone${items.length === 1 ? "" : "s"} · Tap row to sell</div>
         </div>
-        <div class="mc-sh-profit-box" style="padding:8px 14px; border-radius:10px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"}; font-variant-numeric:tabular-nums;">
-          <div style="font-size:10px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">Today's Net Profit (${todayStr})</div>
-          <div style="font-size:18px; font-weight:800; color:${todayProfit >= 0 ? "#059669" : "#dc2626"};">${todayProfit >= 0 ? "+" : ""}₹${todayProfit.toLocaleString("en-IN")}</div>
+        <div class="mc-sh-profit-box" style="padding:6px 11px; border-radius:12px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"}; text-align:right; flex-shrink:0; font-variant-numeric:tabular-nums;">
+          <div style="font-size:9.5px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">Today</div>
+          <div style="font-size:15px; font-weight:800; color:${todayProfit >= 0 ? "#059669" : "#dc2626"};">${todayProfit >= 0 ? "+" : ""}₹${todayProfit.toLocaleString("en-IN")}</div>
         </div>
       </div>
-      <div style="display:flex; gap:8px; margin-bottom:12px; align-items:center; flex-wrap:wrap;">
-        <button type="button" id="mc-sh-toggle-form-btn" style="border:none; cursor:pointer; min-height:42px; padding:9px 15px; border-radius:10px; background:#0f766e; color:#fff; font-weight:700; font-size:12.5px; white-space:nowrap;">
-          ${mcShFormOpen ? "✕ Hide Add Form" : "➕ Add 2nd Hand Phone"}
+      <div style="display:flex; gap:8px; margin-bottom:12px; align-items:center;">
+        <input type="search" id="mc-sh-search" placeholder="Search model, IMEI, or name"
+          style="flex:1; min-width:0; padding:10px 14px; border-radius:999px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#f1f5f9"}; font-weight:500; font-size:13.5px;" />
+        <button type="button" onclick="window.mcShScanImeiPrompt('search')" title="Scan IMEI" aria-label="Scan IMEI"
+          style="border:1px solid ${borderCol}; cursor:pointer; width:42px; height:42px; border-radius:50%; background:${dark ? "#1e293b" : "#f8fafc"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         </button>
-        <input type="search" id="mc-sh-search" placeholder="🔍 Search IMEI, Seller, Buyer, Govt ID, or Phone Model..."
-          style="flex:1; min-width:190px; padding:10px 14px; border-radius:10px; border:1px solid ${borderCol}; font-weight:600; font-size:13px;" />
-        <button type="button" onclick="window.mcShScanImeiPrompt('search')" style="border:1px solid #0f766e; cursor:pointer; min-height:42px; padding:9px 14px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; font-weight:700; font-size:12.5px; white-space:nowrap;">📷 Scan IMEI</button>
+        <button type="button" id="mc-sh-toggle-form-btn" title="${mcShFormOpen ? "Close form" : "Add 2nd hand phone"}" aria-label="${mcShFormOpen ? "Close form" : "Add 2nd hand phone"}"
+          style="border:none; cursor:pointer; width:42px; height:42px; border-radius:50%; background:var(--primary, #0f766e); color:#fff; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; font-size:20px; font-weight:700; box-shadow:0 4px 12px color-mix(in srgb, var(--primary, #0f766e) 35%, transparent);">
+          ${mcShFormOpen ? "✕" : "+"}
+        </button>
       </div>
       <form id="mc-sh-form" style="display:${mcShFormOpen ? "grid" : "none"}; padding:14px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:14px; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
         <input type="text" id="sh-seller-name" required placeholder="Seller Name (Bought From)" />
@@ -3567,13 +4031,22 @@ function renderSecondHandWorkspace() {
       const cnt = (docs[b.key] || []).length;
       const bg = cnt ? "#dcfce7" : (party === "seller" ? "#e0f2fe" : "#f1f5f9");
       const fg = cnt ? "#166534" : (party === "seller" ? "#0369a1" : "#334155");
-      const icon = b.key === "govtId" ? "🪪" : b.key === "sign" ? "✍️" : b.key === "bill" ? "🧾" : b.key === "face" ? "🧑" : "📖";
+      const icon =
+        b.key === "govtId"
+          ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><line x1="13" y1="10" x2="18" y2="10"/><line x1="13" y1="14" x2="17" y2="14"/></svg>`
+          : b.key === "sign"
+          ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>`
+          : b.key === "bill"
+          ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`
+          : b.key === "face"
+          ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`
+          : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`;
       const clickHandler = b.key === "form"
         ? `event.stopPropagation(); window.mcOpen2ndHandBuyerForm('${it.id}','${party}')`
         : `event.stopPropagation(); window.mcOpen2ndHandDocsModal('${it.id}','${party}','${b.key}')`;
       return `<button type="button" onclick="${clickHandler}"
-        style="border:none; cursor:pointer; font-size:10.5px; padding:4px 7px; border-radius:6px; background:${bg}; color:${fg}; font-weight:700; white-space:nowrap;">
-        ${icon} ${b.shortLabel}${cnt ? ` (${cnt})` : ""}
+        style="border:none; cursor:pointer; font-size:11px; padding:5px 8px; border-radius:7px; background:${bg}; color:${fg}; font-weight:700; white-space:nowrap; display:inline-flex; align-items:center; gap:4px;">
+        ${icon} <span>${b.shortLabel}${cnt ? ` (${cnt})` : ""}</span>
       </button>`;
     }).join("");
   };
@@ -3612,22 +4085,30 @@ function renderSecondHandWorkspace() {
             <span class="mc-cost-sensitive">Buy: ₹${Number(it.price || 0).toLocaleString("en-IN")}</span>
             ${isSold ? `<br/>Sell: ₹${Number(it.sellPrice || 0).toLocaleString("en-IN")}<br/><strong class="mc-cost-sensitive" style="color:${profit >= 0 ? "#059669" : "#dc2626"};">Profit: ${profit >= 0 ? "+" : ""}₹${profit.toLocaleString("en-IN")}</strong>` : ""}
           </td>
-          <td style="padding:8px; min-width:225px;">
-            <div style="margin-bottom:5px;">
-              <div style="font-size:9.5px; font-weight:800; opacity:0.75; margin-bottom:2px;">SELLER KYC:</div>
-              <div style="display:flex; gap:4px; flex-wrap:wrap;">${renderDocPills(it, "seller")}</div>
-            </div>
-            <div>
-              <div style="font-size:9.5px; font-weight:800; opacity:0.75; margin-bottom:2px;">BUYER KYC:</div>
-              <div style="display:flex; gap:4px; flex-wrap:wrap;">${renderDocPills(it, "buyer")}</div>
+          <td style="padding:8px; min-width:155px;">
+            <div style="display:flex; flex-direction:column; gap:5px;">
+              <button type="button" onclick="event.stopPropagation(); window.mcOpen2ndHandDocsModal('${it.id}','seller','govtId')"
+                style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer; text-align:left;">
+                Seller Docs (${SH_DOC_BUCKETS.reduce((s, b) => s + (it.sellerDocs[b.key] || []).length, 0)})
+              </button>
+              <button type="button" onclick="event.stopPropagation(); window.mcOpen2ndHandDocsModal('${it.id}','buyer','govtId')"
+                style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer; text-align:left;">
+                Buyer Docs (${SH_DOC_BUCKETS.reduce((s, b) => s + (it.buyerDocs[b.key] || []).length, 0)})
+              </button>
             </div>
           </td>
           <td style="padding:8px;">
-            <div style="display:flex; gap:4px; flex-wrap:wrap;">
-              <button type="button" onclick="event.stopPropagation(); window.mcShare2ndHandWhatsApp('${it.id}')" style="border:none; cursor:pointer; font-size:11px; padding:5px 8px; border-radius:7px; background:#16a34a; color:#fff; font-weight:700;">📲 WhatsApp</button>
-              <button type="button" onclick="event.stopPropagation(); window.mcOpen2ndHandBuyerForm('${it.id}', '${isSold ? "buyer" : "seller"}')" style="border:1px solid #d97706; cursor:pointer; font-size:11px; padding:5px 8px; border-radius:7px; background:#fef3c7; color:#92400e; font-weight:700;">📖 Hardbook</button>
-              ${!isSold ? `<button type="button" onclick="event.stopPropagation(); window.mcOpen2ndHandSellModal('${it.id}')" style="border:none; padding:5px 9px; border-radius:7px; background:#1d4ed8; color:#fff; font-size:11px; font-weight:700; cursor:pointer;">Sell</button>` : ""}
-              <button type="button" class="delete-btn" onclick="event.stopPropagation(); deleteSecondHandRecord('${it.id}')" style="border:none; padding:5px 8px; border-radius:7px; background:#fee2e2; color:#dc2626; font-size:11px; font-weight:700; cursor:pointer;">Delete</button>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:nowrap;">
+              <button type="button" title="Share on WhatsApp" aria-label="Share on WhatsApp" onclick="event.stopPropagation(); window.mcShare2ndHandWhatsApp('${it.id}')" style="border:none; cursor:pointer; width:36px; height:36px; border-radius:10px; background:#25D366; color:#fff; display:inline-flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(37,211,102,0.28);">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.29-1.65a11.88 11.88 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42zm-8.46 18.32h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.73.98 1-3.64-.23-.37a9.85 9.85 0 0 1-1.51-5.26c0-5.45 4.43-9.88 9.88-9.88 2.64 0 5.12 1.03 6.98 2.9a9.82 9.82 0 0 1 2.89 6.98c0 5.45-4.43 9.88-9.88 9.88zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+              </button>
+              <button type="button" title="Hardbook Agreement" aria-label="Hardbook Agreement" onclick="event.stopPropagation(); window.mcOpen2ndHandBuyerForm('${it.id}', '${isSold ? "buyer" : "seller"}')" style="border:1px solid #f59e0b; cursor:pointer; width:36px; height:36px; border-radius:10px; background:#fef3c7; color:#b45309; display:inline-flex; align-items:center; justify-content:center;">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              </button>
+              ${!isSold ? `<button type="button" onclick="event.stopPropagation(); window.mcOpen2ndHandSellModal('${it.id}')" style="border:none; height:36px; padding:0 13px; border-radius:10px; background:var(--primary, #0f766e); color:#fff; font-size:12px; font-weight:800; cursor:pointer;">Sell</button>` : ""}
+              <button type="button" class="delete-btn" title="Delete" aria-label="Delete" onclick="event.stopPropagation(); deleteSecondHandRecord('${it.id}')" style="border:1px solid #fecaca; width:36px; height:36px; border-radius:10px; background:#fef2f2; color:#dc2626; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+              </button>
             </div>
           </td>
         </tr>`;
@@ -3636,24 +4117,45 @@ function renderSecondHandWorkspace() {
   };
   paintRows();
   document.getElementById("mc-sh-search").addEventListener("input", (e) => paintRows(e.target.value));
-  document.getElementById("mc-sh-form").addEventListener("submit", (e) => {
+  document.getElementById("mc-sh-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const list = getSecondHandPhones();
     const newId = "sh_" + Date.now();
+    const sellerName = document.getElementById("sh-seller-name").value.trim();
+    const sellerMobile = document.getElementById("sh-seller-mobile").value.replace(/\D/g, "").slice(0, 10);
+    const mobileName = document.getElementById("sh-mobile-name").value.trim();
+    const imeiVal = document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15);
+    const buyPrice = Number(document.getElementById("sh-buy-price").value || 0);
     list.unshift({
       id: newId, status: "IN_STOCK", date: formatIndianDateNow(),
-      sellerName: document.getElementById("sh-seller-name").value.trim(),
-      sellerMobile: document.getElementById("sh-seller-mobile").value.replace(/\D/g, "").slice(0, 10),
+      sellerName,
+      sellerMobile,
       sellerGovtIdNo: (document.getElementById("sh-seller-govt-id")?.value || "").trim(),
       sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
-      mobileName: document.getElementById("sh-mobile-name").value.trim(),
-      imei: document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15),
-      price: Number(document.getElementById("sh-buy-price").value || 0),
+      mobileName,
+      imei: imeiVal,
+      price: buyPrice,
       buyerName: "", buyerMobile: "", buyerGovtIdNo: "",
       buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
       sellPrice: 0, soldDate: "", billPhoto: "", facePhoto: "", buyerSign: ""
     });
     saveSecondHandPhones(list);
+    if (typeof window.mcAutoCreateBillFromExternal === "function") {
+      try {
+        const savedTx = await window.mcAutoCreateBillFromExternal({
+          type: "purchase",
+          partyName: sellerName || "2nd Hand Seller",
+          partyPhone: sellerMobile,
+          items: [{ name: `${mobileName} (2nd Hand)`, qty: 1, rate: buyPrice }],
+          totalAmount: buyPrice,
+          paymentMethod: "Cash",
+          notes: `2nd Hand Phone Purchase${imeiVal ? ` · IMEI: ${imeiVal}` : ""}`
+        });
+        if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
+          window.mcShowToast(`Saved & Purchase Bill ${savedTx.billNumber} created`);
+        }
+      } catch {}
+    }
     mcShFormOpen = false;
     renderSecondHandWorkspace();
     window.mcOpen2ndHandDocsModal(newId, "seller", "govtId");
@@ -3771,12 +4273,14 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
     const file = e.target.files?.[0];
     if (!file) return;
     const statusEl = document.getElementById("mc-scanner-status");
-    statusEl.textContent = "⏳ Reading IMEI from photo...";
-    if ("BarcodeDetector" in window) {
+    statusEl.textContent = "Reading IMEI from photo...";
+    const safeDetector = typeof window.mcGetSafeBarcodeDetector === "function"
+      ? await window.mcGetSafeBarcodeDetector()
+      : null;
+    if (safeDetector) {
       try {
         const bmp = await createImageBitmap(file);
-        const det = new BarcodeDetector({ formats: ["code_128", "ean_13", "code_39", "qr_code"] });
-        const codes = await det.detect(bmp);
+        const codes = await safeDetector.detect(bmp);
         for (const c of codes) {
           const imei = shExtractBestImei15(c.rawValue);
           if (imei && imei.length === 15) {
@@ -3786,8 +4290,19 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
         }
       } catch (_) {}
     }
+    if (typeof window.mcDecodeFileWithHtml5Qrcode === "function") {
+      const decoded = await window.mcDecodeFileWithHtml5Qrcode(file);
+      if (decoded) {
+        const imei = shExtractBestImei15(decoded);
+        if (imei && imei.length === 15) {
+          await applyImei(imei);
+          return;
+        }
+      }
+    }
     if (window.Tesseract) {
       try {
+        statusEl.textContent = "Reading printed digits...";
         const { data } = await window.Tesseract.recognize(file, "eng");
         const imei = shExtractBestImei15(data?.text || "");
         if (imei) {
@@ -3797,51 +4312,96 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
       } catch (_) {}
     }
     statusEl.textContent = "Could not detect a 15-digit IMEI in that photo. Try cropping or typing below.";
+    e.target.value = "";
+  };
+
+  let usedNativeDetector = false;
+  let detectTimer = null;
+  const origStopAll = stopAll;
+  const fullStopAll = async () => {
+    if (detectTimer) {
+      clearTimeout(detectTimer);
+      detectTimer = null;
+    }
+    await origStopAll();
+  };
+  document.getElementById("mc-close-scanner").onclick = async () => {
+    await fullStopAll();
+    modal.remove();
   };
 
   try {
-    if ("BarcodeDetector" in window) {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const safeLiveDetector = typeof window.mcGetSafeBarcodeDetector === "function"
+      ? await window.mcGetSafeBarcodeDetector()
+      : null;
+    if (safeLiveDetector && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false
+      });
       const video = document.getElementById("mc-scanner-video");
       video.srcObject = stream;
       await video.play();
-      const detector = new BarcodeDetector({ formats: ["code_128", "ean_13", "code_39", "qr_code"] });
+      usedNativeDetector = true;
       const tick = async () => {
         if (!scanning) return;
         try {
-          const codes = await detector.detect(video);
-          for (const c of codes) {
-            const imei = shExtractBestImei15(c.rawValue);
-            if (imei && imei.length === 15) {
-              await applyImei(imei);
-              return;
+          if (video.readyState >= 2) {
+            const codes = await safeLiveDetector.detect(video);
+            for (const c of codes) {
+              const imei = shExtractBestImei15(c.rawValue);
+              if (imei && imei.length === 15) {
+                if (detectTimer) clearTimeout(detectTimer);
+                await applyImei(imei);
+                return;
+              }
             }
           }
         } catch (_) {}
-        requestAnimationFrame(tick);
+        if (scanning) {
+          detectTimer = setTimeout(tick, 150);
+        }
       };
-      requestAnimationFrame(tick);
-    } else if (typeof window.Html5Qrcode === "function") {
-      document.getElementById("mc-scanner-video").style.display = "none";
-      const qrDiv = document.getElementById("mc-sh-qr-fallback");
-      qrDiv.style.display = "block";
-      html5Inst = new window.Html5Qrcode("mc-sh-qr-fallback");
-      await html5Inst.start(
-        { facingMode: "environment" },
-        { fps: 12, qrbox: { width: 260, height: 110 } },
-        (decodedText) => {
-          const imei = shExtractBestImei15(decodedText);
-          if (imei && imei.length === 15) {
-            void applyImei(imei);
-          }
-        },
-        () => {}
-      );
-    } else {
-      document.getElementById("mc-scanner-status").textContent = "Camera auto-read unavailable — upload photo or type 15-digit IMEI.";
+      detectTimer = setTimeout(tick, 180);
     }
-  } catch (err) {
-    document.getElementById("mc-scanner-status").textContent = "Camera blocked. Upload a photo or type the 15-digit IMEI below.";
+  } catch (_) {
+    usedNativeDetector = false;
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+  }
+
+  if (!usedNativeDetector && scanning) {
+    try {
+      if (typeof window.Html5Qrcode === "function") {
+        document.getElementById("mc-scanner-video").style.display = "none";
+        const qrDiv = document.getElementById("mc-sh-qr-fallback");
+        qrDiv.style.display = "block";
+        html5Inst = new window.Html5Qrcode("mc-sh-qr-fallback", false);
+        await html5Inst.start(
+          { facingMode: "environment" },
+          {
+            fps: 12,
+            qrbox: (vw, vh) => ({
+              width: Math.max(160, Math.min(260, Math.floor(vw * 0.85))),
+              height: Math.max(85, Math.min(120, Math.floor(vh * 0.55)))
+            })
+          },
+          (decodedText) => {
+            const imei = shExtractBestImei15(decodedText);
+            if (imei && imei.length === 15) {
+              void applyImei(imei);
+            }
+          },
+          () => {}
+        );
+      } else {
+        document.getElementById("mc-scanner-status").textContent = "Camera auto-read unavailable — upload photo or type 15-digit IMEI.";
+      }
+    } catch (err) {
+      document.getElementById("mc-scanner-status").textContent = "Camera blocked. Upload a photo or type the 15-digit IMEI below.";
+    }
   }
 };
 
@@ -3862,19 +4422,37 @@ window.mcOpen2ndHandSellModal = function (id) {
       <button type="button" id="ms-confirm-sell-btn" style="width:100%; min-height:44px; padding:11px; border-radius:10px; border:none; background:#059669; color:#fff; font-weight:700; cursor:pointer;">✅ Confirm Sale & Attach Buyer Docs</button>
     </div>`;
   document.body.appendChild(modal);
-  document.getElementById("ms-confirm-sell-btn").onclick = () => {
+  document.getElementById("ms-confirm-sell-btn").onclick = async () => {
     const buyerName = document.getElementById("ms-buyer-name").value.trim(); if (!buyerName) return alert("Enter Buyer Name.");
+    const buyerMobile = document.getElementById("ms-buyer-mobile").value.replace(/\D/g, "").slice(0, 10);
+    const sellPrice = Number(document.getElementById("ms-sell-price").value || 0);
     const idx = list.findIndex((x) => x.id === id);
     if (idx !== -1) {
       const norm = normalizeSecondHandItem(list[idx]);
       norm.status = "SOLD";
       norm.buyerName = buyerName;
-      norm.buyerMobile = document.getElementById("ms-buyer-mobile").value.replace(/\D/g, "").slice(0, 10);
+      norm.buyerMobile = buyerMobile;
       norm.buyerGovtIdNo = (document.getElementById("ms-buyer-govt-id")?.value || "").trim();
-      norm.sellPrice = Number(document.getElementById("ms-sell-price").value || 0);
+      norm.sellPrice = sellPrice;
       norm.soldDate = formatIndianDateNow();
       list[idx] = norm;
       saveSecondHandPhones(list);
+    }
+    if (typeof window.mcAutoCreateBillFromExternal === "function") {
+      try {
+        const savedTx = await window.mcAutoCreateBillFromExternal({
+          type: "sale",
+          partyName: buyerName,
+          partyPhone: buyerMobile,
+          items: [{ name: `${item.mobileName} (2nd Hand)`, qty: 1, rate: sellPrice }],
+          totalAmount: sellPrice,
+          paymentMethod: "Cash",
+          notes: `2nd Hand Phone Sale${item.imei ? ` · IMEI: ${item.imei}` : ""}`
+        });
+        if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
+          window.mcShowToast(`Sold & Bill ${savedTx.billNumber} created`);
+        }
+      } catch {}
     }
     modal.remove();
     renderSecondHandWorkspace();
@@ -4023,9 +4601,18 @@ window.mcOpen2ndHandBuyerForm = function (id, party = "buyer") {
       ` : ""}
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; font-family:sans-serif;">
-        <button type="button" id="hb2h-save-png-btn" style="flex:2; min-width:190px; padding:10px; border-radius:6px; border:none; background:#7c2d12; color:#fef3c7; font-weight:900; font-size:12.5px; cursor:pointer;">📖 Generate & Save Hardbook PNG</button>
-        <button type="button" onclick="window.print()" style="flex:1; padding:10px; border-radius:6px; border:1px solid #7c2d12; background:#fff; color:#7c2d12; font-weight:800; cursor:pointer;">🖨️ Print</button>
-        <button type="button" id="hb2h-wa-btn" style="flex:1; padding:10px; border-radius:6px; border:none; background:#16a34a; color:#fff; font-weight:800; cursor:pointer;">📲 WhatsApp</button>
+        <button type="button" id="hb2h-save-png-btn" style="flex:2; min-width:190px; padding:10px; border-radius:8px; border:none; background:#7c2d12; color:#fef3c7; font-weight:800; font-size:12.5px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          Save Hardbook PNG
+        </button>
+        <button type="button" onclick="window.print()" style="flex:1; padding:10px; border-radius:8px; border:1px solid #7c2d12; background:#fff; color:#7c2d12; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          Print
+        </button>
+        <button type="button" id="hb2h-wa-btn" style="flex:1; padding:10px; border-radius:8px; border:none; background:#25D366; color:#fff; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.29-1.65a11.88 11.88 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42zm-8.46 18.32h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.73.98 1-3.64-.23-.37a9.85 9.85 0 0 1-1.51-5.26c0-5.45 4.43-9.88 9.88-9.88 2.64 0 5.12 1.03 6.98 2.9a9.82 9.82 0 0 1 2.89 6.98c0 5.45-4.43 9.88-9.88 9.88zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+          WhatsApp
+        </button>
       </div>
     </div>
   `;
@@ -4388,7 +4975,7 @@ function initApp() {
 
     const onlyOwnNodes = mutations.every((m) => {
       const target = m.target instanceof Element ? m.target : m.target.parentElement;
-      return target && target.closest("#mc-app-dock, #mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-toast-banner");
+      return target && target.closest("#mc-app-dock, #mc-sections-hub, #mc-section-bar, #mc-quick-sell-modal, #mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-toast-banner");
     });
     if (onlyOwnNodes) return;
 

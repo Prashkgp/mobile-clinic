@@ -179,22 +179,28 @@
         </div>
       </div>
 
-      <div id="mc-restock-supplier-note" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:10px 12px; margin-bottom:14px; border-radius:10px; border:1px solid var(--border-subtle); background:var(--input-bg); font-size:12.5px; color:var(--muted); line-height:1.4;">
-        <span>Use this only when buying <strong>without a fixed supplier bill</strong>. For fixed salers, add purchases in <strong>Bills</strong> so stock and accounts stay synced.</span>
-        <button type="button" onclick="window.switchIsolatedWorkspace && window.switchIsolatedWorkspace('bills')" style="border:1px solid var(--border-subtle); background:var(--card-solid); color:#0f766e; padding:6px 12px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">Open Bills</button>
-      </div>
-
       <!-- MODE A: ADD BRAND NEW ITEM / DISPLAY FOLDER -->
       <form id="item-form">
-        <input type="text" id="item-name" style="grid-column:1/-1;" placeholder="Item name (e.g., Vivo Y20 Folder)" required />
+        <input type="text" id="item-name" style="grid-column:1/-1;" placeholder="Item name" />
         <select id="item-category" onchange="toggleCategoryFields()" required>
           <option value="Mobile Phones">Mobile Phones</option>
           <option value="Folder">Folder / Display</option>
+          <option value="Body Panel">Body Panel</option>
           <option value="Battery">Battery</option>
           <option value="Cables">Cables & Chargers</option>
           <option value="Headphones">Headphones / Neckbands</option>
-          <option value="Other">Other Accessories</option>
         </select>
+        <input type="text" id="folder-company" class="hidden" list="folder-company-list" placeholder="Company / Brand (e.g., Crown, GX, OG, Incell)" />
+        <datalist id="folder-company-list">
+          <option value="Crown"></option>
+          <option value="GX"></option>
+          <option value="OG"></option>
+          <option value="Diamond"></option>
+          <option value="Incell"></option>
+          <option value="DD"></option>
+          <option value="OLED"></option>
+          <option value="Universal"></option>
+        </datalist>
         <input type="text" id="box-serial" class="hidden" placeholder="Box # (optional)" />
         <input type="text" id="compatible-models" class="hidden" placeholder="Fits models (e.g., Y20, Y20i, Y12s)" />
         <input type="number" id="stock-qty" placeholder="Stock qty" min="0" required />
@@ -269,10 +275,6 @@
         <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Headphones')">
           <span class="story-ring"><span class="story-inner">🎧</span></span>
           <span class="story-label">Headphones</span>
-        </button>
-        <button type="button" class="story-item cat-pill" onclick="setCategoryFilter('Other')">
-          <span class="story-ring"><span class="story-inner">📦</span></span>
-          <span class="story-label">Other</span>
         </button>
       </div>
 
@@ -432,7 +434,7 @@
   <script src="pdf-export.js"></script>
 
   <!-- MOBILE CLINIC CUSTOM BRANDED ALERT MODAL -->
-  <div id="mc-alert-modal" class="modal hidden" style="z-index: 2500;">
+  <div id="mc-alert-modal" class="modal hidden" style="z-index: 10195;">
     <div class="modal-content mc-alert-card">
       <div class="mc-alert-badge" id="mc-alert-icon">⚠️</div>
       <h3 id="mc-alert-title">Mobile Clinic Notice</h3>
@@ -513,6 +515,7 @@
   <script src="fintech-pulse.js"></script>
   <script src="app-workspace.js"></script>
   <script src="admin-billing.js"></script>
+  <script src="sections-hub.js"></script>
   <script src="app-updater.js"></script>
 
     <!-- HINDI HARDBOOK AGREEMENT & DUAL-SIGNATURE FORM MODAL -->

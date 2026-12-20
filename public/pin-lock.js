@@ -6,6 +6,7 @@
 // =========================================================
 const MC_PIN_STORAGE_KEY = "mc_shop_pin_v1";
 const MC_PIN_SESSION_KEY = "mc_shop_unlocked_session";
+const MC_SPLASH_SEEN_KEY = "mc_welcome_seen_v2";
 const MC_DEFAULT_PIN = "1234";
 
 let pinEntryBuffer = "";
@@ -17,7 +18,7 @@ function getSavedShopPin() {
 }
 
 function isSessionUnlocked() {
-  return sessionStorage.getItem(MC_PIN_SESSION_KEY) === "true";
+  return localStorage.getItem("mc_manual_lock_active") !== "1";
 }
 
 function getSplashElements() {
@@ -57,10 +58,18 @@ function getSplashElements() {
   return Array.from(found);
 }
 
+function hideAllSplashesImmediately() {
+  getSplashElements().forEach((el) => {
+    el.classList.add("hidden");
+    el.style.display = "none";
+    el.style.opacity = "0";
+    el.style.pointerEvents = "none";
+  });
+}
+
 function showWelcomeSplashThenLock() {
   const splashes = getSplashElements();
 
-  // Ensure splash screen is visible first on fresh launch
   splashes.forEach((el) => {
     el.classList.remove("hidden");
     el.style.display = "flex";
@@ -69,16 +78,15 @@ function showWelcomeSplashThenLock() {
     el.style.zIndex = "99998";
   });
 
-  // After 1.5 seconds of showing the Jharokha splash screen, fade it out and reveal PIN or App
   setTimeout(() => {
     splashes.forEach((el) => {
-      el.style.transition = "opacity 0.45s ease";
+      el.style.transition = "opacity 0.35s ease";
       el.style.opacity = "0";
       el.style.pointerEvents = "none";
       setTimeout(() => {
         el.classList.add("hidden");
         el.style.display = "none";
-      }, 450);
+      }, 360);
     });
 
     if (!isSessionUnlocked()) {
@@ -86,7 +94,7 @@ function showWelcomeSplashThenLock() {
     } else {
       revealMainApp();
     }
-  }, 1500);
+  }, 1100);
 }
 
 function revealMainApp() {
@@ -101,7 +109,7 @@ function revealMainApp() {
 }
 
 function initShopPinLock() {
-  // Connect your existing frosted "Lock" button in index.html to the session PIN lock
+  // Connect header Lock button to manual PIN lock only
   document.querySelectorAll("header button").forEach((btn) => {
     if (btn.textContent.trim().includes("Lock")) {
       btn.removeAttribute("onclick");
@@ -109,16 +117,124 @@ function initShopPinLock() {
     }
   });
 
-  if (!isSessionUnlocked()) {
+  // Never repeat splash or password screen automatically — stay open like a banking app
+  let seenSplash = false;
+  try {
+    seenSplash = localStorage.getItem(MC_SPLASH_SEEN_KEY) === "1";
+    if (!seenSplash) localStorage.setItem(MC_SPLASH_SEEN_KEY, "1");
+  } catch {}
+
+  if (!seenSplash) {
     showWelcomeSplashThenLock();
   } else {
-    getSplashElements().forEach((el) => {
-      el.classList.add("hidden");
-      el.style.display = "none";
-    });
-    revealMainApp();
+    hideAllSplashesImmediately();
+    if (!isSessionUnlocked()) {
+      showPinLockOverlay("unlock");
+    } else {
+      revealMainApp();
+    }
   }
 }
+
+const MC_BIO_CRED_KEY = "mc_bio_cred_id_v1";
+
+function mcBufToB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function mcB64ToBuf(b64) {
+  const clean = String(b64 || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = clean + "=".repeat((4 - (clean.length % 4)) % 4);
+  const bin = atob(pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function isBiometricSupported() {
+  return Boolean(window.PublicKeyCredential && navigator.credentials && typeof navigator.credentials.create === "function");
+}
+
+function completePinUnlock(message = "") {
+  localStorage.removeItem("mc_manual_lock_active");
+  sessionStorage.setItem(MC_PIN_SESSION_KEY, "true");
+  const overlay = document.getElementById("mc-pin-lock-overlay");
+  if (overlay) overlay.style.display = "none";
+  revealMainApp();
+  if (message && typeof window.mcShowToast === "function") {
+    window.mcShowToast(message);
+  }
+}
+
+window.mcTryBiometricUnlock = async function () {
+  const errEl = document.getElementById("mc-pin-error");
+  if (!isBiometricSupported()) {
+    if (errEl) errEl.textContent = "Fingerprint not supported on this browser. Use 4-digit PIN.";
+    return;
+  }
+  try {
+    if (typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === "function") {
+      const ok = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      if (!ok) {
+        if (errEl) errEl.textContent = "No phone fingerprint / face lock found. Use 4-digit PIN.";
+        return;
+      }
+    }
+    if (errEl) errEl.textContent = "";
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const savedCredId = localStorage.getItem(MC_BIO_CRED_KEY);
+
+    if (savedCredId) {
+      await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          timeout: 60000,
+          userVerification: "required",
+          allowCredentials: [{ type: "public-key", id: mcB64ToBuf(savedCredId), transports: ["internal"] }]
+        }
+      });
+      completePinUnlock("Unlocked with fingerprint");
+      return;
+    }
+
+    // First-time biometric verification (also recovers access if 4-digit PIN was forgotten)
+    const userId = crypto.getRandomValues(new Uint8Array(16));
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: { name: "Mobile Clinic" },
+        user: {
+          id: userId,
+          name: "shop-owner@mobileclinic.local",
+          displayName: "Mobile Clinic Owner"
+        },
+        pubKeyCredParams: [
+          { type: "public-key", alg: -7 },
+          { type: "public-key", alg: -257 }
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: "platform",
+          userVerification: "required",
+          residentKey: "preferred"
+        },
+        timeout: 60000
+      }
+    });
+    if (cred && cred.rawId) {
+      localStorage.setItem(MC_BIO_CRED_KEY, mcBufToB64(cred.rawId));
+    }
+    completePinUnlock("Fingerprint enabled & unlocked");
+  } catch (err) {
+    const msg =
+      err?.name === "NotAllowedError"
+        ? "Fingerprint cancelled. Try again or use PIN."
+        : "Fingerprint unavailable here. Try on your phone or use PIN.";
+    if (errEl) errEl.textContent = msg;
+  }
+};
 
 function showPinLockOverlay(mode = "unlock") {
   pinChangeMode = mode;
@@ -136,24 +252,25 @@ function showPinLockOverlay(mode = "unlock") {
 
   const titles = {
     unlock: {
-      heading: "🔒 Mobile Clinic Locked",
-      sub: "Enter 4-Digit Shop PIN to access counter & Khata"
+      heading: "Mobile Clinic Locked",
+      sub: "Enter 4-digit PIN or use fingerprint"
     },
     "verify-old": {
-      heading: "🔑 Verify Current PIN",
+      heading: "Verify Current PIN",
       sub: "Enter your existing 4-digit PIN first"
     },
     "set-new": {
-      heading: "✨ Set New 4-Digit PIN",
+      heading: "Set New 4-Digit PIN",
       sub: "Choose a new 4-digit PIN for Mobile Clinic"
     }
   };
 
   const currentText = titles[mode] || titles.unlock;
+  const bioSvg = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>`;
 
   overlay.innerHTML = `
     <div class="mc-pin-card">
-      <div class="mc-pin-badge">MOBILE CLINIC SECURITY</div>
+      <div class="mc-pin-badge">MOBILE CLINIC</div>
       <h2 class="mc-pin-title">${currentText.heading}</h2>
       <p class="mc-pin-sub">${currentText.sub}</p>
 
@@ -173,15 +290,32 @@ function showPinLockOverlay(mode = "unlock") {
               `<button type="button" class="mc-key-btn" onclick="handlePinDigit('${n}')">${n}</button>`
           )
           .join("")}
-        <button type="button" class="mc-key-btn mc-key-util" onclick="clearPinDigits()">Clear</button>
-        <button type="button" class="mc-key-btn" onclick="handlePinDigit('0')">0</button>
-        <button type="button" class="mc-key-btn mc-key-util" onclick="backspacePinDigit()">⌫</button>
-      </div>
-
-      <div class="mc-pin-footer-actions">
         ${
           mode === "unlock"
-            ? `<button type="button" class="mc-pin-link-btn" onclick="showPinLockOverlay('verify-old')">Change 4-Digit PIN</button>`
+            ? `<button type="button" class="mc-key-btn mc-key-bio" onclick="window.mcTryBiometricUnlock()" title="Unlock with Fingerprint" aria-label="Unlock with Fingerprint">${bioSvg}</button>`
+            : `<button type="button" class="mc-key-btn mc-key-util" onclick="clearPinDigits()">Clear</button>`
+        }
+        <button type="button" class="mc-key-btn" onclick="handlePinDigit('0')">0</button>
+        <button type="button" class="mc-key-btn mc-key-util" onclick="backspacePinDigit()" aria-label="Backspace">⌫</button>
+      </div>
+
+      ${
+        mode === "unlock"
+          ? `<button type="button" class="mc-bio-btn" onclick="window.mcTryBiometricUnlock()">
+               ${bioSvg}
+               <span>Unlock with Fingerprint</span>
+             </button>`
+          : ""
+      }
+
+      <div class="mc-pin-footer-actions" style="display:flex; flex-direction:column; gap:8px; align-items:center;">
+        ${
+          mode === "unlock"
+            ? `<div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; justify-content:center;">
+                 <button type="button" class="mc-pin-link-btn" onclick="clearPinDigits()">Clear</button>
+                 <button type="button" class="mc-pin-link-btn" onclick="showPinLockOverlay('verify-old')">Change PIN</button>
+               </div>
+               <button type="button" class="mc-pin-link-btn" style="opacity:0.72; font-size:11.5px;" onclick="window.mcSwitchGoogleAccount && window.mcSwitchGoogleAccount()">Switch Google Account</button>`
             : `<button type="button" class="mc-pin-link-btn" onclick="showPinLockOverlay('unlock')">← Back to Unlock</button>`
         }
       </div>
@@ -233,6 +367,7 @@ function evaluateEnteredPin() {
 
   if (pinChangeMode === "unlock") {
     if (pinEntryBuffer === savedPin) {
+      localStorage.removeItem("mc_manual_lock_active");
       sessionStorage.setItem(MC_PIN_SESSION_KEY, "true");
       const overlay = document.getElementById("mc-pin-lock-overlay");
       if (overlay) overlay.style.display = "none";
@@ -254,11 +389,14 @@ function evaluateEnteredPin() {
 
   if (pinChangeMode === "set-new") {
     localStorage.setItem(MC_PIN_STORAGE_KEY, pinEntryBuffer);
+    localStorage.removeItem("mc_manual_lock_active");
     sessionStorage.setItem(MC_PIN_SESSION_KEY, "true");
     const overlay = document.getElementById("mc-pin-lock-overlay");
     if (overlay) overlay.style.display = "none";
     revealMainApp();
-    alert(`✅ New 4-Digit Shop PIN saved!`);
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("New 4-digit PIN saved!");
+    }
   }
 }
 
@@ -274,8 +412,27 @@ function triggerPinShake(errEl, cardEl, message) {
 }
 
 window.lockMobileClinicNow = function () {
+  localStorage.setItem("mc_manual_lock_active", "1");
   sessionStorage.removeItem(MC_PIN_SESSION_KEY);
   showPinLockOverlay("unlock");
+};
+
+window.mcSwitchGoogleAccount = async function () {
+  try {
+    localStorage.removeItem("mc_manual_lock_active");
+    sessionStorage.removeItem("mc_role_landed");
+    sessionStorage.removeItem(MC_PIN_SESSION_KEY);
+    const overlay = document.getElementById("mc-pin-lock-overlay");
+    if (overlay) overlay.style.display = "none";
+    document.body.style.overflow = "";
+    if (window.mcFirebase?.signOut) {
+      await window.mcFirebase.signOut();
+    }
+  } catch (err) {
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast(err?.message || "Could not switch account", true);
+    }
+  }
 };
 
 document.addEventListener("keydown", (e) => {

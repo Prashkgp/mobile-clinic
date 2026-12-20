@@ -57,7 +57,7 @@ function buildSampleInventoryItems() {
       id: -204,
       _isSample: true,
       name: "Samsung A15 Back Panel",
-      category: "Other",
+      category: "Body Panel",
       box_serial: "09",
       compatible_models: "Samsung A15 4G / 5G",
       barcode: "8904455667788",
@@ -144,32 +144,123 @@ function setCategoryFilter(category) {
   renderTable();
 }
 
-// Auto-show "Fits Models" and "Box #" only when relevant in New Item form
-function toggleCategoryFields() {
-  const selectedCat = document.getElementById("item-category").value;
-  const compatInput = document.getElementById("compatible-models");
-  const boxInput = document.getElementById("box-serial");
+function mcDeriveCompatibleModels(folderName) {
+  let clean = String(folderName || "").trim();
+  if (!clean) return "";
+  clean = clean.replace(/\b(folder|display|combo|lcd|incell|oled|og|gx|dd|universal|screen|touch|original|copy|diamond|crown|big|full)\b/gi, " ");
+  clean = clean.replace(/\s+/g, " ").replace(/^[-–—/,+\s]+|[-–—/,+\s]+$/g, "").trim();
+  return clean || String(folderName || "").trim();
+}
 
-  if (selectedCat === "Folder") {
+let mcCompatManuallyEdited = false;
+
+function mcBindFolderCompatAutofill() {
+  const nameInp = document.getElementById("item-name");
+  const compatInp = document.getElementById("compatible-models");
+  if (!nameInp || !compatInp || nameInp.dataset.mcAutofillBound === "1") return;
+  nameInp.dataset.mcAutofillBound = "1";
+
+  compatInp.addEventListener("input", () => {
+    mcCompatManuallyEdited = compatInp.value.trim().length > 0;
+  });
+
+  nameInp.addEventListener("input", () => {
+    const selectedCat = (document.getElementById("item-category")?.value || "").toLowerCase();
+    const isFolder = selectedCat.includes("folder") || selectedCat.includes("display");
+    if (!isFolder || mcCompatManuallyEdited) return;
+    compatInp.value = mcDeriveCompatibleModels(nameInp.value);
+  });
+}
+
+const MC_ITEM_META_KEY = "mc_item_meta_v1";
+
+function mcLoadItemMetaMap() {
+  try { return JSON.parse(localStorage.getItem(MC_ITEM_META_KEY) || "{}"); } catch { return {}; }
+}
+
+function mcGetItemMeta(itemOrId, nameFallback) {
+  const map = mcLoadItemMetaMap();
+  const id = typeof itemOrId === "object" && itemOrId ? itemOrId.id : itemOrId;
+  const name = typeof itemOrId === "object" && itemOrId ? itemOrId.name : nameFallback;
+  const idKey = id != null && id !== "" ? `id:${String(id)}` : "";
+  const nameKey = name ? `n:${String(name).trim().toLowerCase()}` : "";
+  return (idKey && map[idKey]) || (nameKey && map[nameKey]) || {};
+}
+
+function mcSaveItemMeta(itemId, itemName, meta) {
+  const map = mcLoadItemMetaMap();
+  const clean = {};
+  if (meta && typeof meta.company === "string") clean.company = meta.company.trim();
+  if (itemId != null && itemId !== "") map[`id:${String(itemId)}`] = { ...(map[`id:${String(itemId)}`] || {}), ...clean };
+  if (itemName) map[`n:${String(itemName).trim().toLowerCase()}`] = { ...(map[`n:${String(itemName).trim().toLowerCase()}`] || {}), ...clean };
+  try { localStorage.setItem(MC_ITEM_META_KEY, JSON.stringify(map)); } catch {}
+}
+
+window.mcGetItemMeta = mcGetItemMeta;
+window.mcSaveItemMeta = mcSaveItemMeta;
+
+// Auto-show "Fits Models", "Company / Brand" (Folder only), and single "Box #" field in New Item form
+function toggleCategoryFields() {
+  mcBindFolderCompatAutofill();
+  const selectedCat = document.getElementById("item-category").value;
+  const lowCat = String(selectedCat || "").toLowerCase();
+  const compatInput = document.getElementById("compatible-models");
+  const companyInput = document.getElementById("folder-company");
+  const boxInput = document.getElementById("box-serial");
+  const isFolder = lowCat.includes("folder") || lowCat.includes("display");
+  const isMobile = lowCat.includes("mobile") || lowCat.includes("phone");
+
+  if (isFolder) {
     compatInput.classList.remove("hidden");
+    if (companyInput) companyInput.classList.remove("hidden");
+    const nameVal = document.getElementById("item-name")?.value || "";
+    if (!mcCompatManuallyEdited && nameVal.trim()) {
+      compatInput.value = mcDeriveCompatibleModels(nameVal);
+    }
   } else {
     compatInput.classList.add("hidden");
     compatInput.value = "";
+    if (companyInput) {
+      companyInput.classList.add("hidden");
+      companyInput.value = "";
+    }
+    mcCompatManuallyEdited = false;
   }
 
-  if (selectedCat === "Folder" || selectedCat === "Battery") {
+  // Keep Item Name placeholder matched to the selected category
+  const nameInput = document.getElementById("item-name");
+  const isPartsScope = window.mcActiveStockSectionScope === "parts";
+  if (nameInput) {
+    nameInput.required = !isPartsScope;
+    nameInput.placeholder = isMobile
+      ? "Phone model (e.g., Vivo Y20, Redmi 12)"
+      : isFolder
+      ? "Folder name (e.g., Vivo Y20 Folder)"
+      : isPartsScope
+      ? "Specific name (optional — auto-fills)"
+      : "Part / accessory name (e.g., Battery, Back Panel)";
+  }
+
+  // Ask Box # ONLY ONCE — show for everything except Mobile Phones
+  if (!isMobile) {
     boxInput.classList.remove("hidden");
   } else {
     boxInput.classList.add("hidden");
     boxInput.value = "";
   }
+  if (typeof updateSearchSuggestions === "function") updateSearchSuggestions();
 }
+window.toggleCategoryFields = toggleCategoryFields;
 
-// 5. UPDATE ITEM-NAME SEARCH SUGGESTIONS FOR RESTOCKING
+// 5. UPDATE ITEM-NAME SEARCH SUGGESTIONS FOR RESTOCKING (SCOPED TO ACTIVE SECTION)
 function updateSearchSuggestions() {
   existingItemsDatalist.innerHTML = "";
+  const scope = window.mcActiveStockSectionScope || "all";
 
   inventory.forEach((item) => {
+    if (scope !== "all" && typeof mcGetItemSectionBucket === "function") {
+      if (mcGetItemSectionBucket(item) !== scope) return;
+    }
     const option = document.createElement("option");
     const boxTag = item.box_serial ? ` | Box #${item.box_serial}` : "";
     option.value = `${item.name} (Stock: ${item.stock}${boxTag})`;
@@ -190,32 +281,77 @@ function mcEscInv(val) {
 const MC_ICON_EDIT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
 const MC_ICON_TRASH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
+function mcGetItemSectionBucket(item) {
+  const cat = String(item?.category || "").toLowerCase();
+  const name = String(item?.name || "").toLowerCase();
+  if (cat.includes("folder") || cat.includes("display") || /\b(folder|display|lcd|incell|oled|combo)\b/.test(name)) {
+    return "folders";
+  }
+  if (cat.includes("mobile") || cat.includes("phone")) {
+    return "mobile";
+  }
+  return "parts";
+}
+window.mcGetItemSectionBucket = mcGetItemSectionBucket;
+
 function renderTable() {
   window.inventory = inventory;
   inventoryList.innerHTML = "";
-  const searchQuery = document.getElementById("table-search").value.toLowerCase().trim();
+  const searchQuery = (document.getElementById("table-search")?.value || "").toLowerCase().trim();
+  const sectionScope = window.mcActiveStockSectionScope || "all";
+  const ringCat = String(window.mcActiveStockCatFilter || "ALL");
+  const ringSub = String(window.mcActiveStockSubFilter || "").toLowerCase().trim();
 
-  const lowStockItems = inventory.filter((item) => item.stock <= item.min_limit);
-  let itemsToDisplay = currentFilter === "delhi" ? lowStockItems : inventory;
+  const normalizeBucket =
+    typeof window.mcNormalizeStockCategoryBucket === "function"
+      ? window.mcNormalizeStockCategoryBucket
+      : (raw) => String(raw || "").trim().toLowerCase();
 
-  if (currentCategory !== "all") {
-    itemsToDisplay = itemsToDisplay.filter(
-      (item) => (item.category || "Other") === currentCategory
-    );
+  let scopedInventory = inventory;
+  if (sectionScope && sectionScope !== "all") {
+    scopedInventory = scopedInventory.filter((item) => mcGetItemSectionBucket(item) === sectionScope);
+  }
+
+  const lowStockItems = scopedInventory.filter((item) => item.stock <= item.min_limit);
+  let itemsToDisplay = currentFilter === "delhi" ? lowStockItems : scopedInventory;
+
+  if (ringCat && ringCat !== "ALL" && ringCat !== "all") {
+    const targetBucket = normalizeBucket(ringCat);
+    itemsToDisplay = itemsToDisplay.filter((item) => {
+      const itemBucket = normalizeBucket(item.category || "Accessories");
+      const rawCatLow = String(item.category || "").toLowerCase();
+      return itemBucket === targetBucket || rawCatLow === ringCat.toLowerCase();
+    });
+  } else if (currentCategory !== "all") {
+    const targetBucket = normalizeBucket(currentCategory);
+    itemsToDisplay = itemsToDisplay.filter((item) => {
+      const itemBucket = normalizeBucket(item.category || "Accessories");
+      return (item.category || "Accessories") === currentCategory || itemBucket === targetBucket;
+    });
+  }
+
+  if (ringSub) {
+    itemsToDisplay = itemsToDisplay.filter((item) => {
+      const blob = `${item.name || ""} ${item.category || ""} ${item.compatible_models || ""}`.toLowerCase();
+      return blob.includes(ringSub);
+    });
   }
 
   if (searchQuery) {
     itemsToDisplay = itemsToDisplay.filter((item) => {
-      const matchName = item.name.toLowerCase().includes(searchQuery);
+      const matchName = String(item.name || "").toLowerCase().includes(searchQuery);
+      const matchCat = String(item.category || "").toLowerCase().includes(searchQuery);
       const matchModels =
         item.compatible_models &&
-        item.compatible_models.toLowerCase().includes(searchQuery);
+        String(item.compatible_models).toLowerCase().includes(searchQuery);
       const matchBox =
         item.box_serial &&
-        (`box #${item.box_serial}`.includes(searchQuery) ||
-          item.box_serial.toLowerCase().includes(searchQuery));
+        (`box #${item.box_serial}`.toLowerCase().includes(searchQuery) ||
+          String(item.box_serial).toLowerCase().includes(searchQuery));
+      const matchBarcode =
+        item.barcode && String(item.barcode).toLowerCase().includes(searchQuery);
 
-      return matchName || matchModels || matchBox;
+      return matchName || matchCat || matchModels || matchBox || matchBarcode;
     });
   }
 
@@ -234,7 +370,34 @@ function renderTable() {
   }
 
   if (itemsToDisplay.length === 0) {
-    inventoryList.innerHTML = `<tr class="mc-inv-empty"><td colspan="7" style="text-align:center; padding:24px 12px; color:var(--muted); font-size:13.5px;">No matching items found.</td></tr>`;
+    const addLabel =
+      sectionScope === "mobile"
+        ? "+ Add First Mobile Phone"
+        : sectionScope === "folders"
+        ? "+ Add First Folder"
+        : sectionScope === "parts"
+        ? "+ Add First Part / Accessory"
+        : "+ Add First Item";
+    const emptyMsg =
+      sectionScope === "mobile"
+        ? "No mobile phones in stock yet."
+        : sectionScope === "folders"
+        ? "No folders in stock yet."
+        : "No matching items found.";
+    const canAdd =
+      typeof window.mcGetEffectivePermissions !== "function" ||
+      window.mcGetEffectivePermissions().restock !== false;
+    inventoryList.innerHTML = `<tr class="mc-inv-empty"><td colspan="7" style="text-align:center; padding:28px 14px; color:var(--muted); font-size:13.5px;">
+      <div style="margin-bottom:${canAdd ? "12px" : "0"};">${emptyMsg}</div>
+      ${canAdd ? `<button type="button" id="mc-empty-add-first-btn" style="border:none; border-radius:10px; background:#0f766e; color:#fff; padding:10px 18px; font-size:13px; font-weight:700; cursor:pointer;">${addLabel}</button>` : ""}
+    </td></tr>`;
+    document.getElementById("mc-empty-add-first-btn")?.addEventListener("click", () => {
+      if (typeof window.mcOpenSectionAddStock === "function") {
+        window.mcOpenSectionAddStock(sectionScope === "all" ? "parts" : sectionScope);
+      } else if (typeof window.switchIsolatedWorkspace === "function") {
+        window.switchIsolatedWorkspace("restock");
+      }
+    });
     updateSearchSuggestions();
     return;
   }
@@ -242,27 +405,39 @@ function renderTable() {
   itemsToDisplay.forEach((item) => {
     const isLow = Number(item.stock) <= Number(item.min_limit);
     const row = document.createElement("tr");
-    row.className = isLow ? "mc-inv-row low-stock" : "mc-inv-row";
+    row.className = isLow ? "mc-inv-row low-stock mc-clickable-stock-row" : "mc-inv-row mc-clickable-stock-row";
+    row.dataset.itemId = String(item.id);
+    row.dataset.category = String(item.category || "Accessories");
+    row.dataset.section = mcGetItemSectionBucket(item);
+    row.style.cursor = "pointer";
 
     const boxText = item.box_serial ? `Box #${mcEscInv(item.box_serial)}` : "";
     const boxDisplay = boxText
       ? `<span class="box-meta">${boxText}</span>`
       : `<span class="box-empty">—</span>`;
 
+    const isFolderItem = mcGetItemSectionBucket(item) === "folders";
+    const itemMeta = isFolderItem ? mcGetItemMeta(item) : {};
+    const companyText = itemMeta.company ? String(itemMeta.company).trim() : "";
+
     const metaParts = [];
+    if (companyText) metaParts.push(`<strong>${mcEscInv(companyText)}</strong>`);
     if (boxText) metaParts.push(boxText);
-    if (item.category) metaParts.push(mcEscInv(item.category));
+    if (item.category && String(item.category).toLowerCase() !== "other") metaParts.push(mcEscInv(item.category));
     if (isLow) metaParts.push(`<span class="mc-meta-low">Low stock</span>`);
     const mobileMetaLine = metaParts.length
       ? `<div class="mc-mobile-meta">${metaParts.join(`<span class="mc-meta-sep"> · </span>`)}</div>`
       : "";
 
-    const categoryDesktop = item.category
-      ? `<span class="cat-meta">${mcEscInv(item.category)}</span>`
-      : "";
+    const categoryDesktop =
+      item.category && String(item.category).toLowerCase() !== "other"
+        ? `<span class="cat-meta">${companyText ? `${mcEscInv(companyText)} · ` : ""}${mcEscInv(item.category)}</span>`
+        : companyText
+        ? `<span class="cat-meta">${mcEscInv(companyText)}</span>`
+        : "";
 
     const compatDisplay =
-      item.category === "Folder" && item.compatible_models
+      isFolderItem && item.compatible_models
         ? `<div class="compat-list">Fits: ${mcEscInv(item.compatible_models)}</div>`
         : "";
 
@@ -311,6 +486,13 @@ function renderTable() {
       </td>
     `;
 
+    row.addEventListener("click", (ev) => {
+      if (ev.target.closest("button, a, input, select, .action-group, .limit-control")) return;
+      if (typeof window.mcOpenItemSellSheet === "function") {
+        window.mcOpenItemSellSheet(item.id);
+      }
+    });
+
     inventoryList.appendChild(row);
   });
 
@@ -327,19 +509,50 @@ function renderTable() {
 itemForm.addEventListener("submit", async function (event) {
   event.preventDefault();
 
-  const selectedCategory = document.getElementById("item-category").value;
+  const pillCat = (document.getElementById("mc-restock-cat-sel")?.value || "").trim();
+  const subCatVal = (document.getElementById("mc-restock-sub-sel")?.value || "").trim();
+  const nativeCat = document.getElementById("item-category").value;
+  const selectedCategory = pillCat || nativeCat;
+  const isFolderCat = /folder|display/i.test(selectedCategory);
+  const isPartsScope = window.mcActiveStockSectionScope === "parts";
   const minLimitInput = document.getElementById("min-limit").value;
   const buyPriceInput = document.getElementById("buy-price").value;
   const sellPriceInput = document.getElementById("sell-price").value;
+  const rawNameVal = document.getElementById("item-name").value.trim();
+  const compatRaw = document.getElementById("compatible-models").value.trim();
+
+  const companyVal = isFolderCat
+    ? (document.getElementById("folder-company")?.value || "").trim()
+    : (document.getElementById("parts-company")?.value || "").trim();
+
+  if (isPartsScope && !companyVal) {
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("Please choose or enter a Company / Brand first.");
+    }
+    document.getElementById("parts-company")?.focus();
+    return;
+  }
+
+  const prettyCat = String(selectedCategory || "").replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  const itemNameVal =
+    rawNameVal ||
+    (isPartsScope
+      ? [companyVal, prettyCat, subCatVal].filter(Boolean).join(" ")
+      : "");
+
+  if (!itemNameVal) {
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("Please enter an item name.");
+    }
+    document.getElementById("item-name")?.focus();
+    return;
+  }
 
   const newItem = {
-    name: document.getElementById("item-name").value.trim(),
+    name: itemNameVal,
     category: selectedCategory,
     box_serial: document.getElementById("box-serial").value.trim() || null,
-    compatible_models:
-      selectedCategory === "Folder"
-        ? document.getElementById("compatible-models").value.trim() || null
-        : null,
+    compatible_models: isFolderCat ? (compatRaw || mcDeriveCompatibleModels(itemNameVal) || null) : null,
     barcode: document.getElementById("barcode").value.trim() || null,
     stock: Number(document.getElementById("stock-qty").value),
     min_limit: minLimitInput !== "" ? Number(minLimitInput) : 5,
@@ -347,11 +560,16 @@ itemForm.addEventListener("submit", async function (event) {
     sell_price: sellPriceInput !== "" ? Number(sellPriceInput) : 0
   };
 
-  const { error } = await db.from("products").insert([newItem]);
+  const { data: insertedRows, error } = await db.from("products").insert([newItem]).select();
 
   if (error) {
     alert("Error saving item: " + error.message);
     return;
+  }
+
+  if (companyVal && (isFolderCat || isPartsScope)) {
+    const insertedId = Array.isArray(insertedRows) && insertedRows[0] ? insertedRows[0].id : null;
+    mcSaveItemMeta(insertedId, newItem.name, { company: companyVal });
   }
 
   let autoBillNo = "";
@@ -370,6 +588,7 @@ itemForm.addEventListener("submit", async function (event) {
   }
 
   itemForm.reset();
+  mcCompatManuallyEdited = false;
   document.getElementById("min-limit").value = "5";
   toggleCategoryFields();
   loadInventory();
@@ -437,7 +656,7 @@ window.mcSyncPurchaseItemsToStock = async function (billItems, partyName) {
     const cleanName = String(line.name || "").trim();
     const qty = Math.max(1, Number(line.qty) || 1);
     const rate = Math.max(0, Number(line.rate) || 0);
-    const cat = String(line.category || "Other").trim() || "Other";
+    const cat = String(line.category || "Accessories").trim() || "Accessories";
     if (!cleanName) continue;
 
     const match = inventory.find((p) => p.name.toLowerCase() === cleanName.toLowerCase());
@@ -654,8 +873,11 @@ function editItem(id) {
 
   document.getElementById("mc-edit-item-overlay")?.remove();
 
-  const defaultCats = ["Mobile Phones", "Folder", "Battery", "Cables", "Headphones", "Other"];
-  const catOptions = Array.from(new Set([item.category || "Other", ...defaultCats]));
+  const defaultCats = ["Mobile Phones", "Folder", "Body Panel", "Battery", "Cables", "Headphones", "Accessories"];
+  const safeItemCat = String(item.category || "").toLowerCase() === "other" ? "Accessories" : (item.category || "Accessories");
+  const catOptions = Array.from(new Set([safeItemCat, ...defaultCats]));
+  const existingMeta = mcGetItemMeta(item);
+  const isFolderInit = /folder|display/i.test(safeItemCat);
 
   const overlay = document.createElement("div");
   overlay.id = "mc-edit-item-overlay";
@@ -682,13 +904,18 @@ function editItem(id) {
           <div class="mc-field">
             <label for="mc-ei-cat">Category</label>
             <select id="mc-ei-cat">
-              ${catOptions.map((c) => `<option value="${mcEscInv(c)}" ${c === (item.category || "Other") ? "selected" : ""}>${mcEscInv(c)}</option>`).join("")}
+              ${catOptions.map((c) => `<option value="${mcEscInv(c)}" ${c === safeItemCat ? "selected" : ""}>${mcEscInv(c)}</option>`).join("")}
             </select>
           </div>
           <div class="mc-field">
             <label for="mc-ei-box">Box #</label>
             <input id="mc-ei-box" type="text" placeholder="Optional" value="${mcEscInv(item.box_serial || "")}" />
           </div>
+        </div>
+
+        <div class="mc-field" id="mc-ei-company-wrap" style="display:${isFolderInit ? "" : "none"};">
+          <label for="mc-ei-company">Folder Company / Brand (optional)</label>
+          <input id="mc-ei-company" type="text" list="folder-company-list" placeholder="e.g., Crown, GX, OG, Incell" value="${mcEscInv(existingMeta.company || "")}" />
         </div>
 
         <div class="mc-field-row">
@@ -755,6 +982,11 @@ function editItem(id) {
     }
   });
 
+  document.getElementById("mc-ei-cat")?.addEventListener("change", (ev) => {
+    const compWrap = document.getElementById("mc-ei-company-wrap");
+    if (compWrap) compWrap.style.display = /folder|display/i.test(ev.target.value) ? "" : "none";
+  });
+
   document.getElementById("mc-edit-item-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     errBox.style.display = "none";
@@ -766,9 +998,10 @@ function editItem(id) {
       return;
     }
 
+    const nextCat = document.getElementById("mc-ei-cat").value || "Accessories";
     const updated = {
       name: nextName,
-      category: document.getElementById("mc-ei-cat").value || "Other",
+      category: nextCat,
       box_serial: document.getElementById("mc-ei-box").value.trim() || null,
       stock: Math.max(0, Number(document.getElementById("mc-ei-stock").value || 0)),
       min_limit: Math.max(0, Number(document.getElementById("mc-ei-limit").value || 0)),
@@ -777,6 +1010,13 @@ function editItem(id) {
       compatible_models: document.getElementById("mc-ei-compat").value.trim() || null,
       barcode: document.getElementById("mc-ei-barcode").value.trim() || null
     };
+
+    const nextCompany = /folder|display/i.test(nextCat)
+      ? (document.getElementById("mc-ei-company")?.value || "").trim()
+      : "";
+    if (/folder|display/i.test(nextCat)) {
+      mcSaveItemMeta(id, nextName, { company: nextCompany });
+    }
 
     if (item._isSample || Number(id) < 0) {
       Object.assign(item, updated);
@@ -808,6 +1048,12 @@ function editItem(id) {
 
 window.editItem = editItem;
 window.editProduct = editItem;
+window.setCategoryFilter = setCategoryFilter;
+window.renderTable = renderTable;
+window.loadInventory = loadInventory;
+
+mcBindFolderCompatAutofill();
+toggleCategoryFields();
 
 // Start by loading live stock from Supabase!
 loadInventory();

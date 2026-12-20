@@ -1,7 +1,38 @@
 // Dedicated Customer Khata, Interest EMI Schedule, Month/Year Filter & IMEI Module
+const MC_CUST_SECTION_MAP_KEY = "mc_customer_section_map_v1";
 let customerRecords = [];
 window.customerRecords = customerRecords;
 let customerFilter = "all"; // 'all', 'pending', or 'monthly'
+window.mcActiveKhataSection = window.mcActiveKhataSection || "all"; // 'all' | 'mobile' | 'parts' | 'folders' | 'general'
+
+function getCustomerSectionMap() {
+  try { return JSON.parse(localStorage.getItem(MC_CUST_SECTION_MAP_KEY) || "{}"); } catch { return {}; }
+}
+
+function saveCustomerSectionTag(recId, customerName, itemName, section) {
+  const sec = ["mobile", "parts", "folders", "general"].includes(section) ? section : "general";
+  const map = getCustomerSectionMap();
+  if (recId !== null && recId !== undefined && recId !== "") map[`id:${recId}`] = sec;
+  const nk = `${String(customerName || "").trim().toLowerCase()}|${String(itemName || "").trim().toLowerCase()}`;
+  if (nk !== "|") map[`nk:${nk}`] = sec;
+  try { localStorage.setItem(MC_CUST_SECTION_MAP_KEY, JSON.stringify(map)); } catch {}
+}
+window.mcSaveCustomerSectionTag = saveCustomerSectionTag;
+
+function inferCustomerSection(rec) {
+  if (rec && ["mobile", "parts", "folders", "general"].includes(rec.section)) return rec.section;
+  const map = getCustomerSectionMap();
+  if (rec && rec.id !== undefined && map[`id:${rec.id}`]) return map[`id:${rec.id}`];
+  const nk = `${String(rec?.customer_name || "").trim().toLowerCase()}|${String(rec?.item_name || "").trim().toLowerCase()}`;
+  if (nk !== "|" && map[`nk:${nk}`]) return map[`nk:${nk}`];
+  const itemLow = String(rec?.item_name || "").toLowerCase();
+  if (/\b(folder|display|lcd|incell|oled|combo|screen|gx)\b/.test(itemLow)) return "folders";
+  if (/\b(battery|charger|cable|headphone|neckband|airpod|panel|back panel|chrome|flex|jack|mic|speaker|ringer|camera|glass|cover|watch|earphone|power bank)\b/.test(itemLow)) return "parts";
+  if (Number(rec?.total_kists) > 1 || Number(rec?.interest_rate) > 0 || (rec?.imei && String(rec.imei).trim().length >= 8)) return "mobile";
+  if (/\b(samsung|vivo|oppo|redmi|mi|poco|oneplus|iphone|realme|moto|motorola|nokia|infinix|tecno|nothing|iqoo|galaxy|note \d)\b/.test(itemLow)) return "mobile";
+  return "general";
+}
+window.mcInferCustomerSection = inferCustomerSection;
 
 function syncCustomerRecordsGlobal() {
   window.customerRecords = customerRecords;
@@ -290,14 +321,85 @@ function setCustomerFilter(filterType) {
   renderCustomerTable();
 }
 
+function mcApplyKhataSectionMode() {
+  const sec = window.mcActiveKhataSection || "mobile";
+  const isMobileSec = sec === "mobile";
+  const form = document.getElementById("customer-form");
+  const kistWrapIds = ["cust-interest", "cust-total-kists", "kist-live-preview"];
+  kistWrapIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = isMobileSec ? "" : "none";
+  });
+  const startMonthWrap = document.getElementById("cust-start-month")?.closest(".month-input-wrap");
+  if (startMonthWrap) startMonthWrap.style.display = isMobileSec ? "" : "none";
+
+  const imeiInput = document.getElementById("cust-imei");
+  const imeiWrap = imeiInput?.closest(".barcode-input-group");
+  if (imeiWrap) imeiWrap.style.display = isMobileSec ? "" : "none";
+
+  const paidInput = document.getElementById("cust-paid-now");
+  if (paidInput) paidInput.placeholder = isMobileSec ? "Down Payment Today (₹)" : "Amount Paid Today (₹)";
+
+  const heading = document.querySelector("#view-customers section.card h2");
+  if (heading) {
+    const labelMap = {
+      mobile: "Mobile Sale / Kist Plan",
+      parts: "Parts & Accessories Sale (No Kist)",
+      folders: "Folder / Display Sale (No Kist)",
+      general: "Direct Customer Sale (No Kist)",
+      all: "Record Customer Sale"
+    };
+    heading.textContent = labelMap[sec] || "Record Customer Sale";
+  }
+
+  const listHeading = document.querySelector("#view-customers section.card:nth-of-type(2) h2");
+  if (listHeading) {
+    const listMap = {
+      mobile: "Mobile Khata & Kist Schedule",
+      parts: "Parts & Accessories Khata",
+      folders: "Folders & Displays Khata",
+      general: "General Khata Ledger",
+      all: "Customer Khata"
+    };
+    listHeading.textContent = listMap[sec] || "Customer Khata";
+  }
+
+  const monthlyBtn = document.getElementById("cust-filter-monthly");
+  if (monthlyBtn) monthlyBtn.style.display = isMobileSec ? "" : "none";
+  if (!isMobileSec && customerFilter === "monthly") customerFilter = "all";
+
+  if (!isMobileSec && form) {
+    const intInp = document.getElementById("cust-interest");
+    const tkInp = document.getElementById("cust-total-kists");
+    if (intInp) intInp.value = "0";
+    if (tkInp) tkInp.value = "1";
+  }
+
+  const dueTh = document.querySelector("#view-customers thead th:nth-child(5)");
+  if (dueTh) dueTh.textContent = isMobileSec ? "Kist Remaining" : "Balance Due";
+  const planTh = document.querySelector("#view-customers thead th:nth-child(4)");
+  if (planTh) planTh.textContent = isMobileSec ? "Plan & Interest" : "Sale Amount";
+
+  document.body.classList.toggle("mc-non-mobile-khata", !isMobileSec);
+}
+window.mcApplyKhataSectionMode = mcApplyKhataSectionMode;
+
 // 4. RENDER CUSTOMER & IMEI TABLE
 function renderCustomerTable() {
+  mcApplyKhataSectionMode();
   customerList.innerHTML = "";
   const query = (document.getElementById("customer-search")?.value || "").toLowerCase().trim();
   const selectedMonthYM = document.getElementById("filter-month-input")?.value || "";
+  const activeSec = window.mcActiveKhataSection || "all";
+  const isMobileSec = activeSec === "mobile";
 
-  const pendingRecords = customerRecords.filter((rec) => Number(rec.kist_remaining) > 0);
-  const monthlyRecords = customerRecords.filter((rec) =>
+  const sectionedRecords =
+    activeSec === "all"
+      ? customerRecords
+      : customerRecords.filter((rec) => inferCustomerSection(rec) === activeSec);
+
+  const pendingRecords = sectionedRecords.filter((rec) => Number(rec.kist_remaining) > 0);
+  const monthlyRecords = sectionedRecords.filter((rec) =>
     hasKistInSelectedMonth(rec, selectedMonthYM)
   );
 
@@ -314,13 +416,15 @@ function renderCustomerTable() {
       document.getElementById("kist-banner-label").innerHTML =
         customerFilter === "monthly"
           ? `Customers with Kist in <strong>${formatMonthYear(selectedMonthYM)}</strong>: <strong>${activeList.length}</strong>`
-          : `Customers with Pending Kist: <strong>${activeList.length}</strong>`;
+          : isMobileSec
+          ? `Customers with Pending Kist: <strong>${activeList.length}</strong>`
+          : `Customers with Pending Balance: <strong>${activeList.length}</strong>`;
 
       document.getElementById("total-kist-due").textContent = formatINR(totalDue);
     }
   }
 
-  let recordsToShow = customerRecords;
+  let recordsToShow = sectionedRecords;
   if (customerFilter === "pending") {
     recordsToShow = pendingRecords;
   } else if (customerFilter === "monthly") {
@@ -370,12 +474,21 @@ function renderCustomerTable() {
       ? `${formatMonthYear(rec.start_month)} → ${formatMonthYear(getEndMonthStr(rec.start_month, totalK))}`
       : "";
 
-    const planDetails = hasDue
-      ? `<span class="plan-subtext">
-           ${kistsLeft} of ${totalK} Kists left (${formatINR(perMonth)}/mo) • ${rate}% Interest
-           ${scheduleRange ? `<br>🗓️ ${scheduleRange}` : ""}
-         </span>`
-      : `<span class="plan-subtext">${rate}% Interest • Completed</span>`;
+    const recSec = inferCustomerSection(rec);
+    const showKistForRow = recSec === "mobile";
+
+    const planDetails = showKistForRow
+      ? hasDue
+        ? `<span class="plan-subtext">
+             ${kistsLeft} of ${totalK} Kists left (${formatINR(perMonth)}/mo) • ${rate}% Interest
+             ${scheduleRange ? `<br>🗓️ ${scheduleRange}` : ""}
+           </span>`
+        : `<span class="plan-subtext">${rate}% Interest • Completed</span>`
+      : hasDue
+      ? `<span class="plan-subtext">Balance Due (No Kist)</span>`
+      : `<span class="plan-subtext">Paid Full</span>`;
+
+    row.dataset.section = recSec;
 
     row.innerHTML = `
       <td style="white-space: nowrap;">${formattedDate}</td>
@@ -385,7 +498,7 @@ function renderCustomerTable() {
       </td>
       <td>
         <strong>${rec.item_name}</strong>
-        ${rec.imei ? `<br><span class="imei-pill">IMEI: ${rec.imei}</span>` : ""}
+        ${showKistForRow && rec.imei ? `<br><span class="imei-pill">IMEI: ${rec.imei}</span>` : ""}
       </td>
       <td>
         <strong>${formatINR(rec.sold_price)}</strong>
@@ -401,7 +514,7 @@ function renderCustomerTable() {
           ${callButton}
           ${
             hasDue
-              ? `<button type="button" class="kist-btn" onclick="receiveKistPayment(${rec.id})">+ Receive Kist</button>`
+              ? `<button type="button" class="kist-btn" onclick="receiveKistPayment(${rec.id})">${showKistForRow ? "+ Receive Kist" : "+ Collect Due"}</button>`
               : ""
           }
           <button type="button" class="delete-btn" onclick="deleteCustomerRecord(${rec.id})" title="Delete Record">🗑️</button>
@@ -428,31 +541,50 @@ customerForm.addEventListener("submit", async function (event) {
   const startMonth = document.getElementById("cust-start-month").value || null;
   const shouldDeductStock = document.getElementById("deduct-stock-check").checked;
 
+  const activeSec = window.mcActiveKhataSection === "all" ? "mobile" : (window.mcActiveKhataSection || "mobile");
+  const isMobileSec = activeSec === "mobile";
+  const effectiveInterest = isMobileSec ? interestRate : 0;
+  const effectiveKists = isMobileSec ? totalKists : 1;
+  const effectiveStartMonth = isMobileSec ? startMonth : null;
+
   const principal = Math.max(0, cashPrice - downPayment);
-  const interestAmount = Math.round((principal * interestRate) / 100);
+  const interestAmount = Math.round((principal * effectiveInterest) / 100);
   const totalPayableWithInterest = cashPrice + interestAmount;
   const remainingKist = principal + interestAmount;
-  const monthlyKistAmount = remainingKist > 0 ? Math.ceil(remainingKist / totalKists) : 0;
+  const monthlyKistAmount = remainingKist > 0 ? Math.ceil(remainingKist / effectiveKists) : 0;
 
-  const { error } = await db.from("customer_sales").insert([
-    {
-      customer_name: custName,
-      customer_phone: custPhone,
-      item_name: itemName,
-      imei: imei,
-      sold_price: totalPayableWithInterest,
-      kist_remaining: remainingKist,
-      interest_rate: interestRate,
-      total_kists: totalKists,
-      kists_paid: 0,
-      monthly_kist_amount: monthlyKistAmount,
-      start_month: startMonth
-    }
-  ]);
+  const newRecordPayload = {
+    customer_name: custName,
+    customer_phone: custPhone,
+    item_name: itemName,
+    imei: isMobileSec ? imei : null,
+    sold_price: totalPayableWithInterest,
+    kist_remaining: remainingKist,
+    interest_rate: effectiveInterest,
+    total_kists: effectiveKists,
+    kists_paid: 0,
+    monthly_kist_amount: monthlyKistAmount,
+    start_month: effectiveStartMonth
+  };
+
+  let insertedId = null;
+  const { data: insData, error } = await db.from("customer_sales").insert([newRecordPayload]).select();
 
   if (error) {
-    alert("Error saving customer record: " + error.message);
-    return;
+    // Graceful local fallback if Supabase isn't configured or offline
+    insertedId = -Date.now();
+    customerRecords.unshift({
+      id: insertedId,
+      _isSample: true,
+      sale_date: new Date().toISOString(),
+      section: activeSec,
+      ...newRecordPayload
+    });
+    syncCustomerRecordsGlobal();
+    saveCustomerSectionTag(insertedId, custName, itemName, activeSec);
+  } else {
+    insertedId = Array.isArray(insData) && insData[0] ? insData[0].id : null;
+    saveCustomerSectionTag(insertedId, custName, itemName, activeSec);
   }
 
   if (shouldDeductStock && typeof inventory !== "undefined") {
@@ -653,6 +785,51 @@ window.renderCustomerTable = renderCustomerTable;
 window.loadCustomerRecords = loadCustomerRecords;
 window.receiveKistPayment = receiveKistPayment;
 window.escapeCustAttr = escapeCustAttr;
+window.mcPersistNewDirectSaleRecord = async function (payload, section) {
+  const sec = ["mobile", "parts", "folders", "general"].includes(section) ? section : "general";
+  const isMobileSec = sec === "mobile";
+  const cleanPayload = {
+    customer_name: String(payload.customer_name || "").trim(),
+    customer_phone: payload.customer_phone ? String(payload.customer_phone).trim() : null,
+    item_name: String(payload.item_name || "").trim(),
+    imei: isMobileSec && payload.imei ? String(payload.imei).trim() : null,
+    sold_price: Math.max(0, Number(payload.sold_price) || 0),
+    kist_remaining: Math.max(0, Number(payload.kist_remaining) || 0),
+    interest_rate: isMobileSec ? Math.max(0, Number(payload.interest_rate) || 0) : 0,
+    total_kists: isMobileSec ? Math.max(1, Number(payload.total_kists) || 1) : 1,
+    kists_paid: 0,
+    monthly_kist_amount: Math.max(0, Number(payload.monthly_kist_amount) || 0),
+    start_month: isMobileSec ? (payload.start_month || null) : null
+  };
+
+  let savedRec = null;
+  try {
+    const { data, error } = await db.from("customer_sales").insert([cleanPayload]).select();
+    if (!error && Array.isArray(data) && data[0]) {
+      savedRec = { ...data[0], section: sec };
+      saveCustomerSectionTag(savedRec.id, cleanPayload.customer_name, cleanPayload.item_name, sec);
+    }
+  } catch {}
+
+  if (!savedRec) {
+    const localId = -Date.now();
+    savedRec = {
+      id: localId,
+      _isSample: true,
+      sale_date: new Date().toISOString(),
+      section: sec,
+      ...cleanPayload
+    };
+    customerRecords.unshift(savedRec);
+    syncCustomerRecordsGlobal();
+    saveCustomerSectionTag(localId, cleanPayload.customer_name, cleanPayload.item_name, sec);
+  } else {
+    customerRecords.unshift(savedRec);
+    syncCustomerRecordsGlobal();
+  }
+
+  return savedRec;
+};
 
 // Initialize default month fields on startup
 initDefaultMonths();

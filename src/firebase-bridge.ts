@@ -1,8 +1,10 @@
 import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   getAuth,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   signOut as fbSignOut,
   type User,
@@ -54,6 +56,10 @@ interface FirestoreErrorInfo {
 }
 
 export interface WorkerPermissions {
+  sectionMobile: boolean;
+  sectionParts: boolean;
+  sectionFolders: boolean;
+  sectionKhata: boolean;
   khata: boolean;
   folders: boolean;
   stock: boolean;
@@ -66,7 +72,11 @@ export interface WorkerPermissions {
 }
 
 const DEFAULT_WORKER_PERMISSIONS: WorkerPermissions = {
-  khata: true,
+  sectionMobile: true,
+  sectionParts: true,
+  sectionFolders: true,
+  sectionKhata: false,
+  khata: false,
   folders: true,
   stock: true,
   delhi: true,
@@ -78,6 +88,10 @@ const DEFAULT_WORKER_PERMISSIONS: WorkerPermissions = {
 };
 
 const FULL_ADMIN_PERMISSIONS: WorkerPermissions = {
+  sectionMobile: true,
+  sectionParts: true,
+  sectionFolders: true,
+  sectionKhata: true,
   khata: true,
   folders: true,
   stock: true,
@@ -95,6 +109,9 @@ const PENDING_INVITE_STORAGE_KEY = 'mc_pending_admin_invite_v1';
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 const auth = getAuth(app);
+void setPersistence(auth, browserLocalPersistence).catch(() => {
+  // ignore persistence errors in restricted private browsing
+});
 
 function handleFirestoreError(
   error: unknown,
@@ -182,6 +199,7 @@ interface WorkerRecord {
 
 interface BridgeState {
   authReady: boolean;
+  roleResolved: boolean;
   user: User | null;
   isAdmin: boolean;
   canClaimOwner: boolean;
@@ -201,6 +219,7 @@ interface BridgeState {
 
 const state: BridgeState = {
   authReady: false,
+  roleResolved: false,
   user: null,
   isAdmin: false,
   canClaimOwner: false,
@@ -209,7 +228,7 @@ const state: BridgeState = {
   isLocked: false,
   lockReason: '',
   previewWorkerId: null,
-  permissions: { ...FULL_ADMIN_PERMISSIONS },
+  permissions: { ...DEFAULT_WORKER_PERMISSIONS },
   workers: [],
   transactions: [],
   admins: [],
@@ -234,7 +253,21 @@ function clearListeners(): void {
 
 function recomputeEffectiveAccess(): void {
   if (!state.user) {
-    state.permissions = { ...FULL_ADMIN_PERMISSIONS };
+    state.permissions = {
+      sectionMobile: false,
+      sectionParts: false,
+      sectionFolders: false,
+      sectionKhata: false,
+      khata: false,
+      folders: false,
+      stock: false,
+      delhi: false,
+      restock: false,
+      secondhand: false,
+      bills: false,
+      viewCostPrice: false,
+      canDelete: false,
+    };
     state.isLocked = false;
     state.lockReason = '';
     return;
@@ -268,7 +301,12 @@ function recomputeEffectiveAccess(): void {
   }
 
   // Signed-in guest/unlinked account (e.g. Father before entering 1-time code)
-  state.permissions = { ...DEFAULT_WORKER_PERMISSIONS, viewCostPrice: false, canDelete: false };
+  state.permissions = {
+    ...DEFAULT_WORKER_PERMISSIONS,
+    restock: false,
+    viewCostPrice: false,
+    canDelete: false,
+  };
   state.isLocked = false;
   state.lockReason = '';
 }
@@ -480,6 +518,7 @@ async function resolveUserRole(user: User): Promise<void> {
   if (adminExists || isBootstrapped) {
     state.isAdmin = true;
     state.canClaimOwner = false;
+    state.roleResolved = true;
     attachAdminListeners(user);
     emit();
     return;
@@ -527,12 +566,18 @@ async function resolveUserRole(user: User): Promise<void> {
     }
   }
 
+  state.roleResolved = true;
   emit();
 }
 
-async function signInWithGoogle(): Promise<User | null> {
+async function signInWithGoogle(emailHint?: string): Promise<User | null> {
   const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
+  const params: Record<string, string> = { prompt: 'select_account' };
+  const cleanHint = typeof emailHint === 'string' ? emailHint.trim().toLowerCase() : '';
+  if (cleanHint && cleanHint.includes('@')) {
+    params.login_hint = cleanHint;
+  }
+  provider.setCustomParameters(params);
   const cred = await signInWithPopup(auth, provider);
   return cred.user;
 }
@@ -870,6 +915,7 @@ onAuthStateChanged(auth, async (user) => {
   state.authReady = true;
   if (!user) {
     clearListeners();
+    state.roleResolved = true;
     state.isAdmin = false;
     state.canClaimOwner = false;
     state.isRegisteredWorker = false;
@@ -882,6 +928,7 @@ onAuthStateChanged(auth, async (user) => {
     emit();
     return;
   }
+  state.roleResolved = false;
   emit();
   await resolveUserRole(user);
 });

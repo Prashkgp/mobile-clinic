@@ -9,7 +9,7 @@
 
   let activeBillMode = "purchase"; // "purchase" | "sale"
   let activeTxFilter = "all"; // "all" | "purchase" | "sale"
-  let draftLineItems = [{ name: "", qty: 1, rate: 0, category: "Other" }];
+  let draftLineItems = [{ name: "", qty: 1, rate: 0, category: "Folder" }];
   let txSearchQuery = "";
   let billBuilderOpen = false;
   let billSyncStockChecked = true;
@@ -164,6 +164,10 @@
     const fb = window.mcFirebase?.getState?.();
     if (!fb) {
       return {
+        sectionMobile: true,
+        sectionParts: true,
+        sectionFolders: true,
+        sectionKhata: true,
         khata: true,
         folders: true,
         stock: true,
@@ -246,70 +250,281 @@
     };
   }
 
+  function hasAnyMoreToolAccess(perms, isAdminActual, isPreviewingWorker) {
+    return (
+      perms.delhi !== false ||
+      perms.restock !== false ||
+      perms.secondhand !== false ||
+      (isAdminActual && !isPreviewingWorker)
+    );
+  }
+
   function applyRolePermissionsToUi() {
     const fb = window.mcFirebase?.getState?.();
     const perms = getActivePermissions();
     const isAdminActual = Boolean(fb && fb.isAdmin);
     const isPreviewingWorker = Boolean(fb && fb.isAdmin && fb.previewWorkerId);
+    const showAdminUi = isAdminActual && !isPreviewingWorker;
 
     document.body.classList.toggle("mc-hide-cost-prices", !perms.viewCostPrice);
+    const khataAllowed = showAdminUi || perms.sectionKhata === true;
     document.body.classList.toggle("mc-block-delete", !perms.canDelete);
+    document.body.classList.toggle("mc-hide-restock", !perms.restock);
+    document.body.classList.toggle("mc-is-admin", showAdminUi);
+    document.body.classList.toggle("mc-hide-khata", !khataAllowed);
 
-    // Ensure cost-price / profit masking CSS is active
-    if (!document.getElementById("mc-rbac-css")) {
-      const st = document.createElement("style");
+    // Ensure strict hiding CSS is active (never merely blur or gray out locked items)
+    let st = document.getElementById("mc-rbac-css");
+    if (!st) {
+      st = document.createElement("style");
       st.id = "mc-rbac-css";
-      st.textContent = `
-        body.mc-remotely-locked > *:not(#mc-remote-lock-overlay) { display:none !important; }
-        body.mc-block-delete .delete-btn,
-        body.mc-block-delete button[onclick*="deleteSecondHandRecord"],
-        body.mc-block-delete button[onclick*="mcDeleteFolderCard"],
-        body.mc-block-delete button[onclick*="deleteCustomerRecord"],
-        body.mc-block-delete button[onclick*="deleteItem"],
-        body.mc-block-delete .mc-admin-delete-only {
-          display: none !important;
-        }
-        body.mc-hide-cost-prices .mc-cost-sensitive {
-          filter: blur(5px) !important;
-          user-select: none !important;
-          pointer-events: none !important;
-        }
-        body.mc-hide-cost-prices #delhi-budget,
-        body.mc-hide-cost-prices #buy-price,
-        body.mc-hide-cost-prices .mc-sh-profit-box {
-          display: none !important;
-        }
-      `;
       document.head.appendChild(st);
     }
+    st.textContent = `
+      body.mc-remotely-locked > *:not(#mc-remote-lock-overlay) { display:none !important; }
+      body.mc-signin-required > *:not(#mc-signin-gate-overlay):not(#mc-toast-banner):not(#mc-alert-modal) { visibility:hidden !important; }
+      body.mc-block-delete .delete-btn,
+      body.mc-block-delete button[onclick*="deleteSecondHandRecord"],
+      body.mc-block-delete button[onclick*="mcDeleteFolderCard"],
+      body.mc-block-delete button[onclick*="deleteCustomerRecord"],
+      body.mc-block-delete button[onclick*="deleteItem"],
+      body.mc-block-delete #mc-edit-del-btn,
+      body.mc-block-delete .mc-admin-delete-only {
+        display: none !important;
+      }
+      body.mc-hide-cost-prices .mc-cost-sensitive,
+      body.mc-hide-cost-prices #delhi-budget,
+      body.mc-hide-cost-prices #buy-price,
+      body.mc-hide-cost-prices .mc-sh-profit-box,
+      body.mc-hide-cost-prices .mc-purchase-cost-block {
+        display: none !important;
+      }
+      body.mc-hide-restock #add-item-form,
+      body.mc-hide-restock #add-form {
+        display: none !important;
+      }
+      body.mc-hide-khata #view-customers,
+      body.mc-hide-khata .mc-more-item-btn[data-tab="khata"],
+      body.mc-hide-khata .mc-dock-tab[data-mc-tab="khata"] {
+        display: none !important;
+      }
+      body:not(.mc-is-admin) #mc-qs-admin,
+      body:not(.mc-is-admin) .mc-more-item-btn[data-tab="admin"] {
+        display: none !important;
+      }
+    `;
 
-    // Update dock visibility based on permissions (supports 5-tab dock + More sheet)
+    // Hide scanner buttons if worker cannot access stock, khata, or secondhand
+    const canScan = perms.stock !== false || khataAllowed || perms.secondhand !== false;
+    document.querySelectorAll(".scan-header-btn, .dock-scan-fab").forEach((el) => {
+      el.style.display = canScan ? "" : "none";
+    });
+
+    // Update dock visibility based on permissions (hide locked tabs & hide More if empty)
     const dock = document.getElementById("mc-app-dock");
     if (dock) {
       dock.querySelectorAll(".mc-dock-tab").forEach((btn) => {
         const tabId = btn.dataset.mcTab;
-        if (tabId === "more" || tabId === "admin") {
-          btn.style.display = "flex";
+        if (tabId === "more") {
+          btn.style.display = hasAnyMoreToolAccess(perms, isAdminActual, isPreviewingWorker)
+            ? "flex"
+            : "none";
+          return;
+        }
+        if (tabId === "admin") {
+          btn.style.display = showAdminUi ? "flex" : "none";
+          return;
+        }
+        if (tabId === "khata") {
+          btn.style.display = khataAllowed ? "flex" : "none";
           return;
         }
         const allowed = perms[tabId] !== false;
         btn.style.display = allowed ? "flex" : "none";
       });
 
-      const currentTab = sessionStorage.getItem("mc_active_workspace_tab") || "khata";
-      if (currentTab !== "admin" && perms[currentTab] === false) {
-        const firstAllowed = ["khata", "bills", "stock", "folders", "secondhand", "delhi", "restock"].find(
-          (id) => perms[id] !== false
+      const currentTab = sessionStorage.getItem("mc_active_workspace_tab") || "stock";
+      if (fb && fb.user && fb.roleResolved) {
+        const hasAnySection =
+          perms.sectionMobile !== false ||
+          perms.sectionParts !== false ||
+          perms.sectionFolders !== false ||
+          khataAllowed;
+        const allAllowed = ["stock", "bills", "folders", "secondhand", "delhi", "restock", ...(khataAllowed ? ["khata"] : [])].filter(
+          (id) => (id === "khata" ? khataAllowed : perms[id] !== false)
         );
-        if (firstAllowed && typeof window.switchIsolatedWorkspace === "function") {
-          window.switchIsolatedWorkspace(firstAllowed);
+        if (currentTab === "admin" && !showAdminUi) {
+          if (allAllowed.length > 0 && typeof window.switchIsolatedWorkspace === "function") {
+            window.switchIsolatedWorkspace(allAllowed[0]);
+          }
+        } else if (currentTab === "khata" && !khataAllowed) {
+          if (allAllowed.length > 0 && typeof window.switchIsolatedWorkspace === "function") {
+            window.switchIsolatedWorkspace(allAllowed[0]);
+          }
+        } else if (currentTab !== "admin" && perms[currentTab] === false) {
+          if (allAllowed.length > 0 && typeof window.switchIsolatedWorkspace === "function") {
+            window.switchIsolatedWorkspace(allAllowed[0]);
+          }
         }
+        renderNoAccessOverlay(fb, showAdminUi, hasAnySection && allAllowed.length > 0);
+      } else {
+        document.getElementById("mc-no-access-overlay")?.remove();
       }
     }
 
-    // Hide/show top scan button & preview banner
     renderHeaderAccountPill(fb);
     renderWorkerPreviewBanner(fb, isPreviewingWorker);
+  }
+
+  function renderNoAccessOverlay(fb, showAdminUi, hasAnyTab) {
+    const old = document.getElementById("mc-no-access-overlay");
+    if (!fb || !fb.user || !fb.roleResolved || showAdminUi || hasAnyTab) {
+      if (old) old.remove();
+      return;
+    }
+    const dark = isDark();
+    const overlay = old || document.createElement("div");
+    overlay.id = "mc-no-access-overlay";
+    overlay.style.cssText =
+      "position:fixed; inset:0; z-index:10120; display:flex; align-items:center; justify-content:center; padding:24px; background:" +
+      (dark ? "#0f172a" : "#f8fafc") +
+      "; color:" +
+      (dark ? "#f8fafc" : "#0f172a") +
+      "; text-align:center;";
+    overlay.innerHTML = `
+      <div style="max-width:380px; width:100%; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; border-radius:18px; padding:24px;">
+        <h2 style="margin:0 0 8px; font-size:18px; font-weight:700;">No features enabled yet</h2>
+        <p style="margin:0 0 16px; font-size:13.5px; line-height:1.5; color:${dark ? "#94a3b8" : "#64748b"};">
+          Ask the Admin to enable sections for <strong>${esc(fb.user.email || "your account")}</strong>.
+        </p>
+        <div style="display:flex; gap:8px; justify-content:center;">
+          <button type="button" id="mc-na-account-btn" style="flex:1; min-height:42px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:transparent; color:inherit; font-weight:600; font-size:13px; cursor:pointer;">Account / Code</button>
+          <button type="button" id="mc-na-signout-btn" style="flex:1; min-height:42px; border-radius:10px; border:none; background:#dc2626; color:#fff; font-weight:700; font-size:13px; cursor:pointer;">Sign Out</button>
+        </div>
+      </div>`;
+    if (!old) document.body.appendChild(overlay);
+    document.getElementById("mc-na-account-btn").onclick = () => openAccountMenuModal(fb);
+    document.getElementById("mc-na-signout-btn").onclick = async () => {
+      sessionStorage.removeItem("mc_role_landed");
+      await window.mcFirebase?.signOut?.();
+    };
+  }
+
+  function renderSignInGateOverlay(fb) {
+    const existing = document.getElementById("mc-signin-gate-overlay");
+    if (!fb || fb.user || !fb.authReady) {
+      if (existing) existing.remove();
+      document.body.classList.remove("mc-signin-required");
+      return;
+    }
+
+    document.body.classList.add("mc-signin-required");
+    if (existing) return;
+
+    const dark = isDark();
+    const cardBg = dark ? "#111827" : "#ffffff";
+    const fg = dark ? "#f8fafc" : "#0f172a";
+    const muted = dark ? "#94a3b8" : "#64748b";
+    const border = dark ? "#1f2937" : "#e2e8f0";
+    const savedHint = localStorage.getItem("mc_last_email_hint") || "";
+
+    const overlay = document.createElement("div");
+    overlay.id = "mc-signin-gate-overlay";
+    overlay.style.cssText =
+      "position:fixed; inset:0; z-index:10170; display:flex; align-items:center; justify-content:center; padding:18px; background:" +
+      (dark ? "#0b1120" : "#f1f5f9") +
+      "; color:" +
+      fg +
+      "; overflow-y:auto;";
+    overlay.innerHTML = `
+      <div style="max-width:400px; width:100%; background:${cardBg}; border:1px solid ${border}; border-radius:20px; padding:26px 22px; box-shadow:0 20px 50px rgba(15,23,42,0.16); text-align:center;">
+        <img src="/logo.png" alt="Mobile Clinic" style="width:60px; height:60px; border-radius:14px; object-fit:contain; margin:0 auto 12px; display:block;" />
+        <h1 style="margin:0 0 6px; font-size:20px; font-weight:800; letter-spacing:-0.02em;">Mobile Clinic</h1>
+        <p style="margin:0 0 18px; font-size:13px; line-height:1.45; color:${muted};">
+          Enter your email ID and sign in with Google to open your workspace.
+        </p>
+
+        <form id="mc-gate-signin-form" style="display:flex; flex-direction:column; gap:10px; text-align:left;">
+          <label for="mc-gate-email" style="font-size:12px; font-weight:600; color:${muted};">Email ID (Gmail)</label>
+          <input type="email" id="mc-gate-email" value="${esc(savedHint)}" placeholder="you@gmail.com" autocomplete="email"
+            style="width:100%; box-sizing:border-box; min-height:44px; padding:10px 12px; border-radius:11px; border:1px solid ${border}; background:${dark ? "#0f172a" : "#f8fafc"}; color:${fg}; font-size:14px;" />
+          <div id="mc-gate-error" style="display:none; font-size:12px; font-weight:600; color:#dc2626; background:rgba(220,38,38,0.08); padding:8px 10px; border-radius:9px;"></div>
+          <button type="submit" id="mc-gate-submit-btn"
+            style="width:100%; min-height:46px; margin-top:4px; border:none; border-radius:11px; background:#0f766e; color:#fff; font-size:14px; font-weight:700; cursor:pointer;">
+            Continue with Google
+          </button>
+        </form>
+
+        <div style="margin-top:14px; font-size:11.5px; color:${muted}; line-height:1.4;">
+          Admin &amp; staff access is verified securely through Google sign-in.
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const form = document.getElementById("mc-gate-signin-form");
+    const emailInp = document.getElementById("mc-gate-email");
+    const errEl = document.getElementById("mc-gate-error");
+    const submitBtn = document.getElementById("mc-gate-submit-btn");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errEl.style.display = "none";
+      const email = String(emailInp.value || "").trim().toLowerCase();
+      if (email) {
+        try { localStorage.setItem("mc_last_email_hint", email); } catch {}
+      }
+      if (!window.mcFirebase?.signInWithGoogle) {
+        errEl.textContent = "Sign-in is still loading. Please wait a second and try again.";
+        errEl.style.display = "block";
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Opening Google Sign-In...";
+      try {
+        await window.mcFirebase.signInWithGoogle(email);
+      } catch (err) {
+        errEl.textContent = err?.message || "Google sign-in failed. Please try again.";
+        errEl.style.display = "block";
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Continue with Google";
+      }
+    });
+  }
+
+  function handleFirstLandingRedirect(fb) {
+    if (!fb || !fb.authReady || !fb.user || !fb.roleResolved) return;
+    if (sessionStorage.getItem("mc_role_landed")) return;
+
+    const showAdminUi = Boolean(fb.isAdmin && !fb.previewWorkerId);
+    if (showAdminUi) {
+      sessionStorage.setItem("mc_role_landed", "admin");
+      const hub = document.getElementById("mc-sections-hub");
+      if (hub) {
+        hub.classList.add("hidden");
+        hub.classList.remove("active-hub");
+        hub.style.display = "none";
+      }
+      document.body.classList.remove("mc-hub-open");
+      if (typeof window.switchIsolatedWorkspace === "function") {
+        window.switchIsolatedWorkspace("admin");
+      }
+      return;
+    }
+
+    sessionStorage.setItem("mc_role_landed", "staff");
+    if (typeof window.mcOpenSectionsHub === "function") {
+      window.mcOpenSectionsHub(false);
+    } else {
+      const perms = fb.permissions || {};
+      const firstAllowed =
+        ["khata", "stock", "bills", "folders", "secondhand", "delhi", "restock"].find(
+          (id) => perms[id] !== false
+        ) || "khata";
+      if (typeof window.switchIsolatedWorkspace === "function") {
+        window.switchIsolatedWorkspace(firstAllowed);
+      }
+    }
   }
 
   function renderHeaderAccountPill(fb) {
@@ -327,44 +542,31 @@
 
     if (!fb || !fb.authReady) {
       accountWrap.textContent = "Sign In";
-      accountWrap.onclick = () => {
-        if (typeof window.switchIsolatedWorkspace === "function") {
-          window.switchIsolatedWorkspace("admin");
-        }
-      };
+      accountWrap.onclick = () => {};
       return;
     }
 
     if (!fb.user) {
       accountWrap.textContent = "Sign In";
-      accountWrap.title = "Sign in with Google (Admin or Staff)";
-      accountWrap.onclick = async () => {
-        if (!window.mcFirebase?.signInWithGoogle) {
-          toast("Google sign-in is loading — please try again.", true);
-          return;
-        }
-        try {
-          await window.mcFirebase.signInWithGoogle();
-        } catch (err) {
-          toast(err?.message || "Google sign-in failed", true);
-        }
-      };
+      accountWrap.title = "Sign in with Google";
+      accountWrap.onclick = () => renderSignInGateOverlay(fb);
       return;
     }
 
+    const showAdminUi = Boolean(fb.isAdmin && !fb.previewWorkerId);
     const shortName = String(fb.workerDoc?.name || fb.user.displayName || "Account").split(" ")[0];
     const label = fb.isAdmin
       ? fb.previewWorkerId
         ? "Preview"
-        : "👑 Admin"
+        : "Admin"
       : fb.isRegisteredWorker
       ? shortName
       : "Account";
 
     accountWrap.textContent = label;
-    accountWrap.title = fb.user.email || "Account & Security";
+    accountWrap.title = fb.user.email || "Account";
     accountWrap.onclick = () => {
-      if (fb.isAdmin && typeof window.switchIsolatedWorkspace === "function") {
+      if (showAdminUi && typeof window.switchIsolatedWorkspace === "function") {
         window.switchIsolatedWorkspace("admin");
       } else {
         openAccountMenuModal(fb);
@@ -426,6 +628,18 @@
               : "Unlinked Google Account (Ask Admin to add your email)"
           }</div>
         </div>
+        ${
+          !fb.isAdmin
+            ? `<details style="margin-bottom:12px; text-align:left; border-top:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; padding-top:10px;">
+                <summary style="font-size:12px; font-weight:600; color:${dark ? "#94a3b8" : "#64748b"}; cursor:pointer;">Have a 1-time Admin setup code?</summary>
+                <div style="display:flex; gap:6px; margin-top:8px;">
+                  <input type="text" id="mc-acc-invite-input" placeholder="MC-XXXX-XXXX" value="${esc(fb.pendingInviteCode || "")}"
+                    style="flex:1; min-width:0; padding:9px 10px; border-radius:9px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#f8fafc"}; color:inherit; font-family:monospace; font-size:13px; text-transform:uppercase;" />
+                  <button type="button" id="mc-acc-invite-btn" style="border:none; padding:9px 12px; border-radius:9px; background:#0f766e; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">Activate</button>
+                </div>
+              </details>`
+            : ""
+        }
         <button type="button" id="mc-acc-signout-btn" style="width:100%; min-height:44px; border:none; border-radius:10px; background:#ef4444; color:#fff; font-weight:700; cursor:pointer;">Sign Out</button>
       </div>
     `;
@@ -433,7 +647,30 @@
     modal.addEventListener("click", (e) => {
       if (e.target === modal) modal.remove();
     });
+    const invBtn = document.getElementById("mc-acc-invite-btn");
+    if (invBtn) {
+      invBtn.onclick = async () => {
+        const code = String(document.getElementById("mc-acc-invite-input")?.value || "").trim().toUpperCase();
+        if (!code) return toast("Enter the setup code first.", true);
+        try {
+          invBtn.disabled = true;
+          invBtn.textContent = "...";
+          await window.mcFirebase?.redeemAdminInviteCode?.(code);
+          modal.remove();
+          sessionStorage.setItem("mc_role_landed", "admin");
+          if (typeof window.switchIsolatedWorkspace === "function") {
+            window.switchIsolatedWorkspace("admin");
+          }
+          toast("Admin access activated!");
+        } catch (err) {
+          invBtn.disabled = false;
+          invBtn.textContent = "Activate";
+          toast(err?.message || "Invalid or expired setup code.", true);
+        }
+      };
+    }
     document.getElementById("mc-acc-signout-btn").onclick = async () => {
+      sessionStorage.removeItem("mc_role_landed");
       await window.mcFirebase?.signOut?.();
       modal.remove();
     };
@@ -443,15 +680,14 @@
   // 2. ADMIN WORKER MANAGEMENT & LOCK CONSOLE
   // =========================================================
   const PERMISSION_META = [
-    { key: "khata", label: "Khata / Kist" },
-    { key: "folders", label: "Folder Finder" },
-    { key: "stock", label: "Stock List" },
-    { key: "delhi", label: "Delhi List" },
-    { key: "restock", label: "Add & Restock" },
-    { key: "secondhand", label: "2nd Hand Phones" },
+    { key: "sectionMobile", label: "Mobile Phones Section" },
+    { key: "sectionParts", label: "Parts & Accessories" },
+    { key: "sectionFolders", label: "Folders & Displays" },
+    { key: "sectionKhata", label: "Khata / Kist (Admin only by default)" },
+    { key: "restock", label: "Add & Restock Stock" },
     { key: "bills", label: "Purchase & Sale Bills" },
-    { key: "viewCostPrice", label: "View Buy Prices & Profit" },
-    { key: "canDelete", label: "Allow Delete Actions" },
+    { key: "viewCostPrice", label: "View Buy Prices" },
+    { key: "canDelete", label: "Allow Delete" },
   ];
 
   function renderAdminWorkspace() {
@@ -590,177 +826,238 @@
     const pendingOwnerEmails = fb.pendingOwnerEmails || [];
     const adminInvites = fb.adminInvites || [];
 
+    const avatarPalette = ["#0f766e", "#1d4ed8", "#7c3aed", "#b45309", "#be123c", "#0369a1"];
+    const nameFromEmail = (email) => {
+      const local = String(email || "User").split("@")[0].replace(/[._-]+/g, " ").trim();
+      return local ? local.replace(/\b\w/g, (m) => m.toUpperCase()) : "User";
+    };
+    const renderAvatar = (label, email, photoUrl, size = 38) => {
+      const cleanLabel = String(label || nameFromEmail(email) || "U").trim();
+      const initials = cleanLabel
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0] || "")
+        .join("")
+        .toUpperCase() || "U";
+      const hash = Array.from(String(email || cleanLabel)).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+      const bg = avatarPalette[hash % avatarPalette.length];
+      if (photoUrl) {
+        return `<span title="${esc(email || cleanLabel)}" style="position:relative; display:inline-flex; align-items:center; justify-content:center; width:${size}px; height:${size}px; border-radius:50%; background:${bg}; color:#fff; font-weight:800; font-size:${Math.round(size * 0.38)}px; flex-shrink:0; overflow:hidden; border:2px solid ${cardBg}; box-shadow:0 1px 4px rgba(0,0,0,0.12);">
+          <img src="${esc(photoUrl)}" alt="${esc(cleanLabel)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.remove();" />
+        </span>`;
+      }
+      return `<span title="${esc(email || cleanLabel)}" style="display:inline-flex; align-items:center; justify-content:center; width:${size}px; height:${size}px; border-radius:50%; background:${bg}; color:#fff; font-weight:800; font-size:${Math.round(size * 0.38)}px; flex-shrink:0; border:2px solid ${cardBg}; box-shadow:0 1px 4px rgba(0,0,0,0.12);">${esc(initials)}</span>`;
+    };
+
+    const currentAdminDoc = admins.find((a) => a.uid === fb.user.uid);
+    const currentAdminName =
+      (currentAdminDoc && currentAdminDoc.displayName && currentAdminDoc.displayName !== "Shop Owner" && currentAdminDoc.displayName !== "Shop Admin"
+        ? currentAdminDoc.displayName
+        : fb.user.displayName) || nameFromEmail(fb.user.email);
+
     view.innerHTML = `
-      <div style="display:flex; flex-direction:column; gap:14px; max-width:760px; margin:0 auto;">
-        <!-- HEADER SUMMARY -->
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:18px; padding:16px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div>
-            <h2 style="margin:0; font-size:17.5px; font-weight:800;">👑 Admin Console</h2>
-            <div style="font-size:12.5px; color:${mutedCol}; margin-top:2px;">
-              Signed in as <strong>${esc(fb.user.email)}</strong>
+      <div style="display:flex; flex-direction:column; gap:12px; max-width:680px; margin:0 auto;">
+        <!-- SIMPLE ADMIN HEADER -->
+        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:18px; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:11px; min-width:0;">
+            ${renderAvatar(currentAdminName, fb.user.email, fb.user.photoURL, 42)}
+            <div style="min-width:0;">
+              <h2 style="margin:0; font-size:17px; font-weight:800; line-height:1.2;">${esc(currentAdminName)}</h2>
+              <div style="font-size:12px; color:#059669; font-weight:700; margin-top:2px;">Admin</div>
             </div>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button type="button" id="mc-adm-open-sections" style="min-height:40px; padding:8px 16px; border-radius:11px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:13px; cursor:pointer;">Open Sections</button>
             ${
               fb.previewWorkerId
-                ? `<button type="button" id="mc-adm-exit-preview" style="min-height:38px; padding:6px 12px; border-radius:10px; border:none; background:#f59e0b; color:#fff; font-weight:700; font-size:12px; cursor:pointer;">Exit Preview</button>`
+                ? `<button type="button" id="mc-adm-exit-preview" style="min-height:40px; padding:8px 12px; border-radius:11px; border:none; background:#f59e0b; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">Exit Preview</button>`
                 : ""
             }
-            <button type="button" id="mc-adm-signout" style="min-height:38px; padding:6px 12px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:700; font-size:12px; cursor:pointer;">Sign Out</button>
+            <button type="button" id="mc-adm-signout" style="min-height:40px; padding:8px 12px; border-radius:11px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:700; font-size:12.5px; cursor:pointer;">Lock</button>
           </div>
         </div>
 
-        <!-- ADMIN ACCESS (UP TO 2 GMAIL ACCOUNTS) -->
-        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:18px; padding:18px;">
-          <h3 style="margin:0 0 4px; font-size:15.5px; font-weight:800;">Admin Setup (2 Gmail Accounts)</h3>
-          <p style="margin:0 0 14px; font-size:12.5px; color:${mutedCol}; line-height:1.45;">
-            Create a <strong>one-time setup code</strong> (valid for 2 Gmails), or pre-save Gmail addresses below to grant Admin access automatically.
-          </p>
+        <!-- LINKED ADMINS (AVATARS, NO LONG EMAIL WALL) -->
+        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:18px; padding:15px 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="font-size:14.5px; font-weight:800;">Shop Admins (${admins.length || 1})</strong>
+            <button type="button" id="mc-adm-toggle-add-admin" style="border:1px solid rgba(15,118,110,0.3); background:rgba(15,118,110,0.08); color:#0f766e; padding:5px 11px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">+ Add Admin</button>
+          </div>
 
-          <!-- ONE-TIME CODE SECTION -->
-          <div style="padding:13px; border-radius:14px; background:rgba(15,118,110,0.07); border:1px solid rgba(15,118,110,0.24); margin-bottom:14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-              <strong style="font-size:13px; color:#0f766e;">1-Time Setup Code (Allows 2 Gmails)</strong>
-              <button type="button" id="mc-create-invite-btn" style="border:none; padding:8px 13px; border-radius:10px; background:#0f766e; color:#fff; font-weight:800; font-size:12px; cursor:pointer;">+ New Setup Code</button>
-            </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
             ${
-              adminInvites.length === 0
-                ? `<div style="font-size:12px; color:${mutedCol};">No active setup code yet. Tap <strong>+ New Setup Code</strong> to share on WhatsApp.</div>`
-                : `<div style="display:flex; flex-direction:column; gap:8px;">
-                    ${adminInvites
-                      .map((inv) => {
-                        const used = Number(inv.usedCount || 0);
-                        const max = Number(inv.maxUses || 2);
-                        const done = !inv.active || used >= max;
-                        const setupUrl = `${window.location.origin}${window.location.pathname}?admin_setup=${encodeURIComponent(inv.code)}`;
-                        return `
-                          <div style="padding:11px 12px; border-radius:12px; background:${cardBg}; border:1px solid ${borderCol}; display:flex; flex-direction:column; gap:8px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                              <span style="font-family:monospace; font-size:16px; font-weight:900; letter-spacing:0.06em;">${esc(inv.code)}</span>
-                              <span style="font-size:11px; font-weight:800; padding:3px 9px; border-radius:999px; background:${done ? "rgba(100,116,139,0.16)" : "rgba(16,185,129,0.16)"}; color:${done ? mutedCol : "#059669"};">
-                                ${done ? `Used (${used}/${max})` : `${used} / ${max} Gmails Linked`}
-                              </span>
-                            </div>
-                            ${
-                              Array.isArray(inv.usedEmails) && inv.usedEmails.length
-                                ? `<div style="font-size:11.5px; color:${mutedCol};">Linked: ${inv.usedEmails.map(esc).join(", ")}</div>`
-                                : ""
-                            }
-                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                              <button type="button" class="mc-inv-copy-code" data-code="${esc(inv.code)}" style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer;">📋 Copy Code</button>
-                              <button type="button" class="mc-inv-copy-link" data-url="${esc(setupUrl)}" style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer;">🔗 Copy Link</button>
-                              <a href="https://wa.me/?text=${encodeURIComponent(`Mobile Clinic Admin Setup (One-Time for 2 Gmails)\n\nOpen app: ${setupUrl}\nOr enter setup code: ${inv.code}\n\nSign in with your Gmail once to activate permanent Admin access.`)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none; background:#16a34a; color:#fff; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:800;">📲 WhatsApp</a>
-                              <button type="button" class="mc-inv-del" data-code="${esc(inv.code)}" style="border:none; background:transparent; color:#dc2626; padding:6px 8px; font-size:11.5px; font-weight:700; cursor:pointer; margin-left:auto;">Delete</button>
-                            </div>
-                          </div>
-                        `;
-                      })
-                      .join("")}
+              admins.length === 0
+                ? `<div style="display:flex; align-items:center; gap:9px; padding:7px 12px 7px 7px; border-radius:999px; background:${subBg}; border:1px solid ${borderCol};">
+                    ${renderAvatar(currentAdminName, fb.user.email, fb.user.photoURL, 32)}
+                    <span style="font-size:13px; font-weight:700;">${esc(currentAdminName.split(" ")[0])} <span style="color:#059669;">(You)</span></span>
                   </div>`
+                : admins
+                    .map((a) => {
+                      const isSelf = a.uid === fb.user.uid;
+                      const label =
+                        a.displayName && a.displayName !== "Shop Owner" && a.displayName !== "Shop Admin"
+                          ? a.displayName
+                          : isSelf
+                          ? currentAdminName
+                          : nameFromEmail(a.email);
+                      const shortLabel = label.split(/\s+/)[0] || "Admin";
+                      return `
+                        <div title="${esc(a.email)}" style="display:inline-flex; align-items:center; gap:8px; padding:5px 11px 5px 5px; border-radius:999px; background:${subBg}; border:1px solid ${borderCol};">
+                          ${renderAvatar(label, a.email, isSelf ? fb.user.photoURL : "", 32)}
+                          <span style="font-size:12.5px; font-weight:700; white-space:nowrap;">${esc(shortLabel)}${isSelf ? ` <span style="color:#059669;">(You)</span>` : ""}</span>
+                          ${
+                            !isSelf
+                              ? `<button type="button" class="mc-rm-admin-btn" data-uid="${esc(a.uid)}" title="Remove ${esc(a.email)}" style="border:none; background:rgba(220,38,38,0.1); color:#dc2626; width:22px; height:22px; border-radius:50%; font-weight:800; font-size:12px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0;">✕</button>`
+                              : ""
+                          }
+                        </div>`;
+                    })
+                    .join("")
             }
           </div>
 
-          <!-- PRE-APPROVE EMAILS (OPTIONAL) -->
-          <form id="mc-preapprove-form" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
-            <label style="font-size:12px; font-weight:800;">Or Pre-Approve Admin Gmail Addresses (No Code Needed)</label>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <input type="text" id="mc-preapprove-input" value="${esc(pendingOwnerEmails.join(", "))}" placeholder="admin1@gmail.com, admin2@gmail.com"
-                style="flex:1; min-width:200px; padding:10px 12px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:13px;" />
-              <button type="submit" style="min-height:40px; padding:8px 14px; border-radius:10px; border:none; background:#1d4ed8; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">Save Gmails</button>
-            </div>
-          </form>
+          <!-- COLLAPSIBLE ADD ADMIN / SETUP CODE DRAWER -->
+          <details id="mc-adm-add-drawer" style="margin-top:12px;">
+            <summary style="cursor:pointer; font-size:12px; font-weight:700; color:${mutedCol}; list-style:none;">Setup code &amp; pre-approved Gmail ▾</summary>
+            <div style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
+              <div style="padding:11px 12px; border-radius:12px; background:rgba(15,118,110,0.06); border:1px solid rgba(15,118,110,0.2);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                  <strong style="font-size:12.5px; color:#0f766e;">1-Time Setup Code</strong>
+                  <button type="button" id="mc-create-invite-btn" style="border:none; padding:6px 11px; border-radius:8px; background:#0f766e; color:#fff; font-weight:800; font-size:11.5px; cursor:pointer;">+ New Code</button>
+                </div>
+                ${
+                  adminInvites.length === 0
+                    ? `<div style="font-size:12px; color:${mutedCol};">Tap <strong>+ New Code</strong> to share on WhatsApp.</div>`
+                    : `<div style="display:flex; flex-direction:column; gap:7px;">
+                        ${adminInvites
+                          .map((inv) => {
+                            const used = Number(inv.usedCount || 0);
+                            const max = Number(inv.maxUses || 2);
+                            const done = !inv.active || used >= max;
+                            const setupUrl = `${window.location.origin}${window.location.pathname}?admin_setup=${encodeURIComponent(inv.code)}`;
+                            return `
+                              <div style="padding:9px 10px; border-radius:10px; background:${cardBg}; border:1px solid ${borderCol}; display:flex; flex-direction:column; gap:6px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                  <span style="font-family:monospace; font-size:15px; font-weight:900; letter-spacing:0.05em;">${esc(inv.code)}</span>
+                                  <span style="font-size:11px; font-weight:800; color:${done ? mutedCol : "#059669"};">${used}/${max} used</span>
+                                </div>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                  <button type="button" class="mc-inv-copy-code" data-code="${esc(inv.code)}" style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:700; cursor:pointer;">Copy</button>
+                                  <a href="https://wa.me/?text=${encodeURIComponent(`Mobile Clinic Admin Code: ${inv.code}\nOpen: ${setupUrl}`)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none; background:#16a34a; color:#fff; padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:800;">WhatsApp</a>
+                                  <button type="button" class="mc-inv-copy-link" data-url="${esc(setupUrl)}" style="border:1px solid ${borderCol}; background:${subBg}; color:inherit; padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:700; cursor:pointer;">Link</button>
+                                  <button type="button" class="mc-inv-del" data-code="${esc(inv.code)}" style="border:none; background:transparent; color:#dc2626; padding:5px 7px; font-size:11.5px; font-weight:700; cursor:pointer; margin-left:auto;">Delete</button>
+                                </div>
+                              </div>
+                            `;
+                          })
+                          .join("")}
+                      </div>`
+                }
+              </div>
 
-          <!-- LINKED ADMIN ACCOUNTS -->
-          <div>
-            <div style="font-size:12px; font-weight:800; margin-bottom:6px;">Currently Linked Admin Accounts (${admins.length})</div>
-            <div style="display:flex; flex-direction:column; gap:6px;">
-              ${
-                admins.length === 0
-                  ? `<div style="font-size:12px; color:${mutedCol};">${esc(fb.user.email)} (You)</div>`
-                  : admins
-                      .map((a) => {
-                        const isSelf = a.uid === fb.user.uid;
-                        return `
-                          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 11px; border-radius:10px; background:${subBg}; border:1px solid ${borderCol}; font-size:12.5px;">
-                            <span><strong>${esc(a.email)}</strong> ${isSelf ? `<span style="color:#059669; font-weight:700;">(You)</span>` : ""}</span>
-                            ${
-                              !isSelf
-                                ? `<button type="button" class="mc-rm-admin-btn" data-uid="${esc(a.uid)}" style="border:none; background:transparent; color:#dc2626; font-weight:700; font-size:12px; cursor:pointer;">Remove</button>`
-                                : ""
-                            }
-                          </div>`;
-                      })
-                      .join("")
-              }
+              <form id="mc-preapprove-form" style="display:flex; gap:7px; flex-wrap:wrap;">
+                <input type="text" id="mc-preapprove-input" value="${esc(pendingOwnerEmails.join(", "))}" placeholder="Pre-approve Gmail (comma separated)"
+                  style="flex:1; min-width:190px; padding:9px 11px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:12.5px;" />
+                <button type="submit" style="min-height:38px; padding:7px 13px; border-radius:10px; border:none; background:#1d4ed8; color:#fff; font-weight:700; font-size:12px; cursor:pointer;">Save</button>
+              </form>
             </div>
-          </div>
+          </details>
         </div>
 
-        <!-- COLLAPSIBLE STAFF & LOCK SECTION (LESS OVERWHELMING) -->
-        <details style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:18px; padding:16px 18px;" ${workers.length > 0 ? "open" : ""}>
-          <summary style="cursor:pointer; font-size:15px; font-weight:800; list-style:none; display:flex; justify-content:space-between; align-items:center;">
-            <span>👷 Staff Workers & Remote App Lock (${workers.length})</span>
-            <span style="font-size:12px; color:${mutedCol}; font-weight:700;">Tap to expand ▾</span>
-          </summary>
+        <!-- STAFF WORKERS (SIMPLE AVATAR CARDS, PERMISSIONS COLLAPSIBLE) -->
+        <div style="background:${cardBg}; border:1px solid ${borderCol}; border-radius:18px; padding:15px 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="font-size:14.5px; font-weight:800;">Staff Workers (${workers.length})</strong>
+            <button type="button" id="mc-adm-toggle-add-wrk" style="border:1px solid rgba(15,118,110,0.3); background:rgba(15,118,110,0.08); color:#0f766e; padding:5px 11px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">+ Add Staff</button>
+          </div>
 
-          <form id="mc-add-worker-form" style="margin-top:14px; padding:14px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:10px;">
-            <input type="text" id="wrk-name" required placeholder="Worker Name (e.g. Ramesh)" />
-            <input type="email" id="wrk-email" required placeholder="Worker Gmail" />
-            <input type="tel" id="wrk-phone" maxlength="15" placeholder="Mobile # (Optional)" />
-            <button type="submit" style="min-height:42px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:700; cursor:pointer;">+ Add Worker</button>
+          <form id="mc-add-worker-form" style="display:${workers.length === 0 ? "grid" : "none"}; margin-bottom:12px; padding:12px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px;">
+            <input type="text" id="wrk-name" required placeholder="Staff Name" />
+            <input type="email" id="wrk-email" required placeholder="Staff Gmail" />
+            <input type="tel" id="wrk-phone" maxlength="15" placeholder="Phone (optional)" />
+            <button type="submit" style="min-height:40px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:700; cursor:pointer;">Save Staff</button>
           </form>
 
-          <div style="margin-top:12px;">
-            ${
-              workers.length === 0
-                ? `<div style="padding:16px; text-align:center; color:${mutedCol}; border:1px dashed ${borderCol}; border-radius:12px; font-size:12.5px;">
-                    No workers added yet.
-                  </div>`
-                : `<div style="display:flex; flex-direction:column; gap:10px;">
-                    ${workers
-                      .map((w) => {
-                        const locked = Boolean(w.locked);
-                        const perms = { ...(window.mcFirebase?.DEFAULT_WORKER_PERMISSIONS || {}), ...(w.permissions || {}) };
-                        return `
-                          <div class="mc-worker-card" data-wid="${esc(w.id)}" style="padding:12px; border-radius:12px; border:1px solid ${locked ? "rgba(239,68,68,0.45)" : borderCol}; background:${subBg};">
-                            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                              <div>
-                                <div style="font-size:14.5px; font-weight:800;">
-                                  ${esc(w.name)}
-                                  <span style="margin-left:6px; font-size:11px; font-weight:700; color:${locked ? "#dc2626" : "#059669"};">${locked ? "● LOCKED" : "● ACTIVE"}</span>
+          ${
+            workers.length === 0
+              ? `<div style="padding:14px; text-align:center; color:${mutedCol}; border:1px dashed ${borderCol}; border-radius:12px; font-size:12.5px;">No staff added yet.</div>`
+              : `<div style="display:flex; flex-direction:column; gap:9px;">
+                  ${workers
+                    .map((w) => {
+                      const locked = Boolean(w.locked);
+                      const perms = { ...(window.mcFirebase?.DEFAULT_WORKER_PERMISSIONS || {}), ...(w.permissions || {}) };
+                      return `
+                        <div class="mc-worker-card" data-wid="${esc(w.id)}" style="padding:11px 12px; border-radius:13px; border:1px solid ${locked ? "rgba(239,68,68,0.45)" : borderCol}; background:${subBg};">
+                          <div style="display:flex; justify-content:space-between; align-items:center; gap:9px; flex-wrap:wrap;">
+                            <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                              ${renderAvatar(w.name, w.email, "", 38)}
+                              <div style="min-width:0;">
+                                <div style="font-size:14.5px; font-weight:800; line-height:1.2;">${esc(w.name)}</div>
+                                <div style="font-size:11.5px; font-weight:700; color:${locked ? "#dc2626" : "#059669"}; margin-top:2px;">
+                                  ${locked ? "● Locked" : "● Active"}${w.phone ? ` · <span style="color:${mutedCol}; font-weight:600;">${esc(w.phone)}</span>` : ""}
                                 </div>
-                                <div style="font-size:12px; color:${mutedCol};">${esc(w.email)}${w.phone ? ` · ${esc(w.phone)}` : ""}</div>
-                              </div>
-                              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                                <button type="button" class="mc-wrk-preview-btn" data-wid="${esc(w.id)}" style="min-height:36px; padding:5px 10px; border-radius:8px; border:1px solid ${borderCol}; background:${cardBg}; color:inherit; font-size:11.5px; font-weight:700; cursor:pointer;">👁️ Preview</button>
-                                <button type="button" class="mc-wrk-lock-btn" data-wid="${esc(w.id)}" data-locked="${locked ? "1" : "0"}" style="min-height:36px; padding:5px 10px; border-radius:8px; border:none; background:${locked ? "#059669" : "#dc2626"}; color:#fff; font-size:11.5px; font-weight:700; cursor:pointer;">${locked ? "🔓 Unlock" : "🔒 Lock"}</button>
-                                <button type="button" class="mc-wrk-del-btn" data-wid="${esc(w.id)}" style="min-height:36px; padding:5px 9px; border-radius:8px; border:1px solid rgba(239,68,68,0.35); background:transparent; color:#dc2626; font-size:11.5px; font-weight:700; cursor:pointer;">Remove</button>
                               </div>
                             </div>
-                            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:6px;">
+                            <div style="display:flex; gap:6px; flex-shrink:0;">
+                              <button type="button" class="mc-wrk-preview-btn" data-wid="${esc(w.id)}" style="min-height:36px; padding:5px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${cardBg}; color:inherit; font-size:12px; font-weight:700; cursor:pointer;">View</button>
+                              <button type="button" class="mc-wrk-lock-btn" data-wid="${esc(w.id)}" data-locked="${locked ? "1" : "0"}" style="min-height:36px; padding:5px 12px; border-radius:9px; border:none; background:${locked ? "#059669" : "#dc2626"}; color:#fff; font-size:12px; font-weight:800; cursor:pointer;">${locked ? "Unlock" : "Lock"}</button>
+                            </div>
+                          </div>
+
+                          <details style="margin-top:9px; border-top:1px solid ${borderCol}; padding-top:7px;">
+                            <summary style="cursor:pointer; font-size:12px; font-weight:700; color:${mutedCol}; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+                              <span>Access &amp; Settings</span>
+                              <span>▾</span>
+                            </summary>
+                            <div style="margin-top:8px; display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:6px;">
                               ${PERMISSION_META.map(
                                 (pm) => `
-                                <label style="display:flex; align-items:center; gap:7px; padding:6px 8px; border-radius:8px; background:${cardBg}; border:1px solid ${borderCol}; font-size:12px; font-weight:600; cursor:pointer;">
+                                <label style="display:flex; align-items:center; gap:7px; padding:7px 9px; border-radius:9px; background:${cardBg}; border:1px solid ${borderCol}; font-size:12px; font-weight:600; cursor:pointer;">
                                   <input type="checkbox" class="mc-wrk-perm-chk" data-wid="${esc(w.id)}" data-perm="${pm.key}" ${perms[pm.key] ? "checked" : ""} style="width:15px; height:15px; accent-color:#0f766e;" />
                                   <span>${pm.label}</span>
                                 </label>`
                               ).join("")}
                             </div>
-                          </div>`;
-                      })
-                      .join("")}
-                  </div>`
-            }
-          </div>
-        </details>
+                            <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                              <span style="font-size:11.5px; color:${mutedCol}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(w.email)}</span>
+                              <button type="button" class="mc-wrk-del-btn" data-wid="${esc(w.id)}" style="border:none; background:transparent; color:#dc2626; font-size:12px; font-weight:700; cursor:pointer; flex-shrink:0;">Remove Staff</button>
+                            </div>
+                          </details>
+                        </div>`;
+                    })
+                    .join("")}
+                </div>`
+          }
+        </div>
       </div>
     `;
 
+    document.getElementById("mc-adm-toggle-add-admin")?.addEventListener("click", () => {
+      const dr = document.getElementById("mc-adm-add-drawer");
+      if (dr) dr.open = !dr.open;
+    });
+    document.getElementById("mc-adm-toggle-add-wrk")?.addEventListener("click", () => {
+      const wf = document.getElementById("mc-add-worker-form");
+      if (wf) wf.style.display = wf.style.display === "none" ? "grid" : "none";
+    });
+
+    const openSecBtn = document.getElementById("mc-adm-open-sections");
+    if (openSecBtn) {
+      openSecBtn.onclick = () => {
+        if (typeof window.mcOpenSectionsHub === "function") window.mcOpenSectionsHub(true);
+      };
+    }
     const exitPrevBtn = document.getElementById("mc-adm-exit-preview");
     if (exitPrevBtn) {
       exitPrevBtn.onclick = () => window.mcFirebase?.setPreviewWorker?.(null);
     }
-    document.getElementById("mc-adm-signout").onclick = () => window.mcFirebase?.signOut?.();
+    document.getElementById("mc-adm-signout").onclick = () => {
+      if (typeof window.lockMobileClinicNow === "function") {
+        window.lockMobileClinicNow();
+      } else {
+        window.mcFirebase?.signOut?.();
+      }
+    };
 
     document.getElementById("mc-create-invite-btn")?.addEventListener("click", async () => {
       try {
@@ -885,8 +1182,10 @@
     view.querySelectorAll(".mc-wrk-preview-btn").forEach((btn) => {
       btn.onclick = () => {
         window.mcFirebase?.setPreviewWorker?.(btn.dataset.wid);
-        if (typeof window.switchIsolatedWorkspace === "function") {
-          window.switchIsolatedWorkspace("khata");
+        if (typeof window.mcOpenSectionsHub === "function") {
+          window.mcOpenSectionsHub(true);
+        } else if (typeof window.switchIsolatedWorkspace === "function") {
+          window.switchIsolatedWorkspace("stock");
         }
       };
     });
@@ -924,6 +1223,9 @@
         if (!w) return;
         const nextPerms = { ...(window.mcFirebase?.DEFAULT_WORKER_PERMISSIONS || {}), ...(w.permissions || {}) };
         nextPerms[chk.dataset.perm] = chk.checked;
+        if (chk.dataset.perm === "sectionKhata") {
+          nextPerms.khata = chk.checked;
+        }
         try {
           await window.mcFirebase.updateWorkerPermissions(wid, nextPerms);
           toast("Permissions updated");
@@ -1470,6 +1772,14 @@
 
     const salers = typeof window.getAllSalersList === "function" ? window.getAllSalersList() : [];
     const invItems = typeof window.inventory !== "undefined" && Array.isArray(window.inventory) ? window.inventory : [];
+    const finderCards = typeof window.mcGetAllFolderFinderCards === "function" ? window.mcGetAllFolderFinderCards() : [];
+    const seenBillNames = new Set(invItems.map((it) => String(it.name || "").trim().toLowerCase()));
+    const extraFinderCards = finderCards.filter((c) => {
+      const k = String(c.title || "").trim().toLowerCase();
+      if (!k || seenBillNames.has(k)) return false;
+      seenBillNames.add(k);
+      return true;
+    });
 
     const prevPartyName =
       prefill?.partyName !== undefined
@@ -1529,60 +1839,68 @@
             </div>
           </div>
 
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px;">
             <button type="button" id="mc-toggle-bill-builder-btn"
-              style="min-height:42px; padding:9px 16px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-size:13px; font-weight:700; cursor:pointer;">
-              ${billBuilderOpen ? "✕ Hide Bill Form" : "➕ New Purchase / Sale Bill"}
+              style="flex:1 1 140px; min-height:42px; padding:9px 14px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-size:13px; font-weight:800; cursor:pointer;">
+              ${billBuilderOpen ? "✕ Close Form" : "➕ New Bill"}
             </button>
+            <button type="button" id="bill-daily-pdf-btn"
+              style="min-height:42px; padding:9px 13px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:12.5px; font-weight:700; cursor:pointer;">
+              Daily PDF
+            </button>
+            <button type="button" id="bill-manage-salers-btn"
+              style="min-height:42px; padding:9px 13px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:12.5px; font-weight:700; cursor:pointer;">
+              Salers
+            </button>
+          </div>
+          <div style="margin-top:8px; text-align:right;">
             <button type="button" id="bill-link-payapp-btn"
-              style="min-height:42px; padding:9px 14px; border-radius:10px; border:1px solid #0f766e; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; font-size:13px; font-weight:700; cursor:pointer;">
-              📲 Link Payment App
+              style="border:none; background:transparent; color:${dark ? "#5eead4" : "#0f766e"}; font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline; padding:2px 4px;">
+              Import from GPay / PhonePe
             </button>
           </div>
         </div>
 
         <!-- BILL CREATOR CARD (COLLAPSIBLE) -->
-        <div id="mc-bill-builder-card" style="display:${billBuilderOpen ? "block" : "none"}; background:${cardBg}; border:1px solid ${borderCol}; border-radius:16px; padding:18px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-            <div style="display:inline-flex; background:${subBg}; padding:4px; border-radius:10px; border:1px solid ${borderCol}; gap:4px;">
-              <button type="button" id="bill-mode-purchase"
-                style="min-height:38px; padding:6px 14px; border-radius:8px; border:none; font-size:13px; font-weight:700; cursor:pointer; background:${activeBillMode === "purchase" ? "#0f766e" : "transparent"}; color:${activeBillMode === "purchase" ? "#fff" : mutedCol};">
-                🛒 Purchase Bill (Saler)
-              </button>
-              <button type="button" id="bill-mode-sale"
-                style="min-height:38px; padding:6px 14px; border-radius:8px; border:none; font-size:13px; font-weight:700; cursor:pointer; background:${activeBillMode === "sale" ? "#1d4ed8" : "transparent"}; color:${activeBillMode === "sale" ? "#fff" : mutedCol};">
-                🧾 Sale Bill (Customer)
-              </button>
-            </div>
+        <div id="mc-bill-builder-card" style="display:${billBuilderOpen ? "block" : "none"}; background:${cardBg}; border:1px solid ${borderCol}; border-radius:16px; padding:15px;">
+          <div style="display:grid; grid-template-columns:1fr 1fr; background:${subBg}; padding:4px; border-radius:11px; border:1px solid ${borderCol}; gap:4px; margin-bottom:12px;">
+            <button type="button" id="bill-mode-purchase"
+              style="min-height:38px; padding:6px 10px; border-radius:8px; border:none; font-size:12.5px; font-weight:800; cursor:pointer; background:${activeBillMode === "purchase" ? "#0f766e" : "transparent"}; color:${activeBillMode === "purchase" ? "#fff" : mutedCol};">
+              Purchase (Saler)
+            </button>
+            <button type="button" id="bill-mode-sale"
+              style="min-height:38px; padding:6px 10px; border-radius:8px; border:none; font-size:12.5px; font-weight:800; cursor:pointer; background:${activeBillMode === "sale" ? "#1d4ed8" : "transparent"}; color:${activeBillMode === "sale" ? "#fff" : mutedCol};">
+              Sale (Customer)
+            </button>
           </div>
 
-          <form id="mc-bill-builder-form" style="display:flex; flex-direction:column; gap:12px;">
-            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:10px;">
+          <form id="mc-bill-builder-form" style="display:flex; flex-direction:column; gap:11px;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:9px;">
               <div>
                 <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">
-                  ${activeBillMode === "purchase" ? "Saler / Supplier Name *" : "Customer Name *"}
+                  ${activeBillMode === "purchase" ? "Saler Name *" : "Customer Name *"}
                 </label>
                 <input type="text" id="bill-party-name" list="mc-bill-party-datalist" required
                   value="${esc(prevPartyName)}"
-                  placeholder="${activeBillMode === "purchase" ? "e.g. Durgaji Ateli" : "e.g. Rahul Sharma"}" />
+                  placeholder="${activeBillMode === "purchase" ? "Choose or type saler" : "Enter name"}" />
                 <datalist id="mc-bill-party-datalist">
                   ${salers.map((s) => `<option value="${esc(s)}"></option>`).join("")}
                 </datalist>
               </div>
               <div>
-                <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Phone # (Optional)</label>
-                <input type="tel" id="bill-party-phone" maxlength="15" value="${esc(prevPartyPhone)}" placeholder="10-digit mobile" />
+                <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Phone #</label>
+                <input type="tel" id="bill-party-phone" maxlength="15" value="${esc(prevPartyPhone)}" placeholder="Auto-fills if saved" />
               </div>
               <div>
-                <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Payment Mode</label>
+                <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Payment</label>
                 <select id="bill-pay-method">
                   ${["Cash", "UPI", "GPay", "PhonePe", "Paytm", "Bank", "Credit"]
                     .map((pm) => `<option value="${pm}" ${prevPayMethod === pm ? "selected" : ""}>${pm}</option>`)
                     .join("")}
                 </select>
               </div>
-              <div>
-                <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">UPI Ref / UTR (Optional)</label>
+              <div id="mc-bill-upi-wrap" style="display:${prevPayMethod === "Cash" || prevPayMethod === "Credit" ? "none" : "block"};">
+                <label style="display:block; font-size:11.5px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Ref / UTR (Optional)</label>
                 <input type="text" id="bill-upi-ref" value="${esc(prevUpiRef)}" placeholder="12-digit UTR / Ref" />
               </div>
             </div>
@@ -1598,6 +1916,7 @@
               </div>
               <datalist id="mc-bill-inv-datalist">
                 ${invItems.map((it) => `<option value="${esc(it.name)}">In Stock: ${Number(it.stock || 0)}</option>`).join("")}
+                ${extraFinderCards.map((c) => `<option value="${esc(c.title)}">Folder Finder${c.brand ? ` · ${esc(c.brand)}` : ""}${c.defaultBuy ? ` · B:₹${c.defaultBuy}` : ""}</option>`).join("")}
               </datalist>
 
               <div id="mc-bill-lines-wrap" style="display:flex; flex-direction:column; gap:10px;">
@@ -1610,7 +1929,7 @@
                     const stockMatch = cleanLineName
                       ? invItems.find((p) => p.name.toLowerCase() === cleanLineName.toLowerCase())
                       : null;
-                    const catOptions = ["Mobile Phones", "Folder", "Battery", "Cables", "Headphones", "Other"];
+                    const catOptions = ["Mobile Phones", "Folder", "Body Panel", "Battery", "Cables", "Headphones", "Accessories"];
                     let statusHtml = "";
                     if (cleanLineName) {
                       if (activeBillMode === "purchase") {
@@ -1618,7 +1937,7 @@
                           ? `<span style="color:#0f766e; font-weight:700;">↻ Already in Stock (${Number(stockMatch.stock || 0)}) · will restock +${qty}</span>`
                           : `<span style="color:#1d4ed8; font-weight:700;">✨ New item · will add +${qty} to Stock</span>
                              <select class="mc-line-cat" data-idx="${idx}" style="margin-left:6px; padding:3px 8px; border-radius:6px; border:1px solid ${borderCol}; background:${cardBg}; color:inherit; font-size:11px; font-weight:700;">
-                               ${catOptions.map((c) => `<option value="${esc(c)}" ${(line.category || "Other") === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+                               ${catOptions.map((c) => `<option value="${esc(c)}" ${(line.category || "Folder") === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
                              </select>`;
                       } else if (stockMatch) {
                         statusHtml = `<span style="color:${Number(stockMatch.stock || 0) >= qty ? "#059669" : "#d97706"}; font-weight:700;">📦 In Stock: ${Number(stockMatch.stock || 0)} · will deduct -${qty}</span>`;
@@ -1660,8 +1979,8 @@
                   <input type="checkbox" id="bill-sync-stock" ${billSyncStockChecked ? "checked" : ""} style="width:16px; height:16px; accent-color:#0f766e;" />
                   <span>${
                     activeBillMode === "purchase"
-                      ? "Auto-update Shop Stock (restock existing items &amp; add new items)"
-                      : "Auto-deduct sold quantities from Shop Stock"
+                      ? "Auto-add items to Shop Stock"
+                      : "Auto-deduct sold qty from Stock"
                   }</span>
                 </label>
               </div>
@@ -1759,9 +2078,19 @@
       renderBillsWorkspace();
     };
     document.getElementById("bill-link-payapp-btn").onclick = () => window.mcOpenPaymentAppImportModal();
+    document.getElementById("bill-daily-pdf-btn")?.addEventListener("click", () => {
+      if (typeof window.mcOpenDailyPartyPdfModal === "function") {
+        window.mcOpenDailyPartyPdfModal();
+      }
+    });
+    document.getElementById("bill-manage-salers-btn")?.addEventListener("click", () => {
+      if (typeof window.mcOpenSalersManager === "function") {
+        window.mcOpenSalersManager("mobile", () => renderBillsWorkspace());
+      }
+    });
 
     document.getElementById("mc-add-line-item-btn").onclick = () => {
-      draftLineItems.push({ name: "", qty: 1, rate: 0, category: "Other" });
+      draftLineItems.push({ name: "", qty: 1, rate: 0, category: "Folder" });
       renderBillsWorkspace();
     };
 
@@ -1770,6 +2099,41 @@
       syncChk.onchange = () => {
         billSyncStockChecked = syncChk.checked;
       };
+    }
+
+    // Auto-fill Saler/Party phone number immediately when selecting a saved name
+    const partyNameEl = document.getElementById("bill-party-name");
+    const partyPhoneEl = document.getElementById("bill-party-phone");
+    const autoFillPartyPhone = () => {
+      if (!partyNameEl || !partyPhoneEl) return;
+      const needle = partyNameEl.value.trim().toLowerCase();
+      if (!needle) return;
+      let foundPhone = "";
+      if (typeof window.mcGetSectionSalers === "function") {
+        const matchSaler = window.mcGetSectionSalers("all").find(
+          (s) => String(s.name || "").trim().toLowerCase() === needle && s.phone
+        );
+        if (matchSaler) foundPhone = String(matchSaler.phone).trim();
+      }
+      if (!foundPhone) {
+        const prevTx = txs.find(
+          (t) => String(t.partyName || "").trim().toLowerCase() === needle && t.partyPhone
+        );
+        if (prevTx) foundPhone = String(prevTx.partyPhone).trim();
+      }
+      if (foundPhone) partyPhoneEl.value = foundPhone;
+    };
+    partyNameEl?.addEventListener("input", autoFillPartyPhone);
+    partyNameEl?.addEventListener("change", autoFillPartyPhone);
+
+    // Show Ref / UTR input only for non-Cash/non-Credit payments
+    const payMethodEl = document.getElementById("bill-pay-method");
+    const upiWrapEl = document.getElementById("mc-bill-upi-wrap");
+    if (payMethodEl && upiWrapEl) {
+      payMethodEl.addEventListener("change", () => {
+        const v = payMethodEl.value;
+        upiWrapEl.style.display = v === "Cash" || v === "Credit" ? "none" : "block";
+      });
     }
 
     const recalcGrand = () => {
@@ -1794,7 +2158,7 @@
         return;
       }
       const stockMatch = invItems.find((p) => p.name.toLowerCase() === cleanName.toLowerCase());
-      const catOptions = ["Mobile Phones", "Folder", "Battery", "Cables", "Headphones", "Other"];
+      const catOptions = ["Mobile Phones", "Folder", "Body Panel", "Battery", "Cables", "Headphones", "Accessories"];
       hintEl.style.minHeight = "20px";
       if (activeBillMode === "purchase") {
         if (stockMatch) {
@@ -1802,7 +2166,7 @@
         } else {
           hintEl.innerHTML = `<span style="color:#1d4ed8; font-weight:700;">✨ New item · will add +${qty} to Stock</span>
             <select class="mc-line-cat" data-idx="${idx}" style="margin-left:6px; padding:3px 8px; border-radius:6px; border:1px solid ${borderCol}; background:${cardBg}; color:inherit; font-size:11px; font-weight:700;">
-              ${catOptions.map((c) => `<option value="${esc(c)}" ${(line.category || "Other") === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+              ${catOptions.map((c) => `<option value="${esc(c)}" ${(line.category || "Folder") === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
             </select>`;
           const catSel = hintEl.querySelector(".mc-line-cat");
           if (catSel) {
@@ -1828,11 +2192,20 @@
     view.querySelectorAll(".mc-line-name").forEach((inp) => {
       inp.oninput = () => {
         const idx = Number(inp.dataset.idx);
+        const lowName = inp.value.trim().toLowerCase();
         draftLineItems[idx].name = inp.value;
-        // Auto-suggest price from existing inventory if empty rate
-        const matched = invItems.find((p) => p.name.toLowerCase() === inp.value.trim().toLowerCase());
-        if (matched && !draftLineItems[idx].rate) {
-          const suggested = activeBillMode === "purchase" ? Number(matched.buy_price || 0) : Number(matched.sell_price || 0);
+        // Auto-suggest price from existing inventory or Folder Finder if rate is empty
+        const matched = invItems.find((p) => p.name.toLowerCase() === lowName);
+        const finderMatch = !matched
+          ? finderCards.find((c) => String(c.title || "").trim().toLowerCase() === lowName)
+          : null;
+        if ((matched || finderMatch) && !draftLineItems[idx].rate) {
+          const suggested = matched
+            ? (activeBillMode === "purchase" ? Number(matched.buy_price || 0) : Number(matched.sell_price || 0))
+            : (activeBillMode === "purchase" ? Number(finderMatch.defaultBuy || 0) : Number(finderMatch.defaultSell || 0));
+          if (finderMatch && !draftLineItems[idx].category) {
+            draftLineItems[idx].category = "Folder";
+          }
           if (suggested > 0) {
             draftLineItems[idx].rate = suggested;
             const rateInp = view.querySelector(`.mc-line-rate[data-idx="${idx}"]`);
@@ -1913,7 +2286,7 @@
             qty,
             rate,
             total: qty * rate,
-            category: String(it.category || "Other").trim() || "Other",
+            category: String(it.category || "Accessories").trim() || "Accessories",
           };
         })
         .filter((it) => it.name.length > 0);
@@ -1987,7 +2360,7 @@
         }
       }
 
-      draftLineItems = [{ name: "", qty: 1, rate: 0, category: "Other" }];
+      draftLineItems = [{ name: "", qty: 1, rate: 0, category: "Folder" }];
       billBuilderOpen = false;
       renderBillsWorkspace({ partyName: "", paymentMethod: "Cash", upiRef: "", notes: "" });
       openTransactionDetailModal(savedTx);
@@ -2248,11 +2621,20 @@
     if (window.mcFirebase && typeof window.mcFirebase.subscribe === "function") {
       firebaseSubscribed = true;
       window.mcFirebase.subscribe((fbState) => {
+        renderSignInGateOverlay(fbState);
         renderRemoteLockOverlay(fbState);
         applyRolePermissionsToUi();
+        handleFirstLandingRedirect(fbState);
         const curTab = sessionStorage.getItem("mc_active_workspace_tab");
-        if (curTab === "admin") renderAdminWorkspace();
-        if (curTab === "bills") renderBillsWorkspace();
+        if (curTab === "admin" && fbState.isAdmin && !fbState.previewWorkerId) {
+          renderAdminWorkspace();
+        }
+        if (curTab === "bills" && fbState.permissions?.bills !== false) {
+          renderBillsWorkspace();
+        }
+        if (document.body.classList.contains("mc-hub-open") && typeof window.mcOpenSectionsHub === "function") {
+          window.mcOpenSectionsHub(false);
+        }
       });
       return true;
     }
