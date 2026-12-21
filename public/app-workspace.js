@@ -2647,58 +2647,132 @@ window.mcAddCustomFolderCard = function () {
   if (old) old.remove();
   const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
   const allQualities = getAllFolderQualitiesList(null);
+  const borderCol = dark ? "#334155" : "#cbd5e1";
+  const fieldBg = dark ? "#1e293b" : "#fff";
+  const subBg = dark ? "#1e293b" : "#f8fafc";
+  const textCol = dark ? "#f8fafc" : "#0f172a";
+  const mutedCol = dark ? "#94a3b8" : "#64748b";
+  const micSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
+  const defaultQual = allQualities.find((q) => /^incell$/i.test(q)) || allQualities[0] || "Incell";
 
   const modal = document.createElement("div");
   modal.id = "mc-custom-folder-modal";
   modal.style.cssText = "position:fixed; inset:0; z-index:10080; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:14px;";
   modal.innerHTML = `
-    <div style="max-width:480px; width:100%; max-height:90vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:22px; padding:18px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h3 style="margin:0; font-size:17px; font-weight:800;">Add Folder Card</h3>
-        <button type="button" onclick="document.getElementById('mc-custom-folder-modal').remove()" style="border:1px solid ${dark ? "#334155" : "#e2e8f0"}; width:32px; height:32px; border-radius:9px; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800; cursor:pointer;">✕</button>
+    <div style="max-width:460px; width:100%; max-height:90vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; border-radius:20px; padding:18px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h3 style="margin:0; font-size:17px; font-weight:800;">Add Folder Card &amp; Stock</h3>
+        <button type="button" onclick="document.getElementById('mc-custom-folder-modal').remove()" style="border:1px solid ${borderCol}; width:32px; height:32px; border-radius:9px; background:${subBg}; color:${textCol}; font-weight:800; cursor:pointer;">✕</button>
       </div>
 
-      <div style="font-size:11.5px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; margin-bottom:5px;">Tap Brand (or type)</div>
-      <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;">
-        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="cf-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:5px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(b)}</button>`).join("")}
+      <button type="button" id="cf-voice-all-btn" style="width:100%; min-height:42px; padding:8px 12px; border-radius:11px; border:1px solid rgba(15,118,110,0.4); background:${dark ? "rgba(15,118,110,0.2)" : "#ecfdf5"}; color:${dark ? "#6ee7b7" : "#0f766e"}; font-weight:800; font-size:12.5px; display:flex; align-items:center; justify-content:center; gap:7px; cursor:pointer; margin-bottom:10px;">
+        ${micSvg} <span>Voice Fill (Brand · Model · Quality · Qty · Price)</span>
+      </button>
+
+      <div style="font-size:11px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Brand</div>
+      <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px;">
+        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="cf-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(b)}</button>`).join("")}
       </div>
-      <input type="text" id="cf-brand" list="cf-brand-list" placeholder="Brand (e.g. Samsung, Vivo)" style="width:100%; padding:10px 12px; border-radius:11px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
+      <input type="text" id="cf-brand" list="cf-brand-list" placeholder="Or type brand (e.g. Samsung, Vivo)" style="width:100%; padding:9px 11px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-bottom:8px; font-weight:700; font-size:13px;" />
       <datalist id="cf-brand-list">${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
 
-      <input type="text" id="cf-title" placeholder="Folder Name (e.g. M30 / M30s / M21)" style="width:100%; padding:10px 12px; border-radius:11px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:8px; font-weight:700;" />
-      <input type="text" id="cf-models" placeholder="Compatible Models (auto-fills as you type)" style="width:100%; padding:10px 12px; border-radius:11px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; margin-bottom:10px; font-weight:600; font-size:13px;" />
+      <div style="display:flex; gap:6px; align-items:stretch; margin-bottom:8px;">
+        <input type="text" id="cf-title" placeholder="Folder Name * (e.g. Vivo Y20 / Y12s)" style="flex:1; min-width:0; padding:10px 11px; border-radius:10px; border:1.5px solid #0f766e; background:${fieldBg}; color:${textCol}; font-weight:700; font-size:13.5px;" />
+        <button type="button" id="cf-mic-title" title="Speak folder name" aria-label="Speak folder name" style="width:40px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+      </div>
 
-      <div style="padding:10px; border-radius:13px; background:${dark ? "#1e293b" : "#f8fafc"}; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "#e2e8f0"}; margin-bottom:14px;">
-        <div style="font-size:11.5px; font-weight:800; margin-bottom:7px; color:${dark ? "#5eead4" : "#0f766e"};">Select Quality (Each gets its own Price &amp; Box #)</div>
-        <div id="cf-variants-list" style="display:flex; flex-direction:column; gap:5px;">
-          ${allQualities.map((v) => buildVariantEditRowHtml(v, { enabled: false, buy: "", sell: "", box: "" }, "cf", dark)).join("")}
+      <div style="display:flex; gap:6px; align-items:stretch; margin-bottom:10px;">
+        <input type="text" id="cf-models" placeholder="Compatible models (auto-fills)" style="flex:1; min-width:0; padding:8px 11px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-weight:600; font-size:12.5px;" />
+        <button type="button" id="cf-mic-models" title="Speak compatible models" aria-label="Speak compatible models" style="width:38px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+      </div>
+
+      <div style="padding:10px 11px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:10px;">
+        <div style="font-size:11.5px; font-weight:800; color:${dark ? "#5eead4" : "#0f766e"}; margin-bottom:6px;">Quality (Tap to select)</div>
+        <div id="cf-qual-chips" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px;">
+          ${allQualities.map((q) => {
+            const active = q.toLowerCase() === defaultQual.toLowerCase();
+            return `<button type="button" class="cf-qual-chip" data-qual="${mcEsc(q)}" style="padding:5px 10px; border-radius:9px; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : fieldBg}; color:${active ? "#fff" : textCol}; font-size:12px; font-weight:700; cursor:pointer;">${mcEsc(q)}</button>`;
+          }).join("")}
         </div>
-        <div style="display:flex; gap:6px; margin-top:8px; padding-top:8px; border-top:1px dashed ${dark ? "rgba(148,163,184,0.2)" : "#cbd5e1"};">
-          <input type="text" id="cf-new-qual-name" placeholder="Add new quality (e.g. OG, Crown)" style="flex:1; padding:7px 10px; border-radius:9px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-size:12px; font-weight:700;" />
-          <button type="button" id="cf-add-qual-btn" style="border:1.5px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:7px 11px; border-radius:9px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Quality</button>
+        <div style="display:flex; gap:5px;">
+          <input type="text" id="cf-new-qual-name" placeholder="Custom quality (e.g. OG, Crown)" style="flex:1; padding:6px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:12px; font-weight:600;" />
+          <button type="button" id="cf-add-qual-btn" style="border:1px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Add</button>
         </div>
       </div>
-      <button type="button" id="cf-save-btn" style="width:100%; padding:12px; border-radius:12px; border:none; background:#0f766e; color:#fff; font-weight:800; cursor:pointer;">Save Folder Card</button>
+
+      <div style="padding:11px; border-radius:12px; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; border:1.5px solid rgba(15,118,110,0.35); margin-bottom:12px;">
+        <label style="display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:800; color:${dark ? "#5eead4" : "#0f766e"}; margin-bottom:8px; cursor:pointer;">
+          <input type="checkbox" id="cf-add-stock-now" checked style="width:16px; height:16px; accent-color:#0f766e;" />
+          <span>Add directly to Shop Stock now (saves 1 step)</span>
+        </label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px;">
+          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+            Stock Qty
+            <input type="number" id="cf-qty" min="0" value="1" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:800;" />
+          </label>
+          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+            Box #
+            <input type="text" id="cf-box" placeholder="e.g. 12" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+          </label>
+          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+            Buy Price (₹)
+            <input type="number" id="cf-buy" min="0" placeholder="0" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+          </label>
+          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+            Sell Price (₹)
+            <input type="number" id="cf-sell" min="0" placeholder="0" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+          </label>
+        </div>
+      </div>
+
+      <button type="button" id="cf-save-btn" style="width:100%; min-height:46px; padding:12px; border-radius:12px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:14px; cursor:pointer;">Save Folder Card &amp; Add Stock</button>
     </div>`;
   document.body.appendChild(modal);
 
-  // Brand quick pills
   const cfBrandInp = document.getElementById("cf-brand");
+  const cfTitleInp = document.getElementById("cf-title");
+  const cfModelsInp = document.getElementById("cf-models");
+  const cfQtyInp = document.getElementById("cf-qty");
+  const cfBuyInp = document.getElementById("cf-buy");
+  const cfSellInp = document.getElementById("cf-sell");
+  const cfBoxInp = document.getElementById("cf-box");
+  const cfAddStockChk = document.getElementById("cf-add-stock-now");
+  const cfSaveBtn = document.getElementById("cf-save-btn");
+
+  let selectedQual = defaultQual;
+  const setActiveBrandChip = (name) => {
+    const low = String(name || "").trim().toLowerCase();
+    modal.querySelectorAll(".cf-brand-chip").forEach((c) => {
+      const active = c.dataset.brand.toLowerCase() === low;
+      c.style.background = active ? "#0f766e" : subBg;
+      c.style.color = active ? "#fff" : (dark ? "#e2e8f0" : "#0f172a");
+      c.style.borderColor = active ? "#0f766e" : borderCol;
+    });
+  };
+  const setActiveQualChip = (qName) => {
+    selectedQual = qName;
+    const low = String(qName || "").trim().toLowerCase();
+    modal.querySelectorAll(".cf-qual-chip").forEach((c) => {
+      const active = c.dataset.qual.toLowerCase() === low;
+      c.style.background = active ? "#0f766e" : fieldBg;
+      c.style.color = active ? "#fff" : textCol;
+      c.style.borderColor = active ? "#0f766e" : borderCol;
+    });
+  };
+
   modal.querySelectorAll(".cf-brand-chip").forEach((chip) => {
     chip.onclick = () => {
       cfBrandInp.value = chip.dataset.brand;
-      modal.querySelectorAll(".cf-brand-chip").forEach((c) => {
-        const active = c === chip;
-        c.style.background = active ? "#0f766e" : (dark ? "#1e293b" : "#f8fafc");
-        c.style.color = active ? "#fff" : (dark ? "#e2e8f0" : "#0f172a");
-        c.style.borderColor = active ? "#0f766e" : (dark ? "#334155" : "#cbd5e1");
-      });
+      setActiveBrandChip(chip.dataset.brand);
     };
   });
+  const wireQualChips = () => {
+    modal.querySelectorAll(".cf-qual-chip").forEach((chip) => {
+      chip.onclick = () => setActiveQualChip(chip.dataset.qual);
+    });
+  };
+  wireQualChips();
 
-  // Live auto-fill compatible models (comma separated) from Folder Name
-  const cfTitleInp = document.getElementById("cf-title");
-  const cfModelsInp = document.getElementById("cf-models");
   let cfModelsManual = false;
   cfModelsInp.addEventListener("input", () => {
     cfModelsManual = cfModelsInp.value.trim().length > 0;
@@ -2707,92 +2781,192 @@ window.mcAddCustomFolderCard = function () {
     if (!cfModelsManual) cfModelsInp.value = mcDeriveCommaModelsFromFolderName(cfTitleInp.value);
   });
 
-  const wireCfAutoCheck = (rootEl) => {
-    rootEl.querySelectorAll(".cf-var-check").forEach((chk) => {
-      if (chk.dataset.mcWired === "1") return;
-      chk.dataset.mcWired = "1";
-      chk.addEventListener("change", () => {
-        const row = chk.closest(".cf-var-row");
-        const fields = row?.querySelector(".cf-var-fields");
-        const hint = row?.querySelector(".cf-var-hint");
-        if (fields) fields.style.display = chk.checked ? "grid" : "none";
-        if (hint) hint.textContent = chk.checked ? "Enter prices & Box #" : "Tap to select";
-        if (row) {
-          row.style.background = chk.checked ? (dark ? "rgba(15,118,110,0.12)" : "#f0fdfa") : "transparent";
-          row.style.borderColor = chk.checked ? "rgba(15,118,110,0.35)" : "transparent";
-        }
-      });
-    });
-    rootEl.querySelectorAll(".cf-var-buy, .cf-var-sell, .cf-var-box").forEach((inp) => {
-      if (inp.dataset.mcWired === "1") return;
-      inp.dataset.mcWired = "1";
-      inp.addEventListener("input", () => {
-        const v = inp.dataset.variant;
-        const chk = modal.querySelector(`.cf-var-check[data-variant="${CSS.escape(v)}"]`);
-        if (chk && !chk.checked && inp.value.trim() !== "") {
-          chk.checked = true;
-          chk.dispatchEvent(new Event("change"));
-        }
-      });
-    });
+  cfAddStockChk.addEventListener("change", () => {
+    cfSaveBtn.textContent = cfAddStockChk.checked ? "Save Folder Card & Add Stock" : "Save Folder Card Only";
+  });
+
+  // Individual mic buttons
+  document.getElementById("cf-mic-title").onclick = () => {
+    if (typeof window.mcStartVoiceSearch === "function") {
+      window.mcStartVoiceSearch("cf-title");
+      setTimeout(() => {
+        if (!cfModelsManual) cfModelsInp.value = mcDeriveCommaModelsFromFolderName(cfTitleInp.value);
+      }, 2200);
+    }
   };
-  wireCfAutoCheck(modal);
+  document.getElementById("cf-mic-models").onclick = () => {
+    if (typeof window.mcStartVoiceSearch === "function") window.mcStartVoiceSearch("cf-models");
+  };
+
+  // Smart one-tap Voice Fill for Folder Card
+  document.getElementById("cf-voice-all-btn").onclick = () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      window.mcShowToast?.("Voice fill works in Chrome / Android. Use keyboard mic.", true);
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = localStorage.getItem("mc_voice_lang_v1") || "en-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    window.mcShowToast?.('🎤 Say e.g. "Vivo Y20 Incell qty 5 box 12 buy 650 sell 950"');
+    rec.onresult = (ev) => {
+      const raw = String(ev.results?.[0]?.[0]?.transcript || "").trim();
+      if (!raw) return;
+      let rem = raw;
+      // Brand match
+      for (const b of MC_FIXED_BRAND_PRESETS) {
+        const bParts = b.split("/");
+        for (const bp of bParts) {
+          const rx = new RegExp(`\\b${bp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+          if (rx.test(rem)) {
+            cfBrandInp.value = b;
+            setActiveBrandChip(b);
+            rem = rem.replace(rx, " ");
+            break;
+          }
+        }
+      }
+      // Quality match
+      const allQ = Array.from(modal.querySelectorAll(".cf-qual-chip")).map((c) => c.dataset.qual);
+      for (const q of allQ) {
+        const rx = new RegExp(`\\b${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+        if (rx.test(rem)) {
+          setActiveQualChip(q);
+          rem = rem.replace(rx, " ");
+          break;
+        }
+      }
+      // Qty, Box, Buy, Sell
+      const qtyM = rem.match(/(?:qty|quantity|pcs|piece|pieces|stock)\s*(\d+)/i);
+      if (qtyM) { cfQtyInp.value = qtyM[1]; rem = rem.replace(qtyM[0], " "); }
+      const boxM = rem.match(/(?:box|bin|rack|serial|no\.?|number)\s*([a-z0-9\-]+)/i);
+      if (boxM) { cfBoxInp.value = boxM[1]; rem = rem.replace(boxM[0], " "); }
+      const buyM = rem.match(/(?:buy|cost|purchase|rate)\s*(?:rs\.?|₹)?\s*(\d[\d,]*)/i);
+      if (buyM) { cfBuyInp.value = buyM[1].replace(/,/g, ""); rem = rem.replace(buyM[0], " "); }
+      const sellM = rem.match(/(?:sell|sale|mrp|price)\s*(?:rs\.?|₹)?\s*(\d[\d,]*)/i);
+      if (sellM) { cfSellInp.value = sellM[1].replace(/,/g, ""); rem = rem.replace(sellM[0], " "); }
+
+      const titleClean = rem.replace(/\b(folder|display|for|and|rs|rupees|with|in|at|of)\b/gi, " ").replace(/\s{2,}/g, " ").trim();
+      if (titleClean) {
+        cfTitleInp.value = titleClean;
+        if (!cfModelsManual) cfModelsInp.value = mcDeriveCommaModelsFromFolderName(titleClean);
+      }
+      window.mcShowToast?.(`✅ Filled from voice: "${raw}"`);
+    };
+    rec.onerror = () => window.mcShowToast?.("Could not hear clearly. Please try again.", true);
+    try { rec.start(); } catch {}
+  };
 
   document.getElementById("cf-add-qual-btn").onclick = () => {
     const raw = document.getElementById("cf-new-qual-name").value.trim();
     if (!raw) return;
     const clean = saveCustomFolderQuality(raw);
-    const listEl = document.getElementById("cf-variants-list");
-    const already = Array.from(listEl.querySelectorAll(".cf-var-row")).some(
-      (r) => (r.dataset.variant || "").toLowerCase() === clean.toLowerCase()
+    const chipsWrap = document.getElementById("cf-qual-chips");
+    const exists = Array.from(chipsWrap.querySelectorAll(".cf-qual-chip")).some(
+      (c) => (c.dataset.qual || "").toLowerCase() === clean.toLowerCase()
     );
-    if (!already) {
-      listEl.insertAdjacentHTML("beforeend", buildVariantEditRowHtml(clean, { enabled: true, buy: "", sell: "", box: "" }, "cf", dark));
-      wireCfAutoCheck(listEl);
+    if (!exists) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cf-qual-chip";
+      btn.dataset.qual = clean;
+      btn.textContent = clean;
+      btn.style.cssText = `padding:5px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:12px; font-weight:700; cursor:pointer;`;
+      chipsWrap.appendChild(btn);
+      wireQualChips();
     }
+    setActiveQualChip(clean);
     document.getElementById("cf-new-qual-name").value = "";
   };
 
-  document.getElementById("cf-save-btn").onclick = () => {
+  cfSaveBtn.onclick = async () => {
     const title = cfTitleInp.value.trim();
-    if (!title) return;
+    if (!title) {
+      window.mcShowToast?.("Enter Folder Name first.", true);
+      cfTitleInp.focus();
+      return;
+    }
+    cfSaveBtn.disabled = true;
+    cfSaveBtn.textContent = "Saving...";
     const id = "cf_" + Date.now();
     const brand = cfBrandInp.value.trim() || "Custom";
     const exactModels = (cfModelsInp.value.trim() || mcDeriveCommaModelsFromFolderName(title))
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+    const buyVal = Math.max(0, Number(cfBuyInp.value) || 0);
+    const sellVal = Math.max(0, Number(cfSellInp.value) || 0);
+    const qtyVal = Math.max(0, Math.round(Number(cfQtyInp.value) || 0));
+    const boxVal = cfBoxInp.value.trim();
+    const activeQual = selectedQual || "Incell";
+
     const variants = {};
-    const enabledList = [];
-    let firstBox = "";
-    modal.querySelectorAll(".cf-var-row").forEach((row) => {
-      const v = row.dataset.variant;
-      if (!v) return;
-      const chk = row.querySelector(".cf-var-check")?.checked || false;
-      const buyRaw = row.querySelector(".cf-var-buy")?.value.trim() || "";
-      const sellRaw = row.querySelector(".cf-var-sell")?.value.trim() || "";
-      const boxRaw = row.querySelector(".cf-var-box")?.value.trim() || "";
-      const enabled = chk || buyRaw !== "" || sellRaw !== "" || boxRaw !== "";
-      if (enabled && boxRaw && !firstBox) firstBox = boxRaw;
-      variants[v] = {
-        enabled,
-        buy: buyRaw !== "" ? Math.max(0, Number(buyRaw) || 0) : "",
-        sell: sellRaw !== "" ? Math.max(0, Number(sellRaw) || 0) : "",
-        box: boxRaw
-      };
-      if (enabled) enabledList.push(v.toUpperCase());
-    });
-    if (firstBox) {
+    variants[activeQual] = {
+      enabled: true,
+      buy: buyVal || "",
+      sell: sellVal || "",
+      box: boxVal
+    };
+    if (boxVal) {
       const boxes = getFolderBoxes();
-      boxes[id] = firstBox;
+      boxes[id] = boxVal;
       localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(boxes));
     }
-    const type = enabledList.length > 0 ? enabledList.join("/") : "CUSTOM";
+    const type = activeQual.toUpperCase();
     const custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]");
     custom.unshift({ id, brand, type, title, exactModels, variants });
     localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(custom));
+
+    // Direct Add to Shop Stock (no extra trip!)
+    let stockAddedMsg = "";
+    if (cfAddStockChk.checked && qtyVal > 0 && typeof window.db !== "undefined" && window.db) {
+      const itemName = `${title} (${activeQual})`;
+      const compatStr = exactModels.join(", ") || title;
+      try {
+        const invList = Array.isArray(window.inventory) ? window.inventory : [];
+        const existing = invList.find((it) => String(it.name || "").trim().toLowerCase() === itemName.toLowerCase());
+        if (existing) {
+          await window.db.from("products").update({
+            stock: Number(existing.stock || 0) + qtyVal,
+            buy_price: buyVal || Number(existing.buy_price || 0),
+            sell_price: sellVal || Number(existing.sell_price || 0),
+            box_serial: boxVal || existing.box_serial || null,
+            compatible_models: compatStr
+          }).eq("id", existing.id);
+        } else {
+          await window.db.from("products").insert([{
+            name: itemName,
+            category: "Folder",
+            box_serial: boxVal || null,
+            compatible_models: compatStr,
+            stock: qtyVal,
+            min_limit: 2,
+            buy_price: buyVal,
+            sell_price: sellVal
+          }]);
+        }
+        if (typeof window.mcSaveItemMeta === "function") {
+          window.mcSaveItemMeta(existing?.id || null, itemName, { company: brand });
+        }
+        if (typeof window.loadInventory === "function") await window.loadInventory();
+        if (typeof window.mcAutoCreateBillFromExternal === "function") {
+          await window.mcAutoCreateBillFromExternal({
+            type: "purchase",
+            partyName: "Shop Folder Entry",
+            items: [{ name: itemName, qty: qtyVal, rate: buyVal }],
+            totalAmount: qtyVal * buyVal,
+            paymentMethod: "Cash",
+            notes: `Folder Card · Box #${boxVal || "-"} · ${brand}`.trim()
+          });
+        }
+        stockAddedMsg = ` & added ${qtyVal} pcs to Stock`;
+      } catch {}
+    }
+
     modal.remove();
     renderFolderFinderWorkspace();
+    window.mcShowToast?.(`✅ Saved "${title}" (${activeQual})${stockAddedMsg}`);
   };
 };
 
@@ -3512,17 +3686,94 @@ function shFormatTxDateDmy(raw) {
 
 function shPhoneMatchesKey(a, b) {
   if (!a || !b) return false;
-  if (String(a.id || "") === String(b.id || "")) return true;
-  const imeiA = String(a.imei || "").replace(/\D/g, "");
-  const imeiB = String(b.imei || "").replace(/\D/g, "");
-  if (imeiA.length >= 12 && imeiB.length >= 12 && imeiA === imeiB) return true;
+  if (String(a.id || "") && String(a.id || "") === String(b.id || "")) return true;
+  const imeisA = [String(a.imei || "").replace(/\D/g, ""), String(a.imei2 || "").replace(/\D/g, "")].filter((x) => x.length >= 12);
+  const imeisB = [String(b.imei || "").replace(/\D/g, ""), String(b.imei2 || "").replace(/\D/g, "")].filter((x) => x.length >= 12);
+  if (imeisA.length && imeisB.length && imeisA.some((x) => imeisB.includes(x))) return true;
   const nameA = shNormText(a.mobileName);
   const nameB = shNormText(b.mobileName);
   const sellerA = shNormText(a.sellerName);
   const sellerB = shNormText(b.sellerName);
-  const priceA = Math.round(Number(a.price) || 0);
-  const priceB = Math.round(Number(b.price) || 0);
-  return Boolean(nameA && nameA === nameB && sellerA && sellerA === sellerB && priceA === priceB);
+  const mobA = String(a.sellerMobile || "").replace(/\D/g, "").slice(-10);
+  const mobB = String(b.sellerMobile || "").replace(/\D/g, "").slice(-10);
+  const isWalkInA = !sellerA || sellerA === "walk in seller";
+  const isWalkInB = !sellerB || sellerB === "walk in seller";
+  // Same seller + same model (prevents duplicate seller/phone entries even if price or date differs slightly)
+  if (!isWalkInA && !isWalkInB && sellerA === sellerB && nameA && nameA === nameB) return true;
+  // Same seller phone number (10 digits) + same model or same bought date
+  if (mobA.length === 10 && mobA === mobB && ((nameA && nameA === nameB) || (shDateToIso(a.date) && shDateToIso(a.date) === shDateToIso(b.date)))) return true;
+  return false;
+}
+
+function mergeSecondHandRecords(primary, extra) {
+  const p = primary || {};
+  const e = extra || {};
+  const isSold = p.status === "SOLD" || e.status === "SOLD";
+  const pickRich = (a, b) => {
+    const sa = String(a || "").trim();
+    const sb = String(b || "").trim();
+    if (sa && !/^walk[\-\s]?in/i.test(sa)) return sa;
+    if (sb && !/^walk[\-\s]?in/i.test(sb)) return sb;
+    return sa || sb || "";
+  };
+  const mergeDocs = (d1, d2) => {
+    const out = { govtId: [], sign: [], bill: [], face: [], form: [] };
+    ["govtId", "sign", "bill", "face", "form"].forEach((k) => {
+      const a = Array.isArray(d1?.[k]) ? d1[k] : [];
+      const b = Array.isArray(d2?.[k]) ? d2[k] : [];
+      out[k] = Array.from(new Set([...a, ...b]));
+    });
+    return out;
+  };
+  // Prefer non-recovered real ID (e.g. sh_123 over sh_tx_...)
+  const pIsRec = String(p.id || "").startsWith("sh_tx_");
+  const eIsRec = String(e.id || "").startsWith("sh_tx_");
+  const chosenId = (pIsRec && !eIsRec && e.id) ? e.id : (p.id || e.id);
+  const pImei = String(p.imei || "").replace(/\D/g, "");
+  const eImei = String(e.imei || "").replace(/\D/g, "");
+  const pImei2 = String(p.imei2 || "").replace(/\D/g, "");
+  const eImei2 = String(e.imei2 || "").replace(/\D/g, "");
+  const mergedImei = pImei || eImei;
+  let mergedImei2 = pImei2 || eImei2;
+  if (mergedImei2 && mergedImei2 === mergedImei) mergedImei2 = "";
+  return {
+    ...e,
+    ...p,
+    id: chosenId,
+    status: isSold ? "SOLD" : "IN_STOCK",
+    date: p.date || e.date || "",
+    soldDate: isSold ? (p.soldDate || e.soldDate || "") : "",
+    sellerName: pickRich(p.sellerName, e.sellerName) || "Walk-in Seller",
+    sellerMobile: String(p.sellerMobile || e.sellerMobile || "").replace(/\D/g, "").slice(0, 10),
+    sellerGovtIdNo: p.sellerGovtIdNo || e.sellerGovtIdNo || "",
+    mobileName: (p.mobileName && p.mobileName !== "Phone") ? p.mobileName : (e.mobileName || p.mobileName || "Phone"),
+    imei: mergedImei,
+    imei2: mergedImei2,
+    price: Number(p.price || 0) || Number(e.price || 0),
+    buyerName: isSold ? pickRich(p.buyerName, e.buyerName) : "",
+    buyerMobile: isSold ? String(p.buyerMobile || e.buyerMobile || "").replace(/\D/g, "").slice(0, 10) : "",
+    buyerGovtIdNo: isSold ? (p.buyerGovtIdNo || e.buyerGovtIdNo || "") : "",
+    sellPrice: isSold ? (Number(p.sellPrice || 0) || Number(e.sellPrice || 0)) : 0,
+    sellerDocs: mergeDocs(p.sellerDocs, e.sellerDocs),
+    buyerDocs: mergeDocs(p.buyerDocs, e.buyerDocs),
+    billPhoto: p.billPhoto || e.billPhoto || "",
+    facePhoto: p.facePhoto || e.facePhoto || "",
+    buyerSign: p.buyerSign || e.buyerSign || ""
+  };
+}
+
+function dedupeSecondHandList(list) {
+  const result = [];
+  (Array.isArray(list) ? list : []).forEach((item) => {
+    if (!item) return;
+    const hitIdx = result.findIndex((existing) => shPhoneMatchesKey(existing, item));
+    if (hitIdx === -1) {
+      result.push(item);
+    } else {
+      result[hitIdx] = mergeSecondHandRecords(result[hitIdx], item);
+    }
+  });
+  return result;
 }
 
 function findMatchingBillForSecondHand(phone, txType = "purchase") {
@@ -3531,6 +3782,7 @@ function findMatchingBillForSecondHand(phone, txType = "purchase") {
     ? window.mcGetAllTransactionsForRecovery()
     : (fb && Array.isArray(fb.transactions) ? fb.transactions : [])) || [];
   const pImei = String(phone?.imei || "").replace(/\D/g, "");
+  const pImei2 = String(phone?.imei2 || "").replace(/\D/g, "");
   const pName = shNormText(phone?.mobileName);
   const pParty = shNormText(txType === "sale" ? phone?.buyerName : phone?.sellerName);
   const pAmt = Math.round(Number(txType === "sale" ? phone?.sellPrice : phone?.price) || 0);
@@ -3542,13 +3794,48 @@ function findMatchingBillForSecondHand(phone, txType = "purchase") {
     if (!looks2nd) return false;
     if (phone?._recoveredFromTxId && tx.id === phone._recoveredFromTxId && txType === "purchase") return true;
     const imeiMatch = notes.match(/IMEI:\s*(\d{10,20})/i);
-    if (pImei.length >= 12 && imeiMatch && imeiMatch[1] === pImei) return true;
+    if (imeiMatch && ((pImei.length >= 12 && imeiMatch[1] === pImei) || (pImei2.length >= 12 && imeiMatch[1] === pImei2))) return true;
     const txItemNorm = shNormText(itemName);
     const txPartyNorm = shNormText(tx.partyName);
     const txAmt = Math.round(Number(tx.totalAmount) || 0);
-    return Boolean(pName && txItemNorm === pName && txPartyNorm === pParty && txAmt === pAmt);
+    return Boolean(pName && txItemNorm === pName && (txPartyNorm === pParty || txAmt === pAmt));
   }) || null;
 }
+
+window.mcFindSecondHandByBill = function (tx) {
+  if (!tx) return null;
+  const notes = String(tx.notes || "");
+  const itemName = String((tx.items && tx.items[0] && tx.items[0].name) || "");
+  const imeiMatch = notes.match(/IMEI:\s*(\d{10,20})/i);
+  const txImei = imeiMatch ? imeiMatch[1] : "";
+  const txModel = shNormText(itemName);
+  const txParty = shNormText(tx.partyName);
+  const list = getSecondHandPhones();
+  return list.find((p) => {
+    const p1 = String(p.imei || "").replace(/\D/g, "");
+    const p2 = String(p.imei2 || "").replace(/\D/g, "");
+    if (txImei.length >= 12 && (p1 === txImei || p2 === txImei)) return true;
+    const pName = shNormText(p.mobileName);
+    const pSeller = shNormText(tx.type === "sale" ? p.buyerName : p.sellerName);
+    return Boolean(txModel && pName === txModel && pSeller && pSeller === txParty);
+  }) || null;
+};
+
+window.mcSyncSecondHandDateFromBill = function (tx, newDmy) {
+  const matched = window.mcFindSecondHandByBill(tx);
+  if (!matched || !newDmy) return false;
+  const list = getSecondHandPhones();
+  const idx = list.findIndex((p) => p.id === matched.id);
+  if (idx === -1) return false;
+  const updated = normalizeSecondHandItem(list[idx]);
+  if (tx.type === "sale") updated.soldDate = newDmy;
+  else updated.date = newDmy;
+  list[idx] = updated;
+  saveSecondHandPhones(list, updated);
+  const shView = document.getElementById("mc-secondhand-view");
+  if (shView && shView.style.display !== "none") renderSecondHandWorkspace();
+  return true;
+};
 
 function extractSecondHandRecordsFromTransactions(txs) {
   if (!Array.isArray(txs) || !txs.length) return [];
@@ -3578,12 +3865,13 @@ function extractSecondHandRecordsFromTransactions(txs) {
 
     const mobileName = rawItemName.replace(/\s*\(2nd\s*hand\)\s*/gi, "").trim() || "2nd Hand Phone";
     const imeiMatch = notes.match(/IMEI:\s*(\d{10,20})/i);
+    const imei2Match = notes.match(/IMEI2:\s*(\d{10,20})/i);
     const imei = imeiMatch ? imeiMatch[1] : "";
+    const imei2 = imei2Match ? imei2Match[1] : "";
     const buyPrice = Math.max(0, Number(tx.totalAmount || firstItemObj?.rate || 0));
     const buyDateDmy = shFormatTxDateDmy(tx.txDate) || shIsoToDisplay(shTodayIso());
     const buyIso = shDateToIso(buyDateDmy);
 
-    // Check if there is a matching 2nd Hand Sale bill
     const matchedSale = saleTxs.find((s) => {
       const sNotes = String(s.notes || "");
       const sImeiMatch = sNotes.match(/IMEI:\s*(\d{10,20})/i);
@@ -3604,6 +3892,7 @@ function extractSecondHandRecordsFromTransactions(txs) {
       sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
       mobileName,
       imei,
+      imei2,
       price: buyPrice,
       buyerName: matchedSale ? String(matchedSale.partyName || "").trim() : "",
       buyerMobile: matchedSale ? String(matchedSale.partyPhone || "").replace(/\D/g, "").slice(0, 10) : "",
@@ -3636,6 +3925,7 @@ function getSecondHandPhones() {
         const loc = localById.get(String(c.id));
         return {
           ...c,
+          imei2: c.imei2 || loc?.imei2 || "",
           sellerDocs: loc?.sellerDocs || c.sellerDocs || { govtId: [], sign: [], bill: [], face: [], form: [] },
           buyerDocs: loc?.buyerDocs || c.buyerDocs || { govtId: [], sign: [], bill: [], face: [], form: [] },
           billPhoto: loc?.billPhoto || c.billPhoto || "",
@@ -3643,7 +3933,6 @@ function getSecondHandPhones() {
           buyerSign: loc?.buyerSign || c.buyerSign || ""
         };
       });
-    // Also keep any local-only records not yet synced up to Firestore (e.g. Father's phone pre-update)
     localList.forEach((loc) => {
       if (!combined.some((c) => shPhoneMatchesKey(c, loc))) {
         combined.push(loc);
@@ -3653,19 +3942,23 @@ function getSecondHandPhones() {
     combined = [...localList];
   }
 
-  // Recover any 2nd Hand phone whose Purchase Bill exists in transactions but is missing from secondHandPhones
   const allTxs = (typeof window.mcGetAllTransactionsForRecovery === "function"
     ? window.mcGetAllTransactionsForRecovery()
     : (fb && Array.isArray(fb.transactions) ? fb.transactions : [])) || [];
   const recovered = extractSecondHandRecordsFromTransactions(allTxs);
   recovered.forEach((rec) => {
-    if (!combined.some((existing) => shPhoneMatchesKey(existing, rec))) {
+    const matchIdx = combined.findIndex((existing) => shPhoneMatchesKey(existing, rec));
+    if (matchIdx === -1) {
       const loc = localById.get(String(rec.id));
-      combined.push(loc ? { ...rec, ...loc, sellerDocs: loc.sellerDocs || rec.sellerDocs, buyerDocs: loc.buyerDocs || rec.buyerDocs } : rec);
+      combined.push(loc ? mergeSecondHandRecords(loc, rec) : rec);
+    } else {
+      combined[matchIdx] = mergeSecondHandRecords(combined[matchIdx], rec);
     }
   });
 
-  // Sort newest purchase date first, then timestamp / id
+  // Guarantee zero duplicates (same IMEI 1/2, same seller + model, or same seller mobile)
+  combined = dedupeSecondHandList(combined);
+
   combined.sort((a, b) => {
     const isoA = shDateToIso(a.date);
     const isoB = shDateToIso(b.date);
@@ -3761,7 +4054,8 @@ function buildSecondHandWhatsAppText(item) {
     "*MOBILE CLINIC — 2ND HAND PHONE RECORD*",
     `📌 *Status:* ${isSold ? "SOLD" : "IN STOCK"}`,
     `📱 *Mobile Model:* ${it.mobileName || "N/A"}`,
-    it.imei ? `🔢 *IMEI:* ${it.imei}` : "",
+    it.imei ? `🔢 *IMEI 1:* ${it.imei}` : "",
+    it.imei2 ? `🔢 *IMEI 2:* ${it.imei2}` : "",
     "",
     `👤 *SELLER DETAILS:*`,
     `• Name: ${it.sellerName || "N/A"}`,
@@ -4275,11 +4569,16 @@ function renderSecondHandWorkspace() {
             style="border:1px solid ${borderCol}; cursor:pointer; width:40px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
         </div>
         <div style="display:flex; gap:6px; align-items:stretch;">
-          <input type="text" id="sh-imei" maxlength="15" inputmode="numeric" placeholder="15-digit IMEI" style="flex:1; min-width:0; font-variant-numeric:tabular-nums;" />
-          <button type="button" onclick="window.mcStartVoiceSearch && window.mcStartVoiceSearch('sh-imei', { digitsOnly: true })" title="Speak IMEI digits" aria-label="Speak IMEI digits"
+          <input type="text" id="sh-imei" maxlength="15" inputmode="numeric" placeholder="IMEI 1 (15 digits)" style="flex:1; min-width:0; font-variant-numeric:tabular-nums;" />
+          <button type="button" onclick="window.mcStartVoiceSearch && window.mcStartVoiceSearch('sh-imei', { digitsOnly: true })" title="Speak IMEI 1 digits" aria-label="Speak IMEI 1 digits"
             style="border:1px solid ${borderCol}; cursor:pointer; width:38px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
-          <button type="button" onclick="window.mcShScanImeiPrompt('form')" title="Scan IMEI number or barcode"
+          <button type="button" onclick="window.mcShScanImeiPrompt('form')" title="Scan IMEI 1 & 2"
             style="border:none; cursor:pointer; padding:0 11px; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; font-size:12px; white-space:nowrap;">📷 Scan</button>
+        </div>
+        <div style="display:flex; gap:6px; align-items:stretch;">
+          <input type="text" id="sh-imei-2" maxlength="15" inputmode="numeric" placeholder="IMEI 2 (auto-fills / optional)" style="flex:1; min-width:0; font-variant-numeric:tabular-nums;" />
+          <button type="button" onclick="window.mcStartVoiceSearch && window.mcStartVoiceSearch('sh-imei-2', { digitsOnly: true })" title="Speak IMEI 2 digits" aria-label="Speak IMEI 2 digits"
+            style="border:1px solid ${borderCol}; cursor:pointer; width:38px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
         </div>
         <div style="display:flex; gap:6px; align-items:stretch;">
           <input type="number" id="sh-buy-price" required placeholder="Buy Price ₹ *" style="flex:1; min-width:0;" />
@@ -4287,7 +4586,7 @@ function renderSecondHandWorkspace() {
             style="border:1px solid ${borderCol}; cursor:pointer; width:40px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
         </div>
         <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
-          Purchase Date (dd/mm/yyyy)
+          Bought Date (when seller sold to you · dd/mm/yyyy)
           <input type="date" id="sh-buy-date" value="${todayIso}" required style="font-size:13px; font-weight:700;" />
         </label>
         <details style="grid-column:1/-1; border:1px dashed ${borderCol}; border-radius:10px; padding:8px 10px;">
@@ -4411,6 +4710,7 @@ function renderSecondHandWorkspace() {
       if (!q) return true;
       return (
         (it.imei || "").toLowerCase().includes(q) ||
+        (it.imei2 || "").toLowerCase().includes(q) ||
         (it.sellerName || "").toLowerCase().includes(q) ||
         (it.buyerName || "").toLowerCase().includes(q) ||
         (it.sellerGovtIdNo || "").toLowerCase().includes(q) ||
@@ -4446,7 +4746,7 @@ function renderSecondHandWorkspace() {
             ${it.buyerGovtIdNo ? `<div style="font-size:10px; color:#059669; font-weight:700;">🪪 ${mcEscapeHtml(it.buyerGovtIdNo)}</div>` : ""}
             ${isSold && it.soldDate ? `<div style="font-size:10.5px; font-weight:700; color:#dc2626; margin-top:2px;">📅 Sold: ${mcEscapeHtml(it.soldDate)}</div>` : ""}
           </td>
-          <td style="padding:8px; font-variant-numeric:tabular-nums;"><strong>${mcEscapeHtml(it.mobileName)}</strong><div style="font-size:11px;">IMEI: ${mcEscapeHtml(it.imei || "—")}</div></td>
+          <td style="padding:8px; font-variant-numeric:tabular-nums;"><strong>${mcEscapeHtml(it.mobileName)}</strong><div style="font-size:11px;">IMEI 1: ${mcEscapeHtml(it.imei || "—")}</div>${it.imei2 ? `<div style="font-size:11px; color:${dark ? "#94a3b8" : "#475569"};">IMEI 2: ${mcEscapeHtml(it.imei2)}</div>` : ""}</td>
           <td style="padding:8px; font-variant-numeric:tabular-nums;">
             <span class="mc-cost-sensitive">Buy: ₹${Number(it.price || 0).toLocaleString("en-IN")}</span>
             ${isSold ? `<br/>Sell: ₹${Number(it.sellPrice || 0).toLocaleString("en-IN")}<br/><strong class="mc-cost-sensitive" style="color:${profit >= 0 ? "#059669" : "#dc2626"};">Profit: ${profit >= 0 ? "+" : ""}₹${profit.toLocaleString("en-IN")}</strong>` : ""}
@@ -4494,6 +4794,7 @@ function renderSecondHandWorkspace() {
     const sellerMobile = (document.getElementById("sh-seller-mobile")?.value || "").replace(/\D/g, "").slice(0, 10);
     const mobileName = document.getElementById("sh-mobile-name").value.trim();
     const imeiVal = document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15);
+    const imei2Val = (document.getElementById("sh-imei-2")?.value || "").replace(/\D/g, "").slice(0, 15);
     const buyPrice = Number(document.getElementById("sh-buy-price").value || 0);
     const buyDateVal = document.getElementById("sh-buy-date")?.value || todayIso;
     const newRecord = {
@@ -4504,15 +4805,33 @@ function renderSecondHandWorkspace() {
       sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
       mobileName,
       imei: imeiVal,
+      imei2: imei2Val && imei2Val !== imeiVal ? imei2Val : "",
       price: buyPrice,
       buyerName: "", buyerMobile: "", buyerGovtIdNo: "",
       buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
       sellPrice: 0, soldDate: "", billPhoto: "", facePhoto: "", buyerSign: ""
     };
+
+    // Block duplicate seller/phone or duplicate IMEI
+    const dupRecord = list.find((ex) => shPhoneMatchesKey(ex, newRecord));
+    if (dupRecord) {
+      const okEdit = typeof window.mcConfirmAction === "function"
+        ? await window.mcConfirmAction(`This phone/seller (${dupRecord.sellerName} · ${dupRecord.mobileName}) is already in 2nd Hand!\n\nOpen the existing record to edit instead of adding a duplicate?`)
+        : confirm(`This phone/seller (${dupRecord.sellerName} · ${dupRecord.mobileName}) already exists. Edit it instead?`);
+      if (okEdit && typeof window.mcEditSecondHandRecord === "function") {
+        mcShFormOpen = false;
+        window.mcEditSecondHandRecord(dupRecord.id);
+      } else {
+        window.mcShowToast?.("Duplicate blocked — same seller/phone or IMEI already exists.", true);
+      }
+      return;
+    }
+
     list.unshift(newRecord);
     saveSecondHandPhones(list, newRecord);
     if (typeof window.mcAutoCreateBillFromExternal === "function") {
       try {
+        const imeiNote = [imeiVal ? `IMEI: ${imeiVal}` : "", newRecord.imei2 ? `IMEI2: ${newRecord.imei2}` : ""].filter(Boolean).join(" · ");
         const savedTx = await window.mcAutoCreateBillFromExternal({
           type: "purchase",
           partyName: sellerName,
@@ -4521,7 +4840,7 @@ function renderSecondHandWorkspace() {
           totalAmount: buyPrice,
           paymentMethod: "Cash",
           txDate: shIsoToDisplay(buyDateVal),
-          notes: `2nd Hand Phone Purchase${imeiVal ? ` · IMEI: ${imeiVal}` : ""}`
+          notes: `2nd Hand Phone Purchase${imeiNote ? ` · ${imeiNote}` : ""}`
         });
         if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
           window.mcShowToast(`Saved & Purchase Bill ${savedTx.billNumber} (${savedTx.txDate}) created`);
@@ -4604,85 +4923,143 @@ function shIsValidImeiLuhn(digits) {
   return sum % 10 === 0;
 }
 
-function shExtractBestImei15(rawText) {
+function shExtractAllImeis(rawText) {
   const txt = String(rawText || "");
-  // Normalize common OCR lookalikes inside IMEI-like digit tokens
-  const norm = txt.replace(/([0-9OoIlSB])[ \-./]+(?=[0-9OoIlSB])/g, "$1");
   const ocrFix = (s) =>
-    s.replace(/[Oo]/g, "0").replace(/[Il|]/g, "1").replace(/S/g, "5").replace(/B/g, "8");
-  const tokenMatches = norm.match(/[0-9OoIl|SB]{15,17}/g) || [];
-  const fixedTokens = tokenMatches.map((t) => ocrFix(t).replace(/\D/g, "")).filter((d) => d.length >= 15);
-  const candidates = [];
-  for (const tok of fixedTokens) {
-    for (let i = 0; i <= tok.length - 15; i++) {
-      candidates.push(tok.slice(i, i + 15));
-    }
+    s
+      .replace(/[OoDdQ]/g, "0")
+      .replace(/[Il|!\]\[]/g, "1")
+      .replace(/[Zz]/g, "2")
+      .replace(/[Ss]/g, "5")
+      .replace(/G/g, "6")
+      .replace(/T/g, "7")
+      .replace(/B/g, "8")
+      .replace(/[qg]/g, "9");
+
+  const norm = txt.replace(/([0-9OoDdQIl|!ZzSsGTBqg])[ \-./:]+(?=[0-9OoDdQIl|!ZzSsGTBqg])/g, "$1");
+  const candidateSet = [];
+  const pushUnique = (val) => {
+    const clean = String(val || "").replace(/\D/g, "");
+    if (clean.length === 15 && !candidateSet.includes(clean)) candidateSet.push(clean);
+  };
+
+  // 1) Explicit 15-digit plain numbers
+  (txt.match(/\b\d{15}\b/g) || []).forEach(pushUnique);
+  // 2) Spaced/OCR-noisy digit tokens per line
+  norm.split(/[\r\n]+/).forEach((line) => {
+    const tokens = line.match(/[0-9OoDdQIl|!ZzSsGTBqg]{15,18}/g) || [];
+    tokens.forEach((tok) => {
+      const fixed = ocrFix(tok).replace(/\D/g, "");
+      for (let i = 0; i <= fixed.length - 15; i++) pushUnique(fixed.slice(i, i + 15));
+    });
+  });
+  // 3) Check Luhn-valid IMEIs first
+  const validLuhn = candidateSet.filter(shIsValidImeiLuhn);
+  if (validLuhn.length > 0) {
+    // Also append any other candidate whose TAC prefix matches (e.g. second SIM slot where 1 OCR digit slipped)
+    const prefixes = new Set(validLuhn.map((v) => v.slice(0, 6)));
+    const extraSameTac = candidateSet.filter((v) => !validLuhn.includes(v) && prefixes.has(v.slice(0, 6)));
+    return [...validLuhn, ...extraSameTac].slice(0, 2);
   }
-  const plainMatches = txt.match(/\d{15}/g) || [];
-  const all = [...plainMatches, ...candidates];
-  const valid = all.find(shIsValidImeiLuhn);
-  if (valid) return valid;
-  if (all.length > 0) return all[0];
-  const digits = ocrFix(txt).replace(/\D/g, "");
-  if (digits.length >= 15) {
+  // 4) Fallback sliding window over digits if no token boundary matched
+  if (candidateSet.length === 0) {
+    const digits = ocrFix(txt).replace(/\D/g, "");
+    const win = [];
     for (let i = 0; i <= digits.length - 15; i++) {
       const sub = digits.slice(i, i + 15);
-      if (shIsValidImeiLuhn(sub)) return sub;
+      if (shIsValidImeiLuhn(sub) && !win.includes(sub)) win.push(sub);
     }
-    return digits.slice(0, 15);
+    if (win.length > 0) return win.slice(0, 2);
+    if (digits.length >= 15) return [digits.slice(0, 15)];
   }
-  return "";
+  return candidateSet.slice(0, 2);
 }
 
-function shCaptureOcrFrameCanvas(video) {
-  const vw = video.videoWidth || 640;
-  const vh = video.videoHeight || 480;
-  // Crop the center horizontal band where the green guide box sits
-  const cw = Math.floor(vw * 0.88);
-  const ch = Math.floor(vh * 0.40);
-  const sx = Math.floor((vw - cw) / 2);
-  const sy = Math.floor((vh - ch) / 2);
-  const canvas = document.createElement("canvas");
-  const scale = Math.min(2, Math.max(1, 900 / Math.max(cw, 1)));
-  canvas.width = Math.round(cw * scale);
-  canvas.height = Math.round(ch * scale);
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(video, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
-  // Light grayscale + contrast enhancement so printed & *#06# screen digits read cleanly
-  try {
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const boosted = Math.max(0, Math.min(255, (g - 128) * 1.45 + 128));
-      d[i] = d[i + 1] = d[i + 2] = boosted;
-    }
-    ctx.putImageData(img, 0, 0);
-  } catch (_) {}
-  return canvas;
+function shExtractBestImei15(rawText) {
+  return shExtractAllImeis(rawText)[0] || "";
+}
+
+function shBuildOcrCanvases(sourceEl) {
+  const vw = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || 640;
+  const vh = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || 480;
+  const isVideo = typeof HTMLVideoElement !== "undefined" && sourceEl instanceof HTMLVideoElement;
+  // Use a taller center box so BOTH IMEI 1 and IMEI 2 fit inside the frame at once
+  const cw = isVideo ? Math.floor(vw * 0.90) : vw;
+  const ch = isVideo ? Math.floor(vh * 0.62) : vh;
+  const sx = isVideo ? Math.floor((vw - cw) / 2) : 0;
+  const sy = isVideo ? Math.floor((vh - ch) / 2) : 0;
+  const scale = Math.min(2.2, Math.max(1, 1000 / Math.max(cw, 1)));
+  const w = Math.round(cw * scale);
+  const h = Math.round(ch * scale);
+
+  const makeCanvas = (mode) => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(sourceEl, sx, sy, cw, ch, 0, 0, w, h);
+    try {
+      const img = ctx.getImageData(0, 0, w, h);
+      const d = img.data;
+      let lumSum = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        lumSum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      }
+      const avgLum = lumSum / Math.max(1, d.length / 4);
+      const thresh = Math.max(70, Math.min(185, avgLum - 12));
+      for (let i = 0; i < d.length; i += 4) {
+        let g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (mode === "contrast") {
+          g = Math.max(0, Math.min(255, (g - 128) * 1.65 + 128));
+        } else if (mode === "invert") {
+          // Dark-mode phone screens (*#06# white digits on black background)
+          g = 255 - g;
+          g = Math.max(0, Math.min(255, (g - 128) * 1.75 + 128));
+        } else if (mode === "threshold") {
+          // Sharp black-on-white for handwritten digits on paper
+          g = g < thresh ? 0 : 255;
+        }
+        d[i] = d[i + 1] = d[i + 2] = g;
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch (_) {}
+    return c;
+  };
+
+  return {
+    standard: makeCanvas("contrast"),
+    inverted: makeCanvas("invert"),
+    handwriting: makeCanvas("threshold")
+  };
 }
 
 window.mcShScanImeiPrompt = async function (targetMode = "form") {
   const old = document.getElementById("mc-live-imei-scanner");
   if (old) old.remove();
   const isSearchTarget = targetMode === "search";
+  const isEditTarget = targetMode === "edit";
 
   const modal = document.createElement("div");
   modal.id = "mc-live-imei-scanner";
   modal.style.cssText = "position:fixed; inset:0; z-index:10260; background:rgba(9,13,22,0.92); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; color:#fff;";
   modal.innerHTML = `
-    <div style="width:100%; max-width:400px; background:#111827; border:1px solid #334155; border-radius:16px; padding:16px; text-align:center;">
+    <div style="width:100%; max-width:420px; background:#111827; border:1px solid #334155; border-radius:16px; padding:16px; text-align:center;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <strong style="font-size:15px;">📷 Scan IMEI Number ${isSearchTarget ? "(Search)" : "(Auto-Fill)"}</strong>
+        <strong style="font-size:15px;">📷 Scan IMEI ${isSearchTarget ? "(Search)" : "1 & 2 (Auto-Fill)"}</strong>
         <button type="button" id="mc-close-scanner" style="border:none; background:#1e293b; color:#fff; width:32px; height:32px; border-radius:8px; font-weight:800; cursor:pointer;">✕</button>
       </div>
-      <div id="mc-sh-reader-wrap" style="position:relative; width:100%; min-height:220px; border-radius:12px; overflow:hidden; background:#000; margin-bottom:10px;">
-        <video id="mc-scanner-video" autoplay playsinline muted style="width:100%; height:220px; object-fit:cover; display:block;"></video>
-        <div style="position:absolute; inset:30% 6%; border:2px dashed #10b981; border-radius:8px; pointer-events:none; box-shadow:0 0 0 9999px rgba(0,0,0,0.28);"></div>
+      <div id="mc-sh-reader-wrap" style="position:relative; width:100%; min-height:240px; border-radius:12px; overflow:hidden; background:#000; margin-bottom:10px;">
+        <video id="mc-scanner-video" autoplay playsinline muted style="width:100%; height:240px; object-fit:cover; display:block;"></video>
+        <div style="position:absolute; inset:19% 5%; border:2px dashed #10b981; border-radius:10px; pointer-events:none; box-shadow:0 0 0 9999px rgba(0,0,0,0.32);"></div>
       </div>
-      <div id="mc-scanner-status" style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">Point camera at printed 15-digit IMEI number or barcode...</div>
+      <div id="mc-detected-imeis-bar" style="display:none; gap:6px; flex-direction:column; margin-bottom:10px; padding:8px 10px; border-radius:10px; background:#0f172a; border:1px solid #10b981; text-align:left;">
+        <div id="mc-det-1" style="font-size:12px; font-weight:800; color:#34d399; font-variant-numeric:tabular-nums;"></div>
+        <div id="mc-det-2" style="font-size:12px; font-weight:800; color:#38bdf8; font-variant-numeric:tabular-nums;"></div>
+        <button type="button" id="mc-use-detected-btn" style="margin-top:4px; min-height:36px; border:none; border-radius:8px; background:#059669; color:#fff; font-weight:800; font-size:12.5px; cursor:pointer;">✅ Use Detected IMEI(s)</button>
+      </div>
+      <div id="mc-scanner-status" style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">Point camera at box label, *#06# screen (light/dark), or neat handwritten digits...</div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-        <button type="button" id="mc-sh-ocr-now-btn" style="min-height:40px; border:none; border-radius:10px; background:#1d4ed8; color:#fff; font-size:12.5px; font-weight:800; cursor:pointer;">🔢 Read Number Now</button>
+        <button type="button" id="mc-sh-ocr-now-btn" style="min-height:40px; border:none; border-radius:10px; background:#1d4ed8; color:#fff; font-size:12.5px; font-weight:800; cursor:pointer;">🔢 Read Now</button>
         <label style="display:flex; align-items:center; justify-content:center; gap:5px; min-height:40px; border-radius:10px; background:#0f766e; color:#fff; font-size:12.5px; font-weight:700; cursor:pointer;">
           🖼️ From Photo
           <input type="file" id="mc-sh-scan-photo" accept="image/*" style="display:none;" />
@@ -4700,6 +5077,7 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
   let ocrBusy = false;
   let detectTimer = null;
   let ocrTimer = null;
+  const detectedImeis = [];
 
   const stopAll = async () => {
     scanning = false;
@@ -4711,69 +5089,124 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
     }
   };
 
-  const applyImei = async (raw) => {
-    const cleaned15 = shExtractBestImei15(raw) || String(raw || "").replace(/\D/g, "").slice(0, 15);
-    if (!cleaned15) return;
+  const highlightInput = (el) => {
+    if (!el) return;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.style.borderColor = "#059669";
+    el.style.boxShadow = "0 0 0 3px rgba(5,150,105,0.22)";
+    setTimeout(() => { el.style.borderColor = ""; el.style.boxShadow = ""; }, 1800);
+  };
+
+  const applyImeisList = async (imeisArr) => {
+    const clean = (Array.isArray(imeisArr) ? imeisArr : [imeisArr])
+      .map((x) => String(x || "").replace(/\D/g, "").slice(0, 15))
+      .filter((x) => x.length >= 12);
+    const unique = Array.from(new Set(clean)).slice(0, 2);
+    if (!unique.length) return;
     await stopAll();
     modal.remove();
 
-    const targetId = isSearchTarget ? "mc-sh-search" : "sh-imei";
-    const targetInput = document.getElementById(targetId) || document.getElementById("sh-imei");
-    if (targetInput) {
-      targetInput.value = cleaned15;
-      targetInput.dispatchEvent(new Event("input", { bubbles: true }));
-      targetInput.dispatchEvent(new Event("change", { bubbles: true }));
-      targetInput.focus();
-      targetInput.style.borderColor = "#059669";
-      targetInput.style.boxShadow = "0 0 0 3px rgba(5,150,105,0.22)";
-      setTimeout(() => {
-        targetInput.style.borderColor = "";
-        targetInput.style.boxShadow = "";
-      }, 1800);
+    if (isSearchTarget) {
+      const sInp = document.getElementById("mc-sh-search");
+      if (sInp) { sInp.value = unique[0]; highlightInput(sInp); }
+      window.mcShowToast?.(`✅ Searching IMEI ${unique[0]}`);
+      return;
     }
-    window.mcShowToast(`✅ IMEI ${cleaned15} filled!`);
+
+    const id1 = isEditTarget ? "msh-ed-imei" : "sh-imei";
+    const id2 = isEditTarget ? "msh-ed-imei-2" : "sh-imei-2";
+    const inp1 = document.getElementById(id1);
+    const inp2 = document.getElementById(id2);
+    if (inp1) { inp1.value = unique[0]; highlightInput(inp1); }
+    if (unique[1] && inp2) { inp2.value = unique[1]; highlightInput(inp2); }
+    window.mcShowToast?.(
+      unique.length >= 2
+        ? `✅ Filled IMEI 1 (${unique[0]}) & IMEI 2 (${unique[1]})`
+        : `✅ Filled IMEI 1 (${unique[0]})`
+    );
   };
 
-  const readNumberFromVideo = async (isManual = false) => {
-    const video = document.getElementById("mc-scanner-video");
+  const registerFoundImeis = async (foundArr) => {
+    let added = false;
+    for (const im of foundArr) {
+      if (im && im.length === 15 && !detectedImeis.includes(im) && detectedImeis.length < 2) {
+        detectedImeis.push(im);
+        added = true;
+      }
+    }
+    if (!added) return;
+    // In search mode, close immediately on first IMEI
+    if (isSearchTarget) {
+      await applyImeisList(detectedImeis);
+      return;
+    }
+    const bar = document.getElementById("mc-detected-imeis-bar");
+    const d1 = document.getElementById("mc-det-1");
+    const d2 = document.getElementById("mc-det-2");
+    if (bar) bar.style.display = "flex";
+    if (d1) d1.textContent = detectedImeis[0] ? `IMEI 1: ${detectedImeis[0]}${shIsValidImeiLuhn(detectedImeis[0]) ? " ✓" : " (verify)"}` : "";
+    if (d2) d2.textContent = detectedImeis[1] ? `IMEI 2: ${detectedImeis[1]}${shIsValidImeiLuhn(detectedImeis[1]) ? " ✓" : " (verify)"}` : "IMEI 2: scanning... (or tap Use Detected if only 1)";
+    // Auto-complete cleanly once BOTH IMEIs are captured
+    if (detectedImeis.length >= 2) {
+      await applyImeisList(detectedImeis);
+    }
+  };
+
+  const readNumbersFromSource = async (sourceEl, isManual = false) => {
     const statusEl = document.getElementById("mc-scanner-status");
-    if (!video || !scanning || ocrBusy || video.readyState < 2) return;
+    if (!sourceEl || !scanning || ocrBusy) return;
     if (!window.Tesseract) {
       if (isManual && statusEl) statusEl.textContent = "Text reader loading — try photo upload or type below.";
       return;
     }
     ocrBusy = true;
     try {
-      if (isManual && statusEl) statusEl.textContent = "Reading printed IMEI digits...";
-      const canvas = shCaptureOcrFrameCanvas(video);
-      const { data } = await window.Tesseract.recognize(canvas, "eng", {
-        tessedit_char_whitelist: "0123456789IMEI :-/",
-      });
-      const imei = shExtractBestImei15(data?.text || "");
-      if (imei && imei.length === 15) {
-        await applyImei(imei);
-        return;
+      if (isManual && statusEl) statusEl.textContent = "Scanning standard, dark-mode & handwriting modes...";
+      const canvases = shBuildOcrCanvases(sourceEl);
+      const passes = isManual ? [canvases.standard, canvases.inverted, canvases.handwriting] : [canvases.standard, canvases.inverted];
+      for (const cv of passes) {
+        if (!scanning) break;
+        const { data } = await window.Tesseract.recognize(cv, "eng", {
+          tessedit_char_whitelist: "0123456789IMEI :-/"
+        });
+        const found = shExtractAllImeis(data?.text || "");
+        if (found.length) {
+          await registerFoundImeis(found);
+          if (detectedImeis.length >= 2 || !scanning) return;
+        }
       }
-      if (isManual && statusEl) statusEl.textContent = "Hold steady close to the 15-digit IMEI and tap Read Number Now again.";
+      if (isManual && statusEl && scanning) {
+        statusEl.textContent = detectedImeis.length === 1
+          ? "Found IMEI 1! Tap 'Use Detected IMEI(s)' or show IMEI 2 clearly."
+          : "Hold steady close to the 15-digit IMEI(s) and tap Read Now again.";
+      }
     } catch (_) {
-      if (isManual && statusEl) statusEl.textContent = "Could not read digits yet. Hold steady or upload a photo.";
+      if (isManual && statusEl) statusEl.textContent = "Could not read digits yet. Hold steady or upload a clear photo.";
     } finally {
       ocrBusy = false;
     }
   };
 
-  document.getElementById("mc-close-scanner").onclick = async () => {
-    await stopAll();
-    modal.remove();
+  document.getElementById("mc-close-scanner").onclick = async () => { await stopAll(); modal.remove(); };
+  document.getElementById("mc-scanner-apply").onclick = () => {
+    const v = document.getElementById("mc-scanner-manual").value;
+    applyImeisList(shExtractAllImeis(v).length ? shExtractAllImeis(v) : [v]);
   };
-  document.getElementById("mc-scanner-apply").onclick = () => applyImei(document.getElementById("mc-scanner-manual").value);
-  document.getElementById("mc-sh-ocr-now-btn").onclick = () => readNumberFromVideo(true);
+  document.getElementById("mc-use-detected-btn").onclick = () => applyImeisList(detectedImeis);
+  document.getElementById("mc-sh-ocr-now-btn").onclick = () => {
+    const video = document.getElementById("mc-scanner-video");
+    if (video && video.readyState >= 2) void readNumbersFromSource(video, true);
+  };
 
   document.getElementById("mc-sh-scan-photo").onchange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const statusEl = document.getElementById("mc-scanner-status");
-    statusEl.textContent = "Reading IMEI from photo...";
+    statusEl.textContent = "Reading IMEI 1 & 2 from photo...";
+    const foundPhoto = [];
+    const pushF = (arr) => arr.forEach((im) => { if (im && im.length === 15 && !foundPhoto.includes(im) && foundPhoto.length < 2) foundPhoto.push(im); });
+
     const safeDetector = typeof window.mcGetSafeBarcodeDetector === "function"
       ? await window.mcGetSafeBarcodeDetector()
       : null;
@@ -4781,26 +5214,33 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
       try {
         const bmp = await createImageBitmap(file);
         const codes = await safeDetector.detect(bmp);
-        for (const c of codes) {
-          const imei = shExtractBestImei15(c.rawValue);
-          if (imei && imei.length === 15) { await applyImei(imei); return; }
+        for (const c of codes) pushF(shExtractAllImeis(c.rawValue));
+      } catch (_) {}
+    }
+    if (foundPhoto.length < 2 && typeof window.mcDecodeFileWithHtml5Qrcode === "function") {
+      const decoded = await window.mcDecodeFileWithHtml5Qrcode(file);
+      if (decoded) pushF(shExtractAllImeis(decoded));
+    }
+    if (foundPhoto.length < 2 && window.Tesseract) {
+      try {
+        statusEl.textContent = "Reading screen / printed / handwritten digits...";
+        const bmp = await createImageBitmap(file);
+        const canvases = shBuildOcrCanvases(bmp);
+        for (const cv of [canvases.standard, canvases.inverted, canvases.handwriting]) {
+          const { data } = await window.Tesseract.recognize(cv, "eng");
+          pushF(shExtractAllImeis(data?.text || ""));
+          if (foundPhoto.length >= 2) break;
+        }
+        // Raw file fallback
+        if (!foundPhoto.length) {
+          const { data } = await window.Tesseract.recognize(file, "eng");
+          pushF(shExtractAllImeis(data?.text || ""));
         }
       } catch (_) {}
     }
-    if (typeof window.mcDecodeFileWithHtml5Qrcode === "function") {
-      const decoded = await window.mcDecodeFileWithHtml5Qrcode(file);
-      if (decoded) {
-        const imei = shExtractBestImei15(decoded);
-        if (imei && imei.length === 15) { await applyImei(imei); return; }
-      }
-    }
-    if (window.Tesseract) {
-      try {
-        statusEl.textContent = "Reading printed 15-digit number...";
-        const { data } = await window.Tesseract.recognize(file, "eng");
-        const imei = shExtractBestImei15(data?.text || "");
-        if (imei && imei.length === 15) { await applyImei(imei); return; }
-      } catch (_) {}
+    if (foundPhoto.length) {
+      await applyImeisList(foundPhoto);
+      return;
     }
     statusEl.textContent = "Could not detect a 15-digit IMEI in that photo. Crop tightly to the number or type below.";
     e.target.value = "";
@@ -4816,7 +5256,6 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
       video.srcObject = stream;
       await video.play();
 
-      // 1) Fast live barcode pass when supported
       const safeLiveDetector = typeof window.mcGetSafeBarcodeDetector === "function"
         ? await window.mcGetSafeBarcodeDetector()
         : null;
@@ -4826,24 +5265,22 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
           try {
             if (video.readyState >= 2) {
               const codes = await safeLiveDetector.detect(video);
-              for (const c of codes) {
-                const imei = shExtractBestImei15(c.rawValue);
-                if (imei && imei.length === 15) { await applyImei(imei); return; }
-              }
+              const found = [];
+              for (const c of codes) shExtractAllImeis(c.rawValue).forEach((x) => { if (!found.includes(x)) found.push(x); });
+              if (found.length) await registerFoundImeis(found);
             }
           } catch (_) {}
-          if (scanning) detectTimer = setTimeout(tickBarcode, 180);
+          if (scanning) detectTimer = setTimeout(tickBarcode, 220);
         };
-        detectTimer = setTimeout(tickBarcode, 220);
+        detectTimer = setTimeout(tickBarcode, 240);
       }
 
-      // 2) Live printed-number OCR pass (works WITHOUT any barcode!)
       const tickOcr = async () => {
         if (!scanning) return;
-        await readNumberFromVideo(false);
-        if (scanning) ocrTimer = setTimeout(tickOcr, 1600);
+        if (video.readyState >= 2) await readNumbersFromSource(video, false);
+        if (scanning) ocrTimer = setTimeout(tickOcr, 1800);
       };
-      ocrTimer = setTimeout(tickOcr, 1100);
+      ocrTimer = setTimeout(tickOcr, 1200);
     } else {
       document.getElementById("mc-scanner-status").textContent = "Camera unavailable — upload a photo or type 15-digit IMEI below.";
     }
@@ -4945,13 +5382,20 @@ window.mcEditSecondHandRecord = function (id) {
       </label>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
         <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
-          15-digit IMEI
-          <input type="text" id="msh-ed-imei" maxlength="15" inputmode="numeric" value="${mcEscapeHtml(item.imei || "")}" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600;" />
+          IMEI 1 (15 digits)
+          <input type="text" id="msh-ed-imei" maxlength="15" inputmode="numeric" value="${mcEscapeHtml(item.imei || "")}" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600; font-variant-numeric:tabular-nums;" />
         </label>
         <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+          IMEI 2 (Optional)
+          <input type="text" id="msh-ed-imei-2" maxlength="15" inputmode="numeric" value="${mcEscapeHtml(item.imei2 || "")}" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600; font-variant-numeric:tabular-nums;" />
+        </label>
+      </div>
+      <div style="display:flex; gap:8px; align-items:flex-end;">
+        <label style="flex:1; display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
           Buy Price (₹)
           <input type="number" id="msh-ed-price" value="${Number(item.price || 0)}" min="0" required style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:700;" />
         </label>
+        <button type="button" onclick="window.mcShScanImeiPrompt('edit')" style="height:38px; padding:0 12px; border:none; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; font-size:12px; cursor:pointer; white-space:nowrap;">📷 Scan IMEIs</button>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
         <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
@@ -4981,11 +5425,14 @@ window.mcEditSecondHandRecord = function (id) {
   document.getElementById("mc-sh-edit-form").onsubmit = async (e) => {
     e.preventDefault();
     const newBuyDmy = shIsoToDisplay(document.getElementById("msh-ed-buy-date").value);
+    const edImei1 = document.getElementById("msh-ed-imei").value.replace(/\D/g, "").slice(0, 15);
+    const edImei2Raw = (document.getElementById("msh-ed-imei-2")?.value || "").replace(/\D/g, "").slice(0, 15);
     const updated = {
       ...item,
       date: newBuyDmy,
       mobileName: document.getElementById("msh-ed-model").value.trim() || item.mobileName,
-      imei: document.getElementById("msh-ed-imei").value.replace(/\D/g, "").slice(0, 15),
+      imei: edImei1,
+      imei2: edImei2Raw && edImei2Raw !== edImei1 ? edImei2Raw : "",
       price: Math.max(0, Number(document.getElementById("msh-ed-price").value) || 0),
       sellerName: document.getElementById("msh-ed-seller").value.trim() || "Walk-in Seller",
       sellerMobile: document.getElementById("msh-ed-seller-mob").value.replace(/\D/g, "").slice(0, 10)
@@ -5552,7 +5999,7 @@ function initApp() {
 
     const onlyOwnNodes = mutations.every((m) => {
       const target = m.target instanceof Element ? m.target : m.target.parentElement;
-      return target && target.closest("#mc-app-dock, #mc-sections-hub, #mc-section-bar, #mc-quick-sell-modal, #mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-toast-banner");
+      return target && target.closest("#mc-app-dock, #mc-sections-hub, #mc-section-bar, #mc-quick-sell-modal, #mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-toast-banner, [data-mc-indian-wrap]");
     });
     if (onlyOwnNodes) return;
 
@@ -5641,12 +6088,46 @@ function initApp() {
         }
       }
 
+      // 2b) One-time Admin-only cloud duplicate cleanup so existing duplicate 2nd Hand docs are purged
+      if (fbState.roleResolved && fbState.isAdmin && !window._mcShDeduped && shArr.length > 1 && typeof window.mcFirebase.deleteSecondHandPhone === "function") {
+        window._mcShDeduped = true;
+        const keepers = [];
+        const dupIdsToDelete = [];
+        const sortedForKeep = [...shArr].sort((a, b) => {
+          const aRec = String(a.id || "").startsWith("sh_tx_") ? 1 : 0;
+          const bRec = String(b.id || "").startsWith("sh_tx_") ? 1 : 0;
+          if (aRec !== bRec) return aRec - bRec;
+          const aRich = (a.imei ? 2 : 0) + (a.imei2 ? 1 : 0) + (a.sellerMobile ? 1 : 0) + (a.status === "SOLD" ? 2 : 0);
+          const bRich = (b.imei ? 2 : 0) + (b.imei2 ? 1 : 0) + (b.sellerMobile ? 1 : 0) + (b.status === "SOLD" ? 2 : 0);
+          return bRich - aRich;
+        });
+        sortedForKeep.forEach((docItem) => {
+          const matchIdx = keepers.findIndex((k) => shPhoneMatchesKey(k, docItem));
+          if (matchIdx === -1) {
+            keepers.push(docItem);
+          } else {
+            keepers[matchIdx] = mergeSecondHandRecords(keepers[matchIdx], docItem);
+            if (docItem.id && docItem.id !== keepers[matchIdx].id) {
+              dupIdsToDelete.push(docItem.id);
+            }
+          }
+        });
+        if (dupIdsToDelete.length > 0) {
+          setTimeout(() => {
+            dupIdsToDelete.forEach((did) => {
+              addShDeletedId(did);
+              void window.mcFirebase.deleteSecondHandPhone(did).catch(() => {});
+            });
+          }, 900);
+        }
+      }
+
       // 3) Live update 2nd Hand Phones view when another phone adds/sells/deletes or bills load
       const tx2ndSig = (Array.isArray(fbState.transactions) ? fbState.transactions : [])
         .filter((t) => /2nd\s*hand/i.test(String(t?.notes || "")) || /2nd\s*hand/i.test(String(t?.items?.[0]?.name || "")))
         .map((t) => `${t.id}:${t.txDate}`)
         .join(",");
-      const shSig = shArr.map((p) => `${p.id}:${p.status}:${p.date}:${p.sellPrice}:${p.soldDate}:${p.mobileName}:${p.price}`).join("|") + "||" + tx2ndSig;
+      const shSig = shArr.map((p) => `${p.id}:${p.status}:${p.date}:${p.imei}:${p.imei2 || ""}:${p.sellPrice}:${p.soldDate}:${p.mobileName}:${p.price}`).join("|") + "||" + tx2ndSig;
       if (shSig !== lastShSig) {
         lastShSig = shSig;
         const shView = document.getElementById("mc-secondhand-view");

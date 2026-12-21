@@ -945,7 +945,9 @@ function buildCustomerWhatsAppSummaryText(customerName, meta = {}, docTypeLabel 
   const totalPrice = meta.totalPrice || entry.total_price || 0;
   const currentDue = meta.currentDue !== undefined ? meta.currentDue : 0;
   const regKist = meta.regularKist || entry.regular_kist || 0;
-  const pDate = meta.dateStr || entry.purchase_date || new Date().toLocaleDateString("en-IN");
+  const _n1 = new Date();
+  const _d1 = `${String(_n1.getDate()).padStart(2, "0")}/${String(_n1.getMonth() + 1).padStart(2, "0")}/${_n1.getFullYear()}`;
+  const pDate = meta.dateStr || entry.purchase_date || _d1;
   const suffix = getKistOrdinalSuffix(entry.due_day);
 
   return [
@@ -1333,7 +1335,7 @@ function wireNewKhataFormMandatoryAgreement() {
       itemName: inputs.find((i) => (i.placeholder || "").toLowerCase().includes("phone") || (i.placeholder || "").toLowerCase().includes("item"))?.value.trim() || "Mobile / Item",
       imei: inputs.find((i) => (i.placeholder || "").toLowerCase().includes("imei"))?.value.trim() || "",
       itemPrice: inputs.find((i) => (i.placeholder || "").toLowerCase().includes("cash price") || (i.placeholder || "").toLowerCase().includes("price"))?.value.trim() || "0",
-      purchaseDate: new Date().toLocaleDateString("en-IN"),
+      purchaseDate: (() => { const n = new Date(); return `${String(n.getDate()).padStart(2, "0")}/${String(n.getMonth() + 1).padStart(2, "0")}/${n.getFullYear()}`; })(),
       onSignedPng: (pngDataUrl) => {
         pendingFormPng = pngDataUrl;
         const badge = document.getElementById("mc-form-signed-badge");
@@ -1383,7 +1385,7 @@ function wireNewKhataFormMandatoryAgreement() {
         imei: imeiVal || existing.imei,
         item_name: itemName,
         total_price: cashPrice,
-        purchase_date: new Date().toLocaleDateString("en-IN"),
+        purchase_date: (() => { const n = new Date(); return `${String(n.getDate()).padStart(2, "0")}/${String(n.getMonth() + 1).padStart(2, "0")}/${n.getFullYear()}`; })(),
         form_photos: [...existing.form_photos, pendingFormPng],
         person_photos: [...existing.person_photos, ...pendingPersonPhotos],
         govt_id_photos: [...existing.govt_id_photos, ...pendingGovtIdPhotos]
@@ -1662,7 +1664,7 @@ window.openFullKistPassbookModal = function (customerName, meta = {}, activeTab 
           itemName,
           imei: mergedMeta.imei || "",
           itemPrice: String(currentDue || entry.total_price || 0),
-          purchaseDate: entry.purchase_date || new Date().toLocaleDateString("en-IN"),
+          purchaseDate: entry.purchase_date || (() => { const n = new Date(); return `${String(n.getDate()).padStart(2, "0")}/${String(n.getMonth() + 1).padStart(2, "0")}/${n.getFullYear()}`; })(),
           onSignedPng: (png) => {
             const latest = getKistVaultEntry(customerName);
             saveKistVaultEntry(customerName, { form_photos: [...latest.form_photos, png] });

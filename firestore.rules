@@ -127,7 +127,7 @@ service cloud.firestore {
 
     function isValidSecondHandPhone(data, phoneId) {
       return data.keys().hasAll(['id', 'status', 'date', 'mobileName', 'price', 'sellPrice', 'ownerUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'status', 'date', 'soldDate', 'sellerName', 'sellerMobile', 'sellerGovtIdNo', 'mobileName', 'imei', 'price', 'buyerName', 'buyerMobile', 'buyerGovtIdNo', 'sellPrice', 'updatedByEmail', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'status', 'date', 'soldDate', 'sellerName', 'sellerMobile', 'sellerGovtIdNo', 'mobileName', 'imei', 'imei2', 'price', 'buyerName', 'buyerMobile', 'buyerGovtIdNo', 'sellPrice', 'updatedByEmail', 'ownerUid', 'createdAt', 'updatedAt'])
         && isValidId(data.id) && data.id == phoneId
         && data.status in ['IN_STOCK', 'SOLD']
         && isBoundedString(data.date, 20)
@@ -137,6 +137,7 @@ service cloud.firestore {
         && (!('sellerGovtIdNo' in data) || isBoundedString(data.sellerGovtIdNo, 80))
         && data.mobileName is string && data.mobileName.size() >= 1 && data.mobileName.size() <= 160
         && (!('imei' in data) || isBoundedString(data.imei, 25))
+        && (!('imei2' in data) || isBoundedString(data.imei2, 20))
         && data.price is number && data.price >= 0 && data.price <= 100000000
         && (!('buyerName' in data) || isBoundedString(data.buyerName, 120))
         && (!('buyerMobile' in data) || isBoundedString(data.buyerMobile, 20))
@@ -345,7 +346,7 @@ service cloud.firestore {
         && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
         && (isAdmin() || isRegisteredWorker())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'date', 'soldDate', 'sellerName', 'sellerMobile', 'sellerGovtIdNo', 'mobileName', 'imei', 'price', 'buyerName', 'buyerMobile', 'buyerGovtIdNo', 'sellPrice', 'updatedByEmail', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'date', 'soldDate', 'sellerName', 'sellerMobile', 'sellerGovtIdNo', 'mobileName', 'imei', 'imei2', 'price', 'buyerName', 'buyerMobile', 'buyerGovtIdNo', 'sellPrice', 'updatedByEmail', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(phoneId);
     }

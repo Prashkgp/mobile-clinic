@@ -1900,7 +1900,8 @@
       const paymentMethod = document.getElementById("mc-petty-mode").value || "Cash";
       const isoDate = document.getElementById("mc-petty-date").value || todayIso;
       const [yy, mm, dd] = isoDate.split("-");
-      const txDate = dd && mm && yy ? `${dd}/${mm}/${yy}` : new Date().toLocaleDateString("en-IN");
+      const _dn = new Date();
+      const txDate = dd && mm && yy ? `${dd.padStart(2, "0")}/${mm.padStart(2, "0")}/${yy}` : `${String(_dn.getDate()).padStart(2, "0")}/${String(_dn.getMonth() + 1).padStart(2, "0")}/${_dn.getFullYear()}`;
       const extraNote = document.getElementById("mc-petty-note").value.trim();
       if (!partyName || amt <= 0) {
         toast("Enter a name and valid amount.", true);
@@ -2390,7 +2391,13 @@
                                 ${dueInfo.isUdhar ? `<span style="font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:#fee2e2; color:#b91c1c;">DUE ${fmtInr(dueInfo.due)}</span>` : ""}
                               </div>
                               <div style="font-size:12px; color:${mutedCol}; margin-top:2px;">
-                                ${esc(tx.billNumber)} · ${esc(tx.txDate)} · ${esc(tx.paymentMethod)}${tx.upiRef ? ` · Ref ${esc(tx.upiRef)}` : ""}
+                                ${(() => {
+                                  const is2ndPur = isPur && (/2nd\s*hand/i.test(String(tx.notes || "")) || /2nd\s*hand/i.test(itemsSummary));
+                                  const linkedSh = is2ndPur && typeof window.mcFindSecondHandByBill === "function" ? window.mcFindSecondHandByBill(tx) : null;
+                                  const displayDate = linkedSh?.date ? linkedSh.date : tx.txDate;
+                                  const dateLbl = is2ndPur ? `Bought: ${esc(displayDate)}` : esc(displayDate);
+                                  return `${esc(tx.billNumber)} · ${dateLbl} · ${esc(tx.paymentMethod)}${tx.upiRef ? ` · Ref ${esc(tx.upiRef)}` : ""}`;
+                                })()}
                               </div>
                               <div style="font-size:12px; margin-top:3px; color:${dark ? "#cbd5e1" : "#334155"};">${esc(itemsSummary)}${esc(moreCount)}</div>
                             </div>
@@ -2679,7 +2686,8 @@
 
       const totalAmount = items.reduce((s, it) => s + it.total, 0);
       const billNumber = generateBillNumber(activeBillMode);
-      const txDate = new Date().toLocaleDateString("en-IN");
+      const _dn2 = new Date();
+      const txDate = `${String(_dn2.getDate()).padStart(2, "0")}/${String(_dn2.getMonth() + 1).padStart(2, "0")}/${_dn2.getFullYear()}`;
 
       if (activeBillMode === "purchase" && typeof window.saveCustomSalerName === "function") {
         try {
@@ -2771,8 +2779,25 @@
               Mobile Clinic · ${isPur ? "Purchase Voucher" : "Sale Bill"}
             </div>
             <h3 style="margin:3px 0 2px; font-size:18px; font-weight:700; letter-spacing:-0.015em;">${esc(tx.partyName)}</h3>
-            <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; line-height:1.4;">
-              ${esc(tx.billNumber)} · ${esc(tx.txDate)}${tx.partyPhone ? ` · ${esc(tx.partyPhone)}` : ""}
+            <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; line-height:1.45; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+              ${(() => {
+                const notesStr = String(tx.notes || "");
+                const firstItemStr = String((tx.items && tx.items[0] && tx.items[0].name) || "");
+                const is2ndTx = /2nd\s*hand/i.test(notesStr) || /2nd\s*hand/i.test(firstItemStr);
+                const linkedSh = is2ndTx && typeof window.mcFindSecondHandByBill === "function" ? window.mcFindSecondHandByBill(tx) : null;
+                const shownDate = is2ndTx && linkedSh
+                  ? (isPur ? (linkedSh.date || tx.txDate) : (linkedSh.soldDate || tx.txDate))
+                  : tx.txDate;
+                const datePrefix = is2ndTx ? (isPur ? "Bought: " : "Sold: ") : "";
+                const canEditDate = window.mcIsShopAdmin?.() !== false && perms.canDelete;
+                return `<span>${esc(tx.billNumber)} · <strong id="mc-tx-shown-date" style="color:${is2ndTx && isPur ? "#b45309" : "inherit"};">${datePrefix}${esc(shownDate)}</strong>${tx.partyPhone ? ` · ${esc(tx.partyPhone)}` : ""}</span>
+                  ${canEditDate ? `<button type="button" id="mc-tx-edit-date-btn" style="border:1px solid ${borderCol}; background:${subBg}; color:#0f766e; font-size:11px; font-weight:800; padding:2px 8px; border-radius:7px; cursor:pointer;">Edit Date</button>` : ""}`;
+              })()}
+            </div>
+            <div id="mc-tx-edit-date-row" style="display:none; margin-top:7px; gap:6px; align-items:center; flex-wrap:wrap;">
+              <input type="date" id="mc-tx-edit-date-input" style="flex:1 1 140px; min-height:36px; padding:6px 10px; border-radius:9px; border:1.5px solid #0f766e; background:${subBg}; color:inherit; font-size:12.5px; font-weight:700;" />
+              <button type="button" id="mc-tx-save-date-btn" style="min-height:36px; padding:6px 12px; border-radius:9px; border:none; background:#0f766e; color:#fff; font-size:12px; font-weight:800; cursor:pointer;">Save Date</button>
+              <button type="button" id="mc-tx-cancel-date-btn" style="min-height:36px; padding:6px 10px; border-radius:9px; border:1px solid ${borderCol}; background:transparent; color:inherit; font-size:12px; font-weight:700; cursor:pointer;">Cancel</button>
             </div>
           </div>
           <button type="button" onclick="this.closest('#mc-tx-detail-modal').remove()" aria-label="Close"
@@ -2863,6 +2888,67 @@
     modal.addEventListener("click", (e) => {
       if (e.target === modal) modal.remove();
     });
+
+    const editDateBtn = document.getElementById("mc-tx-edit-date-btn");
+    const editDateRow = document.getElementById("mc-tx-edit-date-row");
+    const editDateInp = document.getElementById("mc-tx-edit-date-input");
+    const saveDateBtn = document.getElementById("mc-tx-save-date-btn");
+    const cancelDateBtn = document.getElementById("mc-tx-cancel-date-btn");
+    if (editDateBtn && editDateRow && editDateInp) {
+      const toIso = (dmy) => {
+        const s = String(dmy || "").trim();
+        const m1 = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m1) return `${m1[1]}-${m1[2]}-${m1[3]}`;
+        const m2 = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+        if (m2) return `${m2[3]}-${m2[2].padStart(2, "0")}-${m2[1].padStart(2, "0")}`;
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
+      const is2ndTx = /2nd\s*hand/i.test(String(tx.notes || "")) || /2nd\s*hand/i.test(String((tx.items && tx.items[0] && tx.items[0].name) || ""));
+      const linkedSh = is2ndTx && typeof window.mcFindSecondHandByBill === "function" ? window.mcFindSecondHandByBill(tx) : null;
+      const curDmy = is2ndTx && linkedSh ? (isPur ? (linkedSh.date || tx.txDate) : (linkedSh.soldDate || tx.txDate)) : tx.txDate;
+      editDateInp.value = toIso(curDmy);
+      editDateBtn.onclick = () => {
+        editDateRow.style.display = "flex";
+        editDateBtn.style.display = "none";
+      };
+      if (cancelDateBtn) {
+        cancelDateBtn.onclick = () => {
+          editDateRow.style.display = "none";
+          editDateBtn.style.display = "";
+        };
+      }
+      if (saveDateBtn) {
+        saveDateBtn.onclick = async () => {
+          const val = editDateInp.value;
+          const m = val && val.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+          if (!m) { toast("Select a valid date.", true); return; }
+          const newDmy = `${m[3]}/${m[2]}/${m[1]}`;
+          saveDateBtn.disabled = true;
+          saveDateBtn.textContent = "Saving...";
+          try {
+            if (typeof window.mcUpdateTransactionDate === "function") {
+              await window.mcUpdateTransactionDate(tx.id, newDmy);
+            }
+            if (is2ndTx && typeof window.mcSyncSecondHandDateFromBill === "function") {
+              window.mcSyncSecondHandDateFromBill(tx, newDmy);
+            }
+            tx.txDate = newDmy;
+            const shownEl = document.getElementById("mc-tx-shown-date");
+            if (shownEl) shownEl.textContent = `${is2ndTx ? (isPur ? "Bought: " : "Sold: ") : ""}${newDmy}`;
+            editDateRow.style.display = "none";
+            editDateBtn.style.display = "";
+            renderBillsWorkspace();
+            toast(`Updated date to ${newDmy}`);
+          } catch (err) {
+            toast(err?.message || "Could not update date", true);
+          } finally {
+            saveDateBtn.disabled = false;
+            saveDateBtn.textContent = "Save Date";
+          }
+        };
+      }
+    }
 
     const settleBtn = document.getElementById("mc-tx-settle-btn");
     if (settleBtn) {
@@ -3013,7 +3099,17 @@
         : cleanItems.reduce((s, it) => s + it.total, 0);
 
     const billNumber = generateBillNumber(type);
-    const txDate = new Date().toLocaleDateString("en-IN");
+    const normalizeDmy = (raw) => {
+      const s = String(raw || "").trim();
+      const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+      const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (dmy) return `${dmy[1].padStart(2, "0")}/${dmy[2].padStart(2, "0")}/${dmy[3]}`;
+      return "";
+    };
+    const _dn3 = new Date();
+    const todayDmy = `${String(_dn3.getDate()).padStart(2, "0")}/${String(_dn3.getMonth() + 1).padStart(2, "0")}/${_dn3.getFullYear()}`;
+    const txDate = normalizeDmy(spec.txDate) || todayDmy;
     const savedTx = {
       id: `tx_${Date.now()}`,
       type,
@@ -3053,6 +3149,31 @@
     return savedTx;
   };
 
+  window.mcGetAllTransactionsForRecovery = function () {
+    return getEffectiveTransactions();
+  };
+  window.mcUpdateTransactionDate = async function (txId, newDmy) {
+    const cleanId = String(txId || "").trim();
+    const cleanDate = String(newDmy || "").trim();
+    if (!cleanId || !cleanDate) throw new Error("Invalid bill ID or date.");
+    const fbNow = window.mcFirebase?.getState?.();
+    if (fbNow && fbNow.user && typeof window.mcFirebase?.updateTransactionDate === "function") {
+      try {
+        await window.mcFirebase.updateTransactionDate(cleanId, cleanDate);
+      } catch (err) {
+        const localHit = getCachedTransactions().some((t) => t.id === cleanId);
+        if (!localHit) throw err;
+      }
+    }
+    const cache = getCachedTransactions();
+    let changed = false;
+    const next = cache.map((t) => {
+      if (t.id === cleanId) { changed = true; return { ...t, txDate: cleanDate }; }
+      return t;
+    });
+    if (changed) setCachedTransactions(next);
+    return true;
+  };
   window.renderAdminWorkspace = renderAdminWorkspace;
   window.renderBillsWorkspace = renderBillsWorkspace;
   window.mcApplyRolePermissions = applyRolePermissionsToUi;
@@ -3104,7 +3225,11 @@
       } else if (billsDockBtn) {
         billsDockBtn.click();
       }
-      setTimeout(() => window.mcOpenPaymentAppImportModal(file), 220);
+      if (typeof window.mcOpenShareDestinationModal === "function") {
+        setTimeout(() => window.mcOpenShareDestinationModal(file), 200);
+      } else {
+        setTimeout(() => window.mcOpenPaymentAppImportModal(file), 220);
+      }
     } catch {}
   }
 

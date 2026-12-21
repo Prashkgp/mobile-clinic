@@ -1775,7 +1775,8 @@
         currentDue: remainingDue
       };
       const billNo = savedTx?.billNumber || "";
-      const todayStr = new Date().toLocaleDateString("en-IN");
+      const _nowS = new Date();
+      const todayStr = `${String(_nowS.getDate()).padStart(2, "0")}/${String(_nowS.getMonth() + 1).padStart(2, "0")}/${_nowS.getFullYear()}`;
       const showKycDocs = buyerType === "customer" && isMobile && showKhata;
 
       form.style.display = "none";

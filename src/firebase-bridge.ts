@@ -952,7 +952,12 @@ async function saveTransaction(tx: Record<string, unknown>): Promise<string> {
       upiRef: String(tx.upiRef || '').trim().slice(0, 120),
       paymentAppSource: String(tx.paymentAppSource || 'Manual').trim().slice(0, 40) || 'Manual',
       notes: String(tx.notes || '').trim().slice(0, 500),
-      txDate: String(tx.txDate || new Date().toLocaleDateString('en-IN')).trim().slice(0, 40),
+      txDate: String(
+        tx.txDate ||
+          `${String(new Date().getDate()).padStart(2, '0')}/${String(new Date().getMonth() + 1).padStart(2, '0')}/${new Date().getFullYear()}`
+      )
+        .trim()
+        .slice(0, 40),
       ownerUid: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1037,6 +1042,7 @@ async function saveSecondHandPhone(item: Record<string, unknown>): Promise<strin
     sellerGovtIdNo: String(item.sellerGovtIdNo || '').trim().slice(0, 80),
     mobileName: (String(item.mobileName || 'Phone').trim().slice(0, 160)) || 'Phone',
     imei: String(item.imei || '').replace(/\D/g, '').slice(0, 25),
+    imei2: String(item.imei2 || '').replace(/\D/g, '').slice(0, 20),
     price,
     buyerName: String(item.buyerName || '').trim().slice(0, 120),
     buyerMobile: String(item.buyerMobile || '').trim().slice(0, 20),

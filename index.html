@@ -21,6 +21,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="MobileClinic" />
   <link rel="stylesheet" href="style.css" />
+  <script src="indian-date.js"></script>
   <script type="module" src="/src/firebase-bridge.ts"></script>
 </head>
 <body>
@@ -529,7 +530,9 @@
       const itemName = String(opts.itemName || "मोबाइल / सामग्री");
       const imei = String(opts.imei || "");
       const itemPrice = String(opts.itemPrice || "0");
-      const purchaseDate = String(opts.purchaseDate || new Date().toLocaleDateString("en-IN"));
+      const _dNow = new Date();
+      const _dmyNow = `${String(_dNow.getDate()).padStart(2, "0")}/${String(_dNow.getMonth() + 1).padStart(2, "0")}/${_dNow.getFullYear()}`;
+      const purchaseDate = String(opts.purchaseDate || _dmyNow);
 
       // Pull existing face photo from kist vault if available
       let initialFaceDataUrl = opts.personPhoto || "";

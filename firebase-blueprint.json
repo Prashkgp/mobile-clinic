@@ -102,6 +102,7 @@
         "sellerGovtIdNo": { "type": "string", "maxLength": 80 },
         "mobileName": { "type": "string", "minLength": 1, "maxLength": 160 },
         "imei": { "type": "string", "maxLength": 25 },
+        "imei2": { "type": "string", "maxLength": 20 },
         "price": { "type": "number" },
         "buyerName": { "type": "string", "maxLength": 120 },
         "buyerMobile": { "type": "string", "maxLength": 20 },
