@@ -294,10 +294,87 @@ function mcGetItemSectionBucket(item) {
 }
 window.mcGetItemSectionBucket = mcGetItemSectionBucket;
 
+function mcParseBoxQuery(raw) {
+  const q = String(raw || "").trim().toLowerCase();
+  if (!q) return { isBoxExplicit: false, isPlainNum: false, boxVal: "" };
+  const explicit = q.match(/^(?:box\s*#?\s*|#|b\s*#?\s*)([a-z0-9\-]+)$/i);
+  if (explicit) return { isBoxExplicit: true, isPlainNum: false, boxVal: explicit[1].toLowerCase() };
+  if (/^\d{1,4}[a-z]?$/i.test(q)) return { isBoxExplicit: false, isPlainNum: true, boxVal: q };
+  return { isBoxExplicit: false, isPlainNum: false, boxVal: "" };
+}
+window.mcParseBoxQuery = mcParseBoxQuery;
+
+function mcHighlightMatch(rawText, rawQuery) {
+  const safe = mcEscInv(rawText);
+  const q = String(rawQuery || "").trim();
+  if (!q || !safe) return safe;
+  const boxInfo = mcParseBoxQuery(q);
+  if (boxInfo.isBoxExplicit) return safe;
+  const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    const rx = new RegExp(`(${escapedQ})`, "gi");
+    return safe.replace(rx, `<mark class="mc-search-hit">$1</mark>`);
+  } catch {
+    return safe;
+  }
+}
+window.mcHighlightMatch = mcHighlightMatch;
+
+function mcRenderFolderBoxFilterBar(scopedInventory, sectionScope) {
+  const controls = document.querySelector("#view-inventory .mc-inventory-card .table-controls");
+  if (!controls || !controls.parentNode) return;
+  let bar = document.getElementById("mc-folder-box-bar");
+  if (sectionScope !== "folders") {
+    if (bar) bar.style.display = "none";
+    window.mcActiveFolderBoxFilter = "";
+    return;
+  }
+  const counts = new Map();
+  scopedInventory.forEach((item) => {
+    const b = String(item.box_serial || "").trim();
+    if (!b) return;
+    counts.set(b, (counts.get(b) || 0) + 1);
+  });
+  if (counts.size === 0) {
+    if (bar) bar.style.display = "none";
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "mc-folder-box-bar";
+    bar.className = "mc-box-filter-bar";
+    controls.parentNode.insertBefore(bar, controls.nextSibling);
+  }
+  bar.style.display = "flex";
+  const activeBox = String(window.mcActiveFolderBoxFilter || "").trim().toLowerCase();
+  const sorted = Array.from(counts.entries()).sort((a, b) => {
+    const na = parseFloat(a[0]);
+    const nb = parseFloat(b[0]);
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+    return a[0].localeCompare(b[0]);
+  });
+  bar.innerHTML = [
+    `<button type="button" class="mc-box-chip ${!activeBox ? "active" : ""}" data-box="">All Boxes</button>`,
+    ...sorted.map(([boxName, cnt]) => {
+      const act = activeBox === boxName.toLowerCase();
+      return `<button type="button" class="mc-box-chip ${act ? "active" : ""}" data-box="${mcEscInv(boxName)}">Box #${mcEscInv(boxName)}<span class="mc-box-chip-count">(${cnt})</span></button>`;
+    })
+  ].join("");
+  bar.querySelectorAll(".mc-box-chip").forEach((btn) => {
+    btn.onclick = () => {
+      const picked = btn.dataset.box || "";
+      window.mcActiveFolderBoxFilter = picked && picked.toLowerCase() === activeBox ? "" : picked;
+      renderTable();
+    };
+  });
+}
+
 function renderTable() {
   window.inventory = inventory;
   inventoryList.innerHTML = "";
-  const searchQuery = (document.getElementById("table-search")?.value || "").toLowerCase().trim();
+  const rawSearchQuery = (document.getElementById("table-search")?.value || "").trim();
+  const searchQuery = rawSearchQuery.toLowerCase();
+  const boxInfo = mcParseBoxQuery(rawSearchQuery);
   const sectionScope = window.mcActiveStockSectionScope || "all";
   const ringCat = String(window.mcActiveStockCatFilter || "ALL");
   const ringSub = String(window.mcActiveStockSubFilter || "").toLowerCase().trim();
@@ -311,6 +388,9 @@ function renderTable() {
   if (sectionScope && sectionScope !== "all") {
     scopedInventory = scopedInventory.filter((item) => mcGetItemSectionBucket(item) === sectionScope);
   }
+
+  mcRenderFolderBoxFilterBar(scopedInventory, sectionScope);
+  const activeBoxChip = sectionScope === "folders" ? String(window.mcActiveFolderBoxFilter || "").trim().toLowerCase() : "";
 
   const lowStockItems = scopedInventory.filter((item) => item.stock <= item.min_limit);
   let itemsToDisplay = currentFilter === "delhi" ? lowStockItems : scopedInventory;
@@ -337,22 +417,51 @@ function renderTable() {
     });
   }
 
-  if (searchQuery) {
-    itemsToDisplay = itemsToDisplay.filter((item) => {
-      const matchName = String(item.name || "").toLowerCase().includes(searchQuery);
-      const matchCat = String(item.category || "").toLowerCase().includes(searchQuery);
-      const matchModels =
-        item.compatible_models &&
-        String(item.compatible_models).toLowerCase().includes(searchQuery);
-      const matchBox =
-        item.box_serial &&
-        (`box #${item.box_serial}`.toLowerCase().includes(searchQuery) ||
-          String(item.box_serial).toLowerCase().includes(searchQuery));
-      const matchBarcode =
-        item.barcode && String(item.barcode).toLowerCase().includes(searchQuery);
+  if (activeBoxChip) {
+    itemsToDisplay = itemsToDisplay.filter(
+      (item) => String(item.box_serial || "").trim().toLowerCase() === activeBoxChip
+    );
+  }
 
-      return matchName || matchCat || matchModels || matchBox || matchBarcode;
-    });
+  if (searchQuery) {
+    if (boxInfo.isBoxExplicit) {
+      itemsToDisplay = itemsToDisplay.filter(
+        (item) => String(item.box_serial || "").trim().toLowerCase() === boxInfo.boxVal
+      );
+    } else if (boxInfo.isPlainNum) {
+      const exactBoxMatches = itemsToDisplay.filter(
+        (item) => String(item.box_serial || "").trim().toLowerCase() === boxInfo.boxVal
+      );
+      if (exactBoxMatches.length > 0 && sectionScope === "folders") {
+        itemsToDisplay = exactBoxMatches;
+      } else {
+        const textMatches = itemsToDisplay.filter((item) => {
+          const matchName = String(item.name || "").toLowerCase().includes(searchQuery);
+          const matchModels = item.compatible_models && String(item.compatible_models).toLowerCase().includes(searchQuery);
+          const matchBarcode = item.barcode && String(item.barcode).toLowerCase().includes(searchQuery);
+          return matchName || matchModels || matchBarcode;
+        });
+        const seen = new Set(exactBoxMatches.map((x) => x.id));
+        itemsToDisplay = [...exactBoxMatches, ...textMatches.filter((x) => !seen.has(x.id))];
+      }
+    } else {
+      itemsToDisplay = itemsToDisplay.filter((item) => {
+        const matchName = String(item.name || "").toLowerCase().includes(searchQuery);
+        const matchCat = String(item.category || "").toLowerCase().includes(searchQuery);
+        const matchModels =
+          item.compatible_models &&
+          String(item.compatible_models).toLowerCase().includes(searchQuery);
+        const matchBox =
+          item.box_serial &&
+          (`box #${item.box_serial}`.toLowerCase().includes(searchQuery) ||
+            `box ${item.box_serial}`.toLowerCase().includes(searchQuery) ||
+            String(item.box_serial).toLowerCase().includes(searchQuery));
+        const matchBarcode =
+          item.barcode && String(item.barcode).toLowerCase().includes(searchQuery);
+
+        return matchName || matchCat || matchModels || matchBox || matchBarcode;
+      });
+    }
   }
 
   const delhiSummary = document.getElementById("delhi-summary");
@@ -382,7 +491,7 @@ function renderTable() {
       sectionScope === "mobile"
         ? "No mobile phones in stock yet."
         : sectionScope === "folders"
-        ? "No folders in stock yet."
+        ? (boxInfo.isBoxExplicit || activeBoxChip ? `No folders found in Box #${mcEscInv(boxInfo.boxVal || activeBoxChip)}.` : "No folders in stock yet.")
         : "No matching items found.";
     const canAdd =
       typeof window.mcGetEffectivePermissions !== "function" ||
@@ -402,6 +511,13 @@ function renderTable() {
     return;
   }
 
+  const isFiltering = Boolean(searchQuery || activeBoxChip);
+  const invTable = inventoryList.closest("table");
+  if (invTable) {
+    if (isFiltering) invTable.dataset.mcSearchActive = "1";
+    else delete invTable.dataset.mcSearchActive;
+  }
+
   itemsToDisplay.forEach((item) => {
     const isLow = Number(item.stock) <= Number(item.min_limit);
     const row = document.createElement("tr");
@@ -414,9 +530,17 @@ function renderTable() {
     row.style.cursor = "pointer";
 
     const isFolderItem = mcGetItemSectionBucket(item) === "folders";
-    const boxText = item.box_serial ? `Box #${mcEscInv(item.box_serial)}` : "";
+    const boxRaw = String(item.box_serial || "").trim();
+    const isBoxHit = Boolean(
+      boxRaw &&
+      (
+        (activeBoxChip && boxRaw.toLowerCase() === activeBoxChip) ||
+        ((boxInfo.isBoxExplicit || boxInfo.isPlainNum) && boxRaw.toLowerCase() === boxInfo.boxVal)
+      )
+    );
+    const boxText = boxRaw ? `Box #${mcEscInv(boxRaw)}` : "";
     const boxDisplay = boxText
-      ? `<span class="${isFolderItem ? "mc-box-highlight" : "box-meta"}">${boxText}</span>`
+      ? `<span class="${isFolderItem ? "mc-box-highlight" : "box-meta"}${isBoxHit ? " mc-box-hit" : ""}">${boxText}</span>`
       : `<span class="box-empty">—</span>`;
 
     const itemMeta = isFolderItem ? mcGetItemMeta(item) : {};
@@ -428,7 +552,7 @@ function renderTable() {
 
     const metaParts = [];
     if (companyText) metaParts.push(`<strong>${mcEscInv(companyText)}</strong>`);
-    if (boxText) metaParts.push(isFolderItem ? `<span class="mc-box-highlight mc-box-highlight-sm">${boxText}</span>` : boxText);
+    if (boxText) metaParts.push(isFolderItem ? `<span class="mc-box-highlight mc-box-highlight-sm${isBoxHit ? " mc-box-hit" : ""}">${boxText}</span>` : boxText);
     if (showCategoryText) metaParts.push(mcEscInv(item.category));
     if (isLow) metaParts.push(`<span class="mc-meta-low">Low stock</span>`);
     const mobileMetaLine = metaParts.length
@@ -441,9 +565,11 @@ function renderTable() {
       ? `<span class="cat-meta">${mcEscInv(companyText)}</span>`
       : "";
 
+    const highlightQuery = boxInfo.isPlainNum && isBoxHit ? "" : rawSearchQuery;
+    const itemNameHtml = highlightQuery ? mcHighlightMatch(item.name, highlightQuery) : mcEscInv(item.name);
     const compatDisplay =
       isFolderItem && item.compatible_models
-        ? `<div class="compat-list">Fits: ${mcEscInv(item.compatible_models)}</div>`
+        ? `<div class="compat-list">Fits: ${highlightQuery ? mcHighlightMatch(item.compatible_models, highlightQuery) : mcEscInv(item.compatible_models)}</div>`
         : "";
 
     // Show "—" cleanly when optional Buy/Sell prices were left blank
@@ -460,7 +586,7 @@ function renderTable() {
       <td class="mc-col-box">${boxDisplay}</td>
       <td class="mc-col-item">
         <div class="mc-item-title-line">
-          <strong class="mc-item-name">${mcEscInv(item.name)}</strong>${categoryDesktop}
+          <strong class="mc-item-name">${itemNameHtml}</strong>${categoryDesktop}
         </div>
         ${mobileMetaLine}
         ${compatDisplay}

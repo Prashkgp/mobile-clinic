@@ -293,6 +293,7 @@ function clearListeners(): void {
     }
   });
   activeUnsubs = [];
+  clearWorkerDataListeners();
 }
 
 function recomputeEffectiveAccess(): void {
@@ -516,6 +517,66 @@ function attachSharedShopListeners(): void {
   );
 }
 
+let workerDataUnsubs: Unsubscribe[] = [];
+
+function clearWorkerDataListeners(): void {
+  workerDataUnsubs.forEach((u) => {
+    try {
+      u();
+    } catch {
+      // ignore
+    }
+  });
+  workerDataUnsubs = [];
+}
+
+function attachWorkerDataListeners(): void {
+  if (workerDataUnsubs.length > 0) return;
+  const txQ = query(collection(db, 'transactions'), limit(100));
+  workerDataUnsubs.push(
+    onSnapshot(
+      txQ,
+      (snap) => {
+        state.transactions = snap.docs.map((docItem) => ({
+          id: docItem.id,
+          ...(docItem.data() as Record<string, unknown>),
+        }));
+        emit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'transactions', false)
+    )
+  );
+  const shQ = query(collection(db, 'secondHandPhones'), limit(200));
+  workerDataUnsubs.push(
+    onSnapshot(
+      shQ,
+      (snap) => {
+        state.secondHandPhones = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Record<string, unknown>),
+        }));
+        emit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'secondHandPhones', false)
+    )
+  );
+  const listsQ = query(collection(db, 'shopLists'), limit(25));
+  workerDataUnsubs.push(
+    onSnapshot(
+      listsQ,
+      (snap) => {
+        const next: Record<string, Record<string, unknown>> = {};
+        snap.docs.forEach((d) => {
+          next[d.id] = d.data() as Record<string, unknown>;
+        });
+        state.shopLists = next;
+        emit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'shopLists', false)
+    )
+  );
+}
+
 function attachWorkerListeners(emailLower: string): void {
   const wQ = query(collection(db, 'workers'), where('email', '==', emailLower), limit(1));
   activeUnsubs.push(
@@ -524,11 +585,24 @@ function attachWorkerListeners(emailLower: string): void {
       (snap) => {
         if (!snap.empty) {
           const d = snap.docs[0];
+          const wDoc = { id: d.id, ...(d.data() as Omit<WorkerRecord, 'id'>) };
           state.isRegisteredWorker = true;
-          state.workerDoc = { id: d.id, ...(d.data() as Omit<WorkerRecord, 'id'>) };
+          state.workerDoc = wDoc;
+          if (wDoc.locked) {
+            clearWorkerDataListeners();
+            state.transactions = [];
+            state.secondHandPhones = [];
+            state.shopLists = {};
+          } else {
+            attachWorkerDataListeners();
+          }
         } else {
+          clearWorkerDataListeners();
           state.isRegisteredWorker = false;
           state.workerDoc = null;
+          state.transactions = [];
+          state.secondHandPhones = [];
+          state.shopLists = {};
         }
         emit();
       },
@@ -628,21 +702,6 @@ async function resolveUserRole(user: User): Promise<void> {
         state.isRegisteredWorker = true;
         state.workerDoc = { id: d.id, ...(d.data() as Omit<WorkerRecord, 'id'>) };
         attachWorkerListeners(emailLower);
-        // Load transactions for worker
-        activeUnsubs.push(
-          onSnapshot(
-            query(collection(db, 'transactions'), limit(100)),
-            (snap) => {
-              state.transactions = snap.docs.map((docItem) => ({
-                id: docItem.id,
-                ...(docItem.data() as Record<string, unknown>),
-              }));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'transactions', false)
-          )
-        );
-        attachSharedShopListeners();
       }
     } catch {
       // Not a worker — leave as unlinked user so they can enter 1-time code if they are Father

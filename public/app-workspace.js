@@ -2175,27 +2175,46 @@ function renderFolderFinderWorkspace() {
     container.dataset.mcActiveBrand = activeBrand;
     container.dataset.mcActiveSupplier = activeSupplier;
     container.dataset.mcCompareMode = compareMode ? "1" : "0";
-    const query = (document.getElementById("mc-ff-search").value || "").trim().toLowerCase();
+    const rawQuery = (document.getElementById("mc-ff-search").value || "").trim();
+    const query = rawQuery.toLowerCase();
+    const boxQuery =
+      typeof window.mcParseBoxQuery === "function"
+        ? window.mcParseBoxQuery(rawQuery)
+        : { isBoxExplicit: false, isPlainNum: false, boxVal: "" };
+    const hi = (txt, q) =>
+      typeof window.mcHighlightMatch === "function" ? window.mcHighlightMatch(txt, q) : mcEsc(txt);
+
     const list = all.filter((c) => {
       const sup = String(c.supplier || "Pink Box").trim() || "Pink Box";
       const supOk = compareMode || activeSupplier === "All Shops" || sup.toLowerCase() === activeSupplier.toLowerCase();
-      const boxStr = (boxes[c.id] || "").toLowerCase();
-      const brandOk = activeBrand === "All" || c.brand === activeBrand;
+      const boxRaw = String(boxes[c.id] || "").trim();
+      const boxStr = boxRaw.toLowerCase();
       const cardQualities = getAllFolderQualitiesList(c);
       const vMap = getCardDefaultVariantsMap(c);
+      const variantBoxes = cardQualities.map((v) => String(vMap[v]?.box || "").trim().toLowerCase()).filter(Boolean);
+      const brandOk = activeBrand === "All" || c.brand === activeBrand;
       const activeVariantNames = cardQualities
         .filter((v) => vMap[v]?.enabled || Number(vMap[v]?.buy) > 0 || Number(vMap[v]?.sell) > 0)
         .map((v) => v.toLowerCase())
         .join(" ");
-      const textOk =
-        !query ||
-        (c.title || "").toLowerCase().includes(query) ||
-        (c.brand || "").toLowerCase().includes(query) ||
-        sup.toLowerCase().includes(query) ||
-        boxStr.includes(query) ||
-        (c.type || "").toLowerCase().includes(query) ||
-        activeVariantNames.includes(query) ||
-        (c.exactModels || []).some((m) => String(m).toLowerCase().includes(query));
+      let textOk = !query;
+      if (query) {
+        if (boxQuery.isBoxExplicit) {
+          textOk = boxStr === boxQuery.boxVal || variantBoxes.includes(boxQuery.boxVal);
+        } else {
+          textOk =
+            (c.title || "").toLowerCase().includes(query) ||
+            (c.brand || "").toLowerCase().includes(query) ||
+            sup.toLowerCase().includes(query) ||
+            boxStr === query ||
+            `box #${boxStr}`.includes(query) ||
+            `box ${boxStr}`.includes(query) ||
+            variantBoxes.some((vb) => vb === query || `box #${vb}`.includes(query)) ||
+            (c.type || "").toLowerCase().includes(query) ||
+            activeVariantNames.includes(query) ||
+            (c.exactModels || []).some((m) => String(m).toLowerCase().includes(query));
+        }
+      }
       return supOk && brandOk && textOk;
     });
 
@@ -2247,7 +2266,7 @@ function renderFolderFinderWorkspace() {
                 const col = mcSupplierBadgeColors(r.supplier, dark);
                 return `
                   <tr style="border-bottom:1px solid ${dark ? "#1f2937" : "#f1f5f9"}; background:${isBest ? (dark ? "rgba(16,185,129,0.12)" : "#ecfdf5") : "transparent"};">
-                    <td style="padding:6px 8px; font-weight:700;">${mcEsc(r.title)}${r.brand ? ` <span style="font-size:10px; opacity:0.6;">(${mcEsc(r.brand)})</span>` : ""}</td>
+                    <td style="padding:6px 8px; font-weight:700;">${hi(r.title, boxQuery.isBoxExplicit ? "" : rawQuery)}${r.brand ? ` <span style="font-size:10px; opacity:0.6;">(${mcEsc(r.brand)})</span>` : ""}</td>
                     <td style="padding:6px 8px;"><span style="padding:1.5px 7px; border-radius:999px; font-size:10.5px; font-weight:800; background:${col.bg}; color:${col.fg};">${mcEsc(r.supplier)}</span></td>
                     <td style="padding:6px 8px; font-weight:700;">${mcEsc(r.quality)}</td>
                     <td style="padding:6px 8px; font-weight:800; color:${isBest ? "#059669" : "#b45309"}; font-variant-numeric:tabular-nums;" class="mc-cost-sensitive">${r.buy > 0 ? formatVariantPrice(r.buy) : "—"}${isBest ? " ★" : ""}</td>
@@ -2275,20 +2294,23 @@ function renderFolderFinderWorkspace() {
         const entry = vMap[v];
         return entry && (entry.enabled || Number(entry.buy) > 0 || Number(entry.sell) > 0);
       });
-      const effectiveBox = boxes[c.id] || "";
-      const modelsJoined = (c.exactModels || []).map((m) => mcEsc(m)).join(", ");
-      const showModelsLine = modelsJoined && modelsJoined.toLowerCase().replace(/\s+/g, "") !== String(c.title || "").toLowerCase().replace(/\s+/g, "");
+      const effectiveBox = String(boxes[c.id] || "").trim();
+      const boxHit = Boolean(effectiveBox && (boxQuery.isBoxExplicit || boxQuery.isPlainNum) && effectiveBox.toLowerCase() === boxQuery.boxVal);
+      const rawModelsStr = (c.exactModels || []).join(", ");
+      const showModelsLine = rawModelsStr && rawModelsStr.toLowerCase().replace(/\s+/g, "") !== String(c.title || "").toLowerCase().replace(/\s+/g, "");
+      const modelHiQ = boxQuery.isBoxExplicit ? "" : rawQuery;
 
       const variantsBlockHtml = configuredVariants.length > 0 ? `
         <div style="margin-top:6px; padding:6px 8px; border-radius:8px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; display:flex; flex-direction:column; gap:3px;">
           ${configuredVariants.map((v) => {
             const entry = vMap[v];
-            const qBox = entry.box || "";
+            const qBox = String(entry.box || "").trim();
+            const qBoxHit = Boolean(qBox && (boxQuery.isBoxExplicit || boxQuery.isPlainNum) && qBox.toLowerCase() === boxQuery.boxVal);
             return `
               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11.5px; font-weight:700; font-variant-numeric:tabular-nums;">
                 <span style="display:inline-flex; align-items:center; gap:4px; min-width:0;">
                   <span style="padding:1.5px 6px; border-radius:5px; font-size:10px; font-weight:800; background:${dark ? "rgba(15,118,110,0.2)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">${mcEsc(v)}</span>
-                  ${qBox ? `<span class="mc-box-highlight mc-box-highlight-sm">Box #${mcEsc(qBox)}</span>` : ""}
+                  ${qBox ? `<span class="mc-box-highlight mc-box-highlight-sm${qBoxHit ? " mc-box-hit" : ""}">Box #${mcEsc(qBox)}</span>` : ""}
                 </span>
                 <span style="color:${dark ? "#e2e8f0" : "#0f172a"}; white-space:nowrap;">
                   <span class="mc-cost-sensitive" style="color:#b45309;">B: ${formatVariantPrice(entry.buy)}</span>
@@ -2304,13 +2326,13 @@ function renderFolderFinderWorkspace() {
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
           <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-              <strong style="font-size:13.5px; word-break:break-word; color:${dark ? "#f8fafc" : "#0f172a"};">${mcEsc(c.title)}</strong>
+              <strong style="font-size:13.5px; word-break:break-word; color:${dark ? "#f8fafc" : "#0f172a"};">${hi(c.title, modelHiQ)}</strong>
               <span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:800; background:${supCol.bg}; color:${supCol.fg};">${mcEsc(sup)}</span>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; font-size:10.5px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:600;">
               ${c.brand ? `<span>${mcEsc(c.brand)}</span>` : ""}
               ${c.type ? `<span>· ${mcEsc(c.type)}</span>` : ""}
-              ${effectiveBox ? `<span class="mc-box-highlight mc-box-highlight-sm">Box #${mcEsc(effectiveBox)}</span>` : ""}
+              ${effectiveBox ? `<span class="mc-box-highlight mc-box-highlight-sm${boxHit ? " mc-box-hit" : ""}">Box #${mcEsc(effectiveBox)}</span>` : ""}
             </div>
           </div>
           <div style="display:flex; gap:3px; align-items:center; flex-shrink:0;">
@@ -2320,7 +2342,7 @@ function renderFolderFinderWorkspace() {
               style="border:1px solid ${dark ? "rgba(248,113,113,0.35)" : "#fecaca"}; background:${dark ? "rgba(220,38,38,0.18)" : "#fee2e2"}; color:${dark ? "#fca5a5" : "#dc2626"}; padding:3.5px 6px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer;">✕</button>
           </div>
         </div>
-        ${showModelsLine ? `<div style="margin-top:4px; font-size:11.5px; font-weight:500; color:${dark ? "#cbd5e1" : "#475569"}; line-height:1.35;">${modelsJoined}</div>` : ""}
+        ${showModelsLine ? `<div style="margin-top:4px; font-size:11.5px; font-weight:500; color:${dark ? "#cbd5e1" : "#475569"}; line-height:1.35;">${hi(rawModelsStr, modelHiQ)}</div>` : ""}
         ${variantsBlockHtml}
       </div>`;
     }).join("") + (remainingCount > 0 ? `<button type="button" id="mc-ff-load-more" style="grid-column:1/-1; padding:10px; border-radius:10px; border:1px dashed ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#5eead4" : "#0f766e"}; font-weight:800; font-size:12.5px; cursor:pointer;">Show more (${remainingCount} left)</button>` : "") : `<div style="grid-column:1/-1; text-align:center; padding:18px; font-weight:700; color:#64748b;">No matching folder found.</div>`;
@@ -3057,11 +3079,24 @@ window.mcOpenShopFolderQuickAddModal = function () {
   const micSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
   const defaultQual = allQualities.find((q) => /^incell$/i.test(q)) || allQualities[0] || "Incell";
 
+  const existingBoxes = Array.from(
+    new Set(
+      (Array.isArray(window.inventory) ? window.inventory : [])
+        .filter((it) => it && typeof window.mcGetItemSectionBucket === "function" && window.mcGetItemSectionBucket(it) === "folders")
+        .map((it) => String(it.box_serial || "").trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => {
+    const na = parseFloat(a), nb = parseFloat(b);
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+    return a.localeCompare(b);
+  }).slice(0, 14);
+
   const modal = document.createElement("div");
   modal.id = "mc-shop-folder-quick-modal";
-  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:10px;";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:flex-end; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:10px;";
   modal.innerHTML = `
-    <div style="max-width:440px; width:100%; max-height:92vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; border-radius:18px; padding:14px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
+    <div style="max-width:440px; width:100%; max-height:92vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; border-radius:20px; padding:14px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"}; margin:auto 0;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
         <h3 style="margin:0; font-size:16px; font-weight:800;">Add Folder &amp; Stock</h3>
         <div style="display:flex; align-items:center; gap:6px;">
@@ -3072,57 +3107,82 @@ window.mcOpenShopFolderQuickAddModal = function () {
         </div>
       </div>
 
-      <div style="display:flex; flex-wrap:nowrap; overflow-x:auto; gap:5px; padding-bottom:4px; margin-bottom:6px;">
-        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="sfq-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">${mcEsc(b)}</button>`).join("")}
+      <div class="mc-hide-scrollbar" style="display:flex; flex-wrap:nowrap; overflow-x:auto; gap:5px; padding-bottom:2px; margin-bottom:6px;">
+        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="sfq-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:5px 11px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">${mcEsc(b)}</button>`).join("")}
       </div>
       <input type="text" id="sfq-brand" list="sfq-brand-list" placeholder="Brand (or tap above)" style="width:100%; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-bottom:6px; font-weight:700; font-size:13px;" />
       <datalist id="sfq-brand-list">${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
 
       <div style="display:flex; gap:5px; align-items:stretch; margin-bottom:6px;">
         <input type="text" id="sfq-title" placeholder="Folder Name * (e.g. Vivo Y20 / Y12s)" style="flex:1; min-width:0; padding:9px 10px; border-radius:9px; border:1.5px solid #0f766e; background:${fieldBg}; color:${textCol}; font-weight:700; font-size:13.5px;" />
-        <button type="button" id="sfq-mic-title" title="Speak folder name" aria-label="Speak folder name" style="width:36px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+        <button type="button" id="sfq-mic-title" title="Speak folder name" aria-label="Speak folder name" style="width:38px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
       </div>
 
       <div style="display:flex; gap:5px; align-items:stretch; margin-bottom:8px;">
         <input type="text" id="sfq-models" placeholder="Fits models (auto-fills)" style="flex:1; min-width:0; padding:7px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-weight:600; font-size:12px;" />
-        <button type="button" id="sfq-mic-models" title="Speak compatible models" aria-label="Speak compatible models" style="width:36px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+        <button type="button" id="sfq-mic-models" title="Speak compatible models" aria-label="Speak compatible models" style="width:38px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
       </div>
 
       <div style="padding:8px 10px; border-radius:10px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:8px;">
-        <div id="sfq-qual-chips" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px;">
+        <div id="sfq-qual-chips" class="mc-hide-scrollbar" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px;">
           ${allQualities.map((q) => {
             const active = q.toLowerCase() === defaultQual.toLowerCase();
-            return `<button type="button" class="sfq-qual-chip" data-qual="${mcEsc(q)}" style="padding:4px 9px; border-radius:8px; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : fieldBg}; color:${active ? "#fff" : textCol}; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(q)}</button>`;
+            return `<button type="button" class="sfq-qual-chip" data-qual="${mcEsc(q)}" style="padding:5px 10px; border-radius:8px; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : fieldBg}; color:${active ? "#fff" : textCol}; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(q)}</button>`;
           }).join("")}
         </div>
         <div style="display:flex; gap:5px;">
-          <input type="text" id="sfq-new-qual-name" placeholder="Custom quality (e.g. OG, Crown)" style="flex:1; padding:5px 8px; border-radius:7px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:11.5px; font-weight:600;" />
-          <button type="button" id="sfq-add-qual-btn" style="border:1px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Add</button>
+          <input type="text" id="sfq-new-qual-name" placeholder="Custom quality (e.g. OG, Crown)" style="flex:1; padding:6px 8px; border-radius:7px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:11.5px; font-weight:600;" />
+          <button type="button" id="sfq-add-qual-btn" style="border:1px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:6px 10px; border-radius:7px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Add</button>
         </div>
       </div>
 
       <div style="padding:9px 10px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; border:1px solid rgba(15,118,110,0.32); margin-bottom:10px;">
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
-            Stock Qty
-            <input type="number" id="sfq-qty" min="1" value="1" inputmode="numeric" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:800;" />
-          </label>
-          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
-            Box #
-            <input type="text" id="sfq-box" placeholder="e.g. 12" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:700;" />
-          </label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:7px;">
+          <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
+            <span>Stock Qty</span>
+            <div class="mc-sfq-stepper">
+              <button type="button" id="sfq-qty-dec" aria-label="Decrease quantity">−</button>
+              <input type="number" id="sfq-qty" min="1" value="1" inputmode="numeric" />
+              <button type="button" id="sfq-qty-inc" aria-label="Increase quantity">+</button>
+            </div>
+          </div>
+          <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
+            <span>Min Alert Limit</span>
+            <div class="mc-sfq-stepper">
+              <button type="button" id="sfq-alert-dec" aria-label="Decrease alert limit">−</button>
+              <input type="number" id="sfq-alert" min="0" value="2" inputmode="numeric" />
+              <button type="button" id="sfq-alert-inc" aria-label="Increase alert limit">+</button>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-bottom:7px;">
+          <span style="font-size:10px; font-weight:700; color:${mutedCol};">Alert:</span>
+          ${[1, 2, 3, 5, 10].map((n) => `<button type="button" class="sfq-alert-preset" data-val="${n}" style="border:1px solid ${n === 2 ? "#0f766e" : borderCol}; background:${n === 2 ? "#0f766e" : (dark ? "#0f172a" : "#fff")}; color:${n === 2 ? "#fff" : textCol}; padding:2.5px 8px; border-radius:999px; font-size:11px; font-weight:800; cursor:pointer;">${n}</button>`).join("")}
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:${existingBoxes.length ? "6px" : "7px"};">
           <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
             Buy Price (₹)
-            <input type="number" id="sfq-buy" min="0" placeholder="0" inputmode="numeric" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:700;" />
+            <input type="number" id="sfq-buy" min="0" placeholder="e.g. 520" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
           </label>
           <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
             Sell Price (₹)
-            <input type="number" id="sfq-sell" min="0" placeholder="0" inputmode="numeric" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:700;" />
+            <input type="number" id="sfq-sell" min="0" placeholder="e.g. 580" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
           </label>
         </div>
+        <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+          Box #
+          <input type="text" id="sfq-box" placeholder="e.g. 1, 2, 3..." style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+        </label>
+        ${existingBoxes.length ? `
+          <div class="mc-hide-scrollbar" style="display:flex; flex-wrap:nowrap; overflow-x:auto; gap:4px; margin-top:5px;">
+            ${existingBoxes.map((b) => `<button type="button" class="sfq-box-pick" data-box="${mcEsc(b)}" style="flex-shrink:0; border:1px solid #f59e0b; background:${dark ? "rgba(245,158,11,0.18)" : "#fef3c7"}; color:${dark ? "#fcd34d" : "#92400e"}; padding:2.5px 8px; border-radius:999px; font-size:10.5px; font-weight:800; cursor:pointer; white-space:nowrap;">#${mcEsc(b)}</button>`).join("")}
+          </div>` : ""}
       </div>
 
-      <button type="button" id="sfq-save-btn" style="width:100%; min-height:42px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:13.5px; cursor:pointer;">Save Folder to Stock</button>
+      <div style="display:flex; gap:7px;">
+        <button type="button" id="sfq-save-next-btn" style="flex:1; min-height:42px; padding:10px 8px; border-radius:10px; border:1.5px solid #0f766e; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; font-weight:800; font-size:12.5px; cursor:pointer; white-space:nowrap;">Save &amp; Add Next</button>
+        <button type="button" id="sfq-save-btn" style="flex:1.4; min-height:42px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:13.5px; cursor:pointer;">Save Folder</button>
+      </div>
     </div>`;
   document.body.appendChild(modal);
   modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
@@ -3131,10 +3191,43 @@ window.mcOpenShopFolderQuickAddModal = function () {
   const sfqTitleInp = document.getElementById("sfq-title");
   const sfqModelsInp = document.getElementById("sfq-models");
   const sfqQtyInp = document.getElementById("sfq-qty");
+  const sfqAlertInp = document.getElementById("sfq-alert");
   const sfqBuyInp = document.getElementById("sfq-buy");
   const sfqSellInp = document.getElementById("sfq-sell");
   const sfqBoxInp = document.getElementById("sfq-box");
   const sfqSaveBtn = document.getElementById("sfq-save-btn");
+  const sfqSaveNextBtn = document.getElementById("sfq-save-next-btn");
+
+  const syncAlertPresetChips = () => {
+    const val = Number(sfqAlertInp.value);
+    modal.querySelectorAll(".sfq-alert-preset").forEach((b) => {
+      const act = Number(b.dataset.val) === val;
+      b.style.background = act ? "#0f766e" : (dark ? "#0f172a" : "#fff");
+      b.style.color = act ? "#fff" : textCol;
+      b.style.borderColor = act ? "#0f766e" : borderCol;
+    });
+  };
+  document.getElementById("sfq-qty-dec").onclick = () => {
+    sfqQtyInp.value = String(Math.max(1, (parseInt(sfqQtyInp.value, 10) || 1) - 1));
+  };
+  document.getElementById("sfq-qty-inc").onclick = () => {
+    sfqQtyInp.value = String((parseInt(sfqQtyInp.value, 10) || 0) + 1);
+  };
+  document.getElementById("sfq-alert-dec").onclick = () => {
+    sfqAlertInp.value = String(Math.max(0, (parseInt(sfqAlertInp.value, 10) || 0) - 1));
+    syncAlertPresetChips();
+  };
+  document.getElementById("sfq-alert-inc").onclick = () => {
+    sfqAlertInp.value = String((parseInt(sfqAlertInp.value, 10) || 0) + 1);
+    syncAlertPresetChips();
+  };
+  sfqAlertInp.addEventListener("input", syncAlertPresetChips);
+  modal.querySelectorAll(".sfq-alert-preset").forEach((b) => {
+    b.onclick = () => { sfqAlertInp.value = b.dataset.val; syncAlertPresetChips(); };
+  });
+  modal.querySelectorAll(".sfq-box-pick").forEach((b) => {
+    b.onclick = () => { sfqBoxInp.value = b.dataset.box || ""; };
+  });
 
   let selectedQual = defaultQual;
   const setActiveBrandChip = (name) => {
@@ -3240,16 +3333,19 @@ window.mcOpenShopFolderQuickAddModal = function () {
     document.getElementById("sfq-new-qual-name").value = "";
   };
 
-  sfqSaveBtn.onclick = async () => {
+  const runSave = async (keepOpen) => {
     const title = sfqTitleInp.value.trim();
     if (!title) { window.mcShowToast?.("Enter Folder Name first.", true); sfqTitleInp.focus(); return; }
     sfqSaveBtn.disabled = true;
+    sfqSaveNextBtn.disabled = true;
     sfqSaveBtn.textContent = "Saving...";
     const brand = sfqBrandInp.value.trim() || "Folder";
     const exactModels = (sfqModelsInp.value.trim() || mcDeriveCommaModelsFromFolderName(title)).split(",").map((s) => s.trim()).filter(Boolean);
     const buyVal = Math.max(0, Number(sfqBuyInp.value) || 0);
     const sellVal = Math.max(0, Number(sfqSellInp.value) || 0);
     const qtyVal = Math.max(1, Math.round(Number(sfqQtyInp.value) || 1));
+    const alertVal = Math.max(0, Math.round(Number(sfqAlertInp.value)));
+    const minLimit = Number.isFinite(alertVal) ? alertVal : 2;
     const boxVal = sfqBoxInp.value.trim();
     const activeQual = selectedQual || "Incell";
     const itemName = `${title} (${activeQual})`;
@@ -3262,6 +3358,7 @@ window.mcOpenShopFolderQuickAddModal = function () {
         if (existing) {
           await window.db.from("products").update({
             stock: Number(existing.stock || 0) + qtyVal,
+            min_limit: minLimit,
             buy_price: buyVal || Number(existing.buy_price || 0),
             sell_price: sellVal || Number(existing.sell_price || 0),
             box_serial: boxVal || existing.box_serial || null,
@@ -3274,7 +3371,7 @@ window.mcOpenShopFolderQuickAddModal = function () {
             box_serial: boxVal || null,
             compatible_models: compatStr,
             stock: qtyVal,
-            min_limit: 2,
+            min_limit: minLimit,
             buy_price: buyVal,
             sell_price: sellVal
           }]);
@@ -3294,14 +3391,31 @@ window.mcOpenShopFolderQuickAddModal = function () {
           });
         }
       }
-      modal.remove();
-      window.mcShowToast?.(`✅ Added "${itemName}" (${qtyVal} pcs) to Shop Folders`);
+      window.mcShowToast?.(`✅ Saved "${itemName}" (${qtyVal} pcs, alert ≤ ${minLimit})`);
+      if (keepOpen) {
+        sfqTitleInp.value = "";
+        sfqModelsInp.value = "";
+        sfqModelsManual = false;
+        sfqQtyInp.value = "1";
+        sfqBuyInp.value = "";
+        sfqSellInp.value = "";
+        sfqSaveBtn.disabled = false;
+        sfqSaveNextBtn.disabled = false;
+        sfqSaveBtn.textContent = "Save Folder";
+        setTimeout(() => sfqTitleInp.focus(), 60);
+      } else {
+        modal.remove();
+      }
     } catch (err) {
       sfqSaveBtn.disabled = false;
-      sfqSaveBtn.textContent = "Save Folder to Shop Stock";
+      sfqSaveNextBtn.disabled = false;
+      sfqSaveBtn.textContent = "Save Folder";
       window.mcShowToast?.(err?.message || "Could not save folder", true);
     }
   };
+
+  sfqSaveBtn.onclick = () => runSave(false);
+  sfqSaveNextBtn.onclick = () => runSave(true);
 };
 
 // =========================================================
@@ -3327,7 +3441,7 @@ function enforceTop5RowsLimit() {
     const btnId = `mc-show-all-rows-${tbl.dataset.mcTblKey}`;
     let toggleBtn = document.getElementById(btnId);
 
-    const isExpanded = tbl.dataset.mcExpanded === "1";
+    const isExpanded = tbl.dataset.mcExpanded === "1" || tbl.dataset.mcSearchActive === "1";
     rows.forEach((tr, i) => {
       if (!isExpanded && i >= 5) tr.style.setProperty("display", "none", "important");
       else if (tr.style.display === "none" && !tr.dataset.mcCatHidden && !tr.dataset.mcFilterHidden) {
@@ -3335,7 +3449,7 @@ function enforceTop5RowsLimit() {
       }
     });
 
-    if (rows.length > 5) {
+    if (rows.length > 5 && tbl.dataset.mcSearchActive !== "1") {
       if (!toggleBtn) {
         toggleBtn = document.createElement("button");
         toggleBtn.id = btnId;

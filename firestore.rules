@@ -42,12 +42,41 @@ service cloud.firestore {
       return isVerifiedUser() && exists(/databases/$(database)/documents/workers/$(request.auth.token.email.lower()));
     }
 
+    function isActiveWorker() {
+      let wPath = /databases/$(database)/documents/workers/$(request.auth.token.email.lower());
+      return isVerifiedUser() && exists(wPath) && get(wPath).data.locked == false;
+    }
+
     function isValidEmailStr(val) {
-      return val is string && val.size() >= 3 && val.size() <= 200;
+      return val is string
+        && val.size() >= 3
+        && val.size() <= 200
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
     }
 
     function isBoundedString(val, maxLen) {
       return val is string && val.size() <= maxLen;
+    }
+
+    function isValidPermissionMap(perms) {
+      return perms is map
+        && perms.size() <= 14
+        && perms.keys().hasOnly([
+          'sectionMobile',
+          'sectionParts',
+          'sectionFolders',
+          'sectionKhata',
+          'allowSellPopup',
+          'khata',
+          'folders',
+          'stock',
+          'delhi',
+          'restock',
+          'secondhand',
+          'bills',
+          'viewCostPrice',
+          'canDelete'
+        ]);
     }
 
     // ---------- Validation Blueprints ----------
@@ -98,7 +127,7 @@ service cloud.firestore {
         && (!('phone' in data) || isBoundedString(data.phone, 30))
         && data.locked is bool
         && (!('lockReason' in data) || isBoundedString(data.lockReason, 300))
-        && data.permissions is map && data.permissions.size() <= 15
+        && isValidPermissionMap(data.permissions)
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
@@ -136,8 +165,8 @@ service cloud.firestore {
         && (!('sellerMobile' in data) || isBoundedString(data.sellerMobile, 20))
         && (!('sellerGovtIdNo' in data) || isBoundedString(data.sellerGovtIdNo, 80))
         && data.mobileName is string && data.mobileName.size() >= 1 && data.mobileName.size() <= 160
-        && (!('imei' in data) || isBoundedString(data.imei, 25))
-        && (!('imei2' in data) || isBoundedString(data.imei2, 20))
+        && (!('imei' in data) || (data.imei is string && data.imei.size() <= 25 && (data.imei == '' || data.imei.matches('^[0-9]{1,25}$'))))
+        && (!('imei2' in data) || (data.imei2 is string && data.imei2.size() <= 20 && (data.imei2 == '' || data.imei2.matches('^[0-9]{1,20}$'))))
         && data.price is number && data.price >= 0 && data.price <= 100000000
         && (!('buyerName' in data) || isBoundedString(data.buyerName, 120))
         && (!('buyerMobile' in data) || isBoundedString(data.buyerMobile, 20))
@@ -185,7 +214,10 @@ service cloud.firestore {
         && get(invPath).data.usedCount < get(invPath).data.maxUses
         && !(request.auth.token.email.lower() in get(invPath).data.usedEmails)
         && existsAfter(invPath)
-        && getAfter(invPath).data.usedCount == get(invPath).data.usedCount + 1;
+        && getAfter(invPath).data.usedCount == get(invPath).data.usedCount + 1
+        && getAfter(invPath).data.usedEmails.hasAll(get(invPath).data.usedEmails)
+        && (request.auth.token.email.lower() in getAfter(invPath).data.usedEmails)
+        && getAfter(invPath).data.maxUses == get(invPath).data.maxUses;
     }
 
     function isPreapprovedEmail() {
@@ -210,7 +242,6 @@ service cloud.firestore {
         && isValidAdminMember(incoming(), adminUid)
         && (
           (isBootstrappedAdmin() && incoming().claimSource == 'bootstrap') ||
-          (!exists(/databases/$(database)/documents/settings/shop_config) && incoming().claimSource == 'owner') ||
           (isPreapprovedEmail() && incoming().claimSource == 'preapproved') ||
           (incoming().claimSource == 'invite' && ('inviteCode' in incoming()) && isValidInviteRedemption(incoming().inviteCode)) ||
           isAdmin()
@@ -231,11 +262,10 @@ service cloud.firestore {
       allow get: if isAdmin() && isValidId(settingId) && settingId == 'shop_config';
       allow list: if isAdmin();
 
-      allow create: if isVerifiedUser()
+      allow create: if isAdmin()
         && isValidId(settingId)
         && settingId == 'shop_config'
-        && isValidShopConfig(incoming())
-        && (isAdmin() || (incoming().ownerUid == request.auth.uid && incoming().ownerEmail.lower() == request.auth.token.email.lower()));
+        && isValidShopConfig(incoming());
 
       allow update: if isAdmin()
         && isValidId(settingId)
@@ -249,8 +279,8 @@ service cloud.firestore {
 
     // ---------- One-Time Admin Setup Codes (Up to 2 Gmail Uses) ----------
     match /adminInvites/{inviteCode} {
-      // Only someone who knows the exact secret code can get it; only admins can list all codes
-      allow get: if isVerifiedUser() && isValidId(inviteCode) && inviteCode.size() >= 8;
+      // Only non-worker verified users holding the exact secret code (8-64 chars) can read it; only admins can list all codes
+      allow get: if isVerifiedUser() && isValidId(inviteCode) && inviteCode.size() >= 8 && inviteCode.size() <= 64 && (isAdmin() || !isRegisteredWorker());
       allow list: if isAdmin();
 
       allow create: if isAdmin()
@@ -279,6 +309,7 @@ service cloud.firestore {
             && incoming().usedEmails.size() == existing().usedEmails.size() + 1
             && incoming().usedEmails.hasAll(existing().usedEmails)
             && (request.auth.token.email.lower() in incoming().usedEmails)
+            && incoming().maxUses == existing().maxUses
             && incoming().active == (incoming().usedCount < existing().maxUses)
             && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'usedEmails', 'active', 'updatedAt'])
             && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
@@ -294,30 +325,33 @@ service cloud.firestore {
       allow list: if isAdmin() || (isVerifiedUser() && resource.data.email.lower() == request.auth.token.email.lower());
 
       allow create: if isAdmin()
+        && isValidId(workerId)
         && isValidWorker(incoming())
+        && (!('id' in incoming()) || incoming().id == workerId)
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time;
 
       allow update: if isAdmin()
+        && isValidId(workerId)
         && isValidWorker(incoming())
         && incoming().createdByUid == existing().createdByUid
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'locked', 'lockReason', 'permissions', 'updatedAt']);
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && isValidId(workerId);
     }
 
     // ---------- Synced Purchase & Sale Bills ----------
     match /transactions/{txId} {
-      allow get: if isVerifiedUser() && isValidId(txId) && (isAdmin() || isRegisteredWorker());
-      allow list: if isAdmin() || isRegisteredWorker();
+      allow get: if isVerifiedUser() && isValidId(txId) && (isAdmin() || isActiveWorker());
+      allow list: if isAdmin() || isActiveWorker();
 
       allow create: if isVerifiedUser()
         && isValidId(txId)
         && isValidTransaction(incoming())
         && incoming().ownerUid == request.auth.uid
         && incoming().createdAt == request.time
-        && (isAdmin() || isRegisteredWorker());
+        && (isAdmin() || isActiveWorker());
 
       allow update: if isAdmin()
         && isValidId(txId)
@@ -331,22 +365,24 @@ service cloud.firestore {
 
     // ---------- Synced 2nd Hand Phones Ledger ----------
     match /secondHandPhones/{phoneId} {
-      allow get: if isVerifiedUser() && isValidId(phoneId) && (isAdmin() || isRegisteredWorker());
-      allow list: if isAdmin() || isRegisteredWorker();
+      allow get: if isVerifiedUser() && isValidId(phoneId) && (isAdmin() || isActiveWorker());
+      allow list: if isAdmin() || isActiveWorker();
 
       allow create: if isVerifiedUser()
         && isValidId(phoneId)
         && isValidSecondHandPhone(incoming(), phoneId)
         && incoming().ownerUid == request.auth.uid
         && incoming().createdAt == request.time
-        && (isAdmin() || isRegisteredWorker());
+        && (!('updatedByEmail' in incoming()) || incoming().updatedByEmail.lower() == request.auth.token.email.lower())
+        && (isAdmin() || isActiveWorker());
 
       allow update: if isVerifiedUser()
         && isValidId(phoneId)
         && isValidSecondHandPhone(incoming(), phoneId)
         && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
-        && (isAdmin() || isRegisteredWorker())
+        && (!('updatedByEmail' in incoming()) || incoming().updatedByEmail.lower() == request.auth.token.email.lower())
+        && (isAdmin() || isActiveWorker())
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'date', 'soldDate', 'sellerName', 'sellerMobile', 'sellerGovtIdNo', 'mobileName', 'imei', 'imei2', 'price', 'buyerName', 'buyerMobile', 'buyerGovtIdNo', 'sellPrice', 'updatedByEmail', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(phoneId);
@@ -354,15 +390,15 @@ service cloud.firestore {
 
     // ---------- Synced Shop Lists & Config Maps ----------
     match /shopLists/{listKey} {
-      allow get: if isVerifiedUser() && isValidId(listKey) && isValidShopListKey(listKey) && (isAdmin() || isRegisteredWorker());
-      allow list: if isAdmin() || isRegisteredWorker();
+      allow get: if isVerifiedUser() && isValidId(listKey) && isValidShopListKey(listKey) && (isAdmin() || isActiveWorker());
+      allow list: if isAdmin() || isActiveWorker();
 
       allow create: if isVerifiedUser()
         && isValidId(listKey)
         && isValidShopListKey(listKey)
         && isValidShopList(incoming(), listKey)
         && incoming().updatedByUid == request.auth.uid
-        && (isAdmin() || isRegisteredWorker());
+        && (isAdmin() || isActiveWorker());
 
       allow update: if isVerifiedUser()
         && isValidId(listKey)
@@ -370,7 +406,7 @@ service cloud.firestore {
         && isValidShopList(incoming(), listKey)
         && incoming().key == existing().key
         && incoming().updatedByUid == request.auth.uid
-        && (isAdmin() || isRegisteredWorker())
+        && (isAdmin() || isActiveWorker())
         && incoming().diff(existing()).affectedKeys().hasOnly(['mapData', 'listData', 'updatedByUid', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(listKey) && isValidShopListKey(listKey);
