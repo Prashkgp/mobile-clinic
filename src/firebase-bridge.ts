@@ -982,6 +982,21 @@ async function markTransactionPaid(
   }
 }
 
+async function updateTransactionDate(txId: string, txDate: string): Promise<void> {
+  if (!state.isAdmin) throw new Error('Only Admin can update bill dates.');
+  const cleanId = sanitizeId(String(txId || ''));
+  const cleanDate = String(txDate || '').trim().slice(0, 40);
+  if (!cleanId || !cleanDate) throw new Error('Invalid transaction ID or date.');
+  try {
+    await updateDoc(doc(db, 'transactions', cleanId), {
+      txDate: cleanDate,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `transactions/${cleanId}`);
+  }
+}
+
 async function deleteTransaction(txId: string): Promise<void> {
   if (!state.isAdmin) throw new Error('Only Admin can delete transactions.');
   try {
@@ -1109,6 +1124,7 @@ const bridge = {
   setPreviewWorker,
   saveTransaction,
   markTransactionPaid,
+  updateTransactionDate,
   deleteTransaction,
   saveSecondHandPhone,
   deleteSecondHandPhone,

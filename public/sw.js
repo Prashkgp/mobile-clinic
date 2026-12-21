@@ -2,7 +2,7 @@
 // MOBILE CLINIC — SERVICE WORKER (AUTO-UPDATE + CACHE)
 // Bump CACHE_VERSION whenever you deploy new features!
 // =========================================================
-const CACHE_VERSION = "mc-v2.0.4";
+const CACHE_VERSION = "mc-v2.0.5";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -15,6 +15,7 @@ const APP_ASSETS = [
   "./admin-billing.js",
   "./sections-hub.js",
   "./kist-ledger.js",
+  "./photo-vault.js",
   "./scanner.js",
   "./pin-lock.js",
   "./supabase-config.js"
@@ -31,7 +32,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_VERSION)
+          .filter((key) => key !== CACHE_VERSION && key !== "mc-shared-payment")
           .map((oldKey) => caches.delete(oldKey))
       )
     ).then(() => self.clients.claim())
@@ -42,18 +43,23 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Intercept Android Web Share Target image shares for direct UPI screenshot scanning
+  // Intercept Android Web Share Target image shares so users can pick Bills, Cheques, 2nd Hand Docs, or UPI Scan
   if (req.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-payment") {
     event.respondWith(
       (async () => {
         try {
           const formData = await req.formData();
-          const imgFile = formData.get("payment_image");
+          const imgFile = formData.get("payment_image") || formData.get("image") || formData.getAll("payment_image")[0];
           if (imgFile) {
             const cache = await caches.open("mc-shared-payment");
             await cache.put(
               "/__shared_payment_image__",
-              new Response(imgFile, { headers: { "Content-Type": imgFile.type || "image/png" } })
+              new Response(imgFile, {
+                headers: {
+                  "Content-Type": imgFile.type || "image/png",
+                  "X-MC-File-Name": encodeURIComponent(imgFile.name || "shared-photo.png")
+                }
+              })
             );
           }
         } catch {}

@@ -1706,6 +1706,34 @@
     return timeMs || 0;
   }
 
+  function normalizeDateToDmy(val) {
+    const s = String(val || "").trim();
+    const ymd = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (ymd) {
+      return `${String(ymd[3]).padStart(2, "0")}/${String(ymd[2]).padStart(2, "0")}/${ymd[1]}`;
+    }
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) {
+      return `${String(dmy[1]).padStart(2, "0")}/${String(dmy[2]).padStart(2, "0")}/${dmy[3]}`;
+    }
+    const now = new Date();
+    return `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+  }
+
+  function dmyToIso(val) {
+    const s = String(val || "").trim();
+    const ymd = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (ymd) {
+      return `${ymd[1]}-${String(ymd[2]).padStart(2, "0")}-${String(ymd[3]).padStart(2, "0")}`;
+    }
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) {
+      return `${dmy[3]}-${String(dmy[2]).padStart(2, "0")}-${String(dmy[1]).padStart(2, "0")}`;
+    }
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }
+
   function isPettyTx(tx) {
     return (
       tx?.paymentAppSource === "PettyCash" ||
@@ -2413,6 +2441,13 @@
     document.getElementById("bill-manage-salers-btn")?.addEventListener("click", () => {
       if (typeof window.mcOpenSalersManager === "function") {
         window.mcOpenSalersManager("mobile", () => renderBillsWorkspace());
+      }
+    });
+    document.getElementById("bill-photo-vault-btn")?.addEventListener("click", () => {
+      if (typeof window.mcOpenPhotoVaultModal === "function") {
+        window.mcOpenPhotoVaultModal("all");
+      } else {
+        toast("Bills & Cheques photo vault is loading. Try again in a moment.", true);
       }
     });
 

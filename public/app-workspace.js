@@ -3481,13 +3481,157 @@ function getLocalSecondHandRaw() {
   }
 }
 
-function getSecondHandPhones() {
-  const localList = getLocalSecondHandRaw();
+const MC_SH_DELETED_KEY = "mc_sh_deleted_ids_v1";
+
+function getShDeletedIds() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(MC_SH_DELETED_KEY) || "[]");
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markShDeletedId(id) {
+  if (!id) return;
+  try {
+    const set = getShDeletedIds();
+    set.add(String(id));
+    localStorage.setItem(MC_SH_DELETED_KEY, JSON.stringify(Array.from(set).slice(-500)));
+  } catch {}
+}
+
+function shNormText(val) {
+  return String(val || "").toLowerCase().replace(/\(2nd\s*hand\)/gi, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function shFormatTxDateDmy(raw) {
+  const iso = shDateToIso(raw);
+  return iso ? shIsoToDisplay(iso) : String(raw || "").trim();
+}
+
+function shPhoneMatchesKey(a, b) {
+  if (!a || !b) return false;
+  if (String(a.id || "") === String(b.id || "")) return true;
+  const imeiA = String(a.imei || "").replace(/\D/g, "");
+  const imeiB = String(b.imei || "").replace(/\D/g, "");
+  if (imeiA.length >= 12 && imeiB.length >= 12 && imeiA === imeiB) return true;
+  const nameA = shNormText(a.mobileName);
+  const nameB = shNormText(b.mobileName);
+  const sellerA = shNormText(a.sellerName);
+  const sellerB = shNormText(b.sellerName);
+  const priceA = Math.round(Number(a.price) || 0);
+  const priceB = Math.round(Number(b.price) || 0);
+  return Boolean(nameA && nameA === nameB && sellerA && sellerA === sellerB && priceA === priceB);
+}
+
+function findMatchingBillForSecondHand(phone, txType = "purchase") {
   const fb = window.mcFirebase?.getState?.();
+  const txs = (typeof window.mcGetAllTransactionsForRecovery === "function"
+    ? window.mcGetAllTransactionsForRecovery()
+    : (fb && Array.isArray(fb.transactions) ? fb.transactions : [])) || [];
+  const pImei = String(phone?.imei || "").replace(/\D/g, "");
+  const pName = shNormText(phone?.mobileName);
+  const pParty = shNormText(txType === "sale" ? phone?.buyerName : phone?.sellerName);
+  const pAmt = Math.round(Number(txType === "sale" ? phone?.sellPrice : phone?.price) || 0);
+  return txs.find((tx) => {
+    if (!tx || tx.type !== txType) return false;
+    const notes = String(tx.notes || "");
+    const itemName = String((tx.items && tx.items[0] && tx.items[0].name) || "");
+    const looks2nd = /2nd\s*hand/i.test(notes) || /2nd\s*hand/i.test(itemName);
+    if (!looks2nd) return false;
+    if (phone?._recoveredFromTxId && tx.id === phone._recoveredFromTxId && txType === "purchase") return true;
+    const imeiMatch = notes.match(/IMEI:\s*(\d{10,20})/i);
+    if (pImei.length >= 12 && imeiMatch && imeiMatch[1] === pImei) return true;
+    const txItemNorm = shNormText(itemName);
+    const txPartyNorm = shNormText(tx.partyName);
+    const txAmt = Math.round(Number(tx.totalAmount) || 0);
+    return Boolean(pName && txItemNorm === pName && txPartyNorm === pParty && txAmt === pAmt);
+  }) || null;
+}
+
+function extractSecondHandRecordsFromTransactions(txs) {
+  if (!Array.isArray(txs) || !txs.length) return [];
+  const deleted = getShDeletedIds();
+  const recovered = [];
+  const saleTxs = txs.filter((tx) => {
+    if (!tx || tx.type !== "sale") return false;
+    const notes = String(tx.notes || "");
+    const firstItem = String((tx.items && tx.items[0] && tx.items[0].name) || "");
+    return /2nd\s*hand\s*phone\s*sale/i.test(notes) || /\(2nd\s*hand\)/i.test(firstItem);
+  });
+
+  txs.forEach((tx) => {
+    if (!tx || tx.type !== "purchase") return;
+    if (String(tx.id || "").startsWith("demo_bill_")) return;
+    const notes = String(tx.notes || "");
+    const firstItemObj = Array.isArray(tx.items) && tx.items[0] ? tx.items[0] : null;
+    const rawItemName = String(firstItemObj?.name || "").trim();
+    const is2ndHandPurchase =
+      /2nd\s*hand\s*phone\s*purchase/i.test(notes) || /\(2nd\s*hand\)/i.test(rawItemName);
+    if (!is2ndHandPurchase) return;
+
+    const cleanTxId = String(tx.id || tx.billNumber || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
+    if (!cleanTxId) return;
+    const recId = `sh_tx_${cleanTxId}`;
+    if (deleted.has(recId) || deleted.has(String(tx.id || ""))) return;
+
+    const mobileName = rawItemName.replace(/\s*\(2nd\s*hand\)\s*/gi, "").trim() || "2nd Hand Phone";
+    const imeiMatch = notes.match(/IMEI:\s*(\d{10,20})/i);
+    const imei = imeiMatch ? imeiMatch[1] : "";
+    const buyPrice = Math.max(0, Number(tx.totalAmount || firstItemObj?.rate || 0));
+    const buyDateDmy = shFormatTxDateDmy(tx.txDate) || shIsoToDisplay(shTodayIso());
+    const buyIso = shDateToIso(buyDateDmy);
+
+    // Check if there is a matching 2nd Hand Sale bill
+    const matchedSale = saleTxs.find((s) => {
+      const sNotes = String(s.notes || "");
+      const sImeiMatch = sNotes.match(/IMEI:\s*(\d{10,20})/i);
+      if (imei.length >= 12 && sImeiMatch && sImeiMatch[1] === imei) return true;
+      const sItemRaw = String((s.items && s.items[0] && s.items[0].name) || "");
+      const sName = shNormText(sItemRaw);
+      const sIso = shDateToIso(s.txDate);
+      return Boolean(sName && sName === shNormText(mobileName) && (!buyIso || !sIso || sIso >= buyIso));
+    });
+
+    recovered.push({
+      id: recId,
+      status: matchedSale ? "SOLD" : "IN_STOCK",
+      date: buyDateDmy,
+      sellerName: String(tx.partyName || "Walk-in Seller").trim(),
+      sellerMobile: String(tx.partyPhone || "").replace(/\D/g, "").slice(0, 10),
+      sellerGovtIdNo: "",
+      sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+      mobileName,
+      imei,
+      price: buyPrice,
+      buyerName: matchedSale ? String(matchedSale.partyName || "").trim() : "",
+      buyerMobile: matchedSale ? String(matchedSale.partyPhone || "").replace(/\D/g, "").slice(0, 10) : "",
+      buyerGovtIdNo: "",
+      buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+      sellPrice: matchedSale ? Math.max(0, Number(matchedSale.totalAmount || 0)) : 0,
+      soldDate: matchedSale ? (shFormatTxDateDmy(matchedSale.txDate) || "") : "",
+      billPhoto: "",
+      facePhoto: "",
+      buyerSign: "",
+      _recoveredFromTxId: tx.id || "",
+      _billNumber: tx.billNumber || ""
+    });
+  });
+
+  return recovered;
+}
+
+function getSecondHandPhones() {
+  const deleted = getShDeletedIds();
+  const localList = getLocalSecondHandRaw().filter((it) => !deleted.has(String(it?.id || "")));
+  const fb = window.mcFirebase?.getState?.();
+  const localById = new Map(localList.map((it) => [String(it.id), it]));
+
+  let combined = [];
   if (fb && fb.user && Array.isArray(fb.secondHandPhones)) {
-    const localById = new Map(localList.map((it) => [String(it.id), it]));
-    const cloudItems = fb.secondHandPhones
-      .filter((it) => !String(it?.id || "").startsWith("demo_sh_"))
+    combined = fb.secondHandPhones
+      .filter((it) => !String(it?.id || "").startsWith("demo_sh_") && !deleted.has(String(it?.id || "")))
       .map((c) => {
         const loc = localById.get(String(c.id));
         return {
@@ -3499,16 +3643,60 @@ function getSecondHandPhones() {
           buyerSign: loc?.buyerSign || c.buyerSign || ""
         };
       });
-    // Sort newest first by createdAt / id timestamp
-    cloudItems.sort((a, b) => {
-      const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : Number(String(a.id || "").replace(/\D/g, "")) || 0;
-      const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : Number(String(b.id || "").replace(/\D/g, "")) || 0;
-      return tb - ta;
+    // Also keep any local-only records not yet synced up to Firestore (e.g. Father's phone pre-update)
+    localList.forEach((loc) => {
+      if (!combined.some((c) => shPhoneMatchesKey(c, loc))) {
+        combined.push(loc);
+      }
     });
-    return cloudItems;
+  } else {
+    combined = [...localList];
   }
-  return localList;
+
+  // Recover any 2nd Hand phone whose Purchase Bill exists in transactions but is missing from secondHandPhones
+  const allTxs = (typeof window.mcGetAllTransactionsForRecovery === "function"
+    ? window.mcGetAllTransactionsForRecovery()
+    : (fb && Array.isArray(fb.transactions) ? fb.transactions : [])) || [];
+  const recovered = extractSecondHandRecordsFromTransactions(allTxs);
+  recovered.forEach((rec) => {
+    if (!combined.some((existing) => shPhoneMatchesKey(existing, rec))) {
+      const loc = localById.get(String(rec.id));
+      combined.push(loc ? { ...rec, ...loc, sellerDocs: loc.sellerDocs || rec.sellerDocs, buyerDocs: loc.buyerDocs || rec.buyerDocs } : rec);
+    }
+  });
+
+  // Sort newest purchase date first, then timestamp / id
+  combined.sort((a, b) => {
+    const isoA = shDateToIso(a.date);
+    const isoB = shDateToIso(b.date);
+    if (isoA && isoB && isoA !== isoB) return isoB.localeCompare(isoA);
+    const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : Number(String(a.id || "").replace(/\D/g, "")) || 0;
+    const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : Number(String(b.id || "").replace(/\D/g, "")) || 0;
+    return tb - ta;
+  });
+  return combined;
 }
+
+window.mcGetSecondHandPhonesForShare = function () {
+  return getSecondHandPhones().map(normalizeSecondHandItem);
+};
+
+window.mcAttachExternalPhotoToSecondHand = function (id, party, docKey, dataUrl) {
+  if (!id || !dataUrl) return false;
+  const list = getSecondHandPhones();
+  const idx = list.findIndex((x) => x.id === id);
+  if (idx === -1) return false;
+  const norm = normalizeSecondHandItem(list[idx]);
+  const isSeller = party === "seller";
+  const safeKey = SH_DOC_BUCKETS.some((b) => b.key === docKey) ? docKey : "bill";
+  norm[isSeller ? "sellerDocs" : "buyerDocs"][safeKey].push(dataUrl);
+  if (!isSeller && safeKey === "bill") norm.billPhoto = dataUrl;
+  if (!isSeller && safeKey === "face") norm.facePhoto = dataUrl;
+  list[idx] = norm;
+  saveSecondHandPhones(list, norm);
+  renderSecondHandWorkspace();
+  return true;
+};
 
 function saveSecondHandPhones(list, changedItem = null) {
   const safeList = Array.isArray(list) ? list.filter((it) => !String(it?.id || "").startsWith("demo_sh_")) : [];
@@ -4280,6 +4468,9 @@ function renderSecondHandWorkspace() {
               <button type="button" title="Share on WhatsApp" aria-label="Share on WhatsApp" onclick="event.stopPropagation(); window.mcShare2ndHandWhatsApp('${it.id}')" style="border:none; cursor:pointer; width:36px; height:36px; border-radius:10px; background:#25D366; color:#fff; display:inline-flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(37,211,102,0.28);">
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.59 5.96L0 24l6.29-1.65a11.88 11.88 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.17-3.47-8.42zm-8.46 18.32h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.73.98 1-3.64-.23-.37a9.85 9.85 0 0 1-1.51-5.26c0-5.45 4.43-9.88 9.88-9.88 2.64 0 5.12 1.03 6.98 2.9a9.82 9.82 0 0 1 2.89 6.98c0 5.45-4.43 9.88-9.88 9.88zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.47-1.75-1.64-2.05-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
               </button>
+              <button type="button" title="Edit date & details" aria-label="Edit date & details" onclick="event.stopPropagation(); window.mcEditSecondHandRecord('${it.id}')" style="border:1px solid ${borderCol}; cursor:pointer; width:36px; height:36px; border-radius:10px; background:${subBg}; color:inherit; display:inline-flex; align-items:center; justify-content:center;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </button>
               <button type="button" title="Hardbook Agreement" aria-label="Hardbook Agreement" onclick="event.stopPropagation(); window.mcOpen2ndHandBuyerForm('${it.id}', '${isSold ? "buyer" : "seller"}')" style="border:1px solid #f59e0b; cursor:pointer; width:36px; height:36px; border-radius:10px; background:#fef3c7; color:#b45309; display:inline-flex; align-items:center; justify-content:center;">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
               </button>
@@ -4329,10 +4520,11 @@ function renderSecondHandWorkspace() {
           items: [{ name: `${mobileName} (2nd Hand)`, qty: 1, rate: buyPrice }],
           totalAmount: buyPrice,
           paymentMethod: "Cash",
+          txDate: shIsoToDisplay(buyDateVal),
           notes: `2nd Hand Phone Purchase${imeiVal ? ` · IMEI: ${imeiVal}` : ""}`
         });
         if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
-          window.mcShowToast(`Saved & Purchase Bill ${savedTx.billNumber} created`);
+          window.mcShowToast(`Saved & Purchase Bill ${savedTx.billNumber} (${savedTx.txDate}) created`);
         }
       } catch {}
     }
@@ -4707,16 +4899,127 @@ window.mcOpen2ndHandSellModal = function (id) {
           items: [{ name: `${item.mobileName} (2nd Hand)`, qty: 1, rate: sellPrice }],
           totalAmount: sellPrice,
           paymentMethod: "Cash",
+          txDate: shIsoToDisplay(sellDateVal),
           notes: `2nd Hand Phone Sale${item.imei ? ` · IMEI: ${item.imei}` : ""}`
         });
         if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
-          window.mcShowToast(`Sold & Bill ${savedTx.billNumber} created`);
+          window.mcShowToast(`Sold & Bill ${savedTx.billNumber} (${savedTx.txDate}) created`);
         }
       } catch {}
     }
     modal.remove();
     renderSecondHandWorkspace();
     window.mcOpen2ndHandDocsModal(id, "buyer", "govtId");
+  };
+};
+
+window.mcEditSecondHandRecord = function (id) {
+  const list = getSecondHandPhones();
+  const idx = list.findIndex((x) => x.id === id);
+  if (idx === -1) return;
+  const item = normalizeSecondHandItem(list[idx]);
+  document.getElementById("mc-sh-edit-modal")?.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const borderCol = dark ? "#1f2937" : "#e2e8f0";
+  const subBg = dark ? "#0f172a" : "#f8fafc";
+  const isSold = item.status === "SOLD";
+  const buyIso = shDateToIso(item.date) || shTodayIso();
+  const sellIso = shDateToIso(item.soldDate) || shTodayIso();
+
+  const modal = document.createElement("div");
+  modal.id = "mc-sh-edit-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10120; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px; overflow-y:auto;";
+  modal.innerHTML = `
+    <form id="mc-sh-edit-form" style="max-width:440px; width:100%; background:${dark ? "#111827" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${borderCol}; border-radius:16px; padding:18px; display:flex; flex-direction:column; gap:9px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+        <h3 style="margin:0; font-size:17px; font-weight:800;">Edit 2nd Hand Phone</h3>
+        <button type="button" onclick="document.getElementById('mc-sh-edit-modal').remove()" style="border:none; width:30px; height:30px; border-radius:8px; background:${subBg}; color:inherit; font-weight:800; cursor:pointer;">✕</button>
+      </div>
+      <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+        Purchase Date (when seller sold to you · dd/mm/yyyy)
+        <input type="date" id="msh-ed-buy-date" value="${mcEscapeHtml(buyIso)}" required style="padding:9px 10px; border-radius:10px; border:1.5px solid #0f766e; background:${subBg}; color:inherit; font-weight:700;" />
+      </label>
+      <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+        Mobile Model Name *
+        <input type="text" id="msh-ed-model" value="${mcEscapeHtml(item.mobileName)}" required style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600;" />
+      </label>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+          15-digit IMEI
+          <input type="text" id="msh-ed-imei" maxlength="15" inputmode="numeric" value="${mcEscapeHtml(item.imei || "")}" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600;" />
+        </label>
+        <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+          Buy Price (₹)
+          <input type="number" id="msh-ed-price" value="${Number(item.price || 0)}" min="0" required style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:700;" />
+        </label>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+          Seller Name
+          <input type="text" id="msh-ed-seller" value="${mcEscapeHtml(item.sellerName || "")}" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600;" />
+        </label>
+        <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+          Seller Mobile
+          <input type="tel" id="msh-ed-seller-mob" maxlength="10" value="${mcEscapeHtml(item.sellerMobile || "")}" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:600;" />
+        </label>
+      </div>
+      ${isSold ? `
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; padding-top:6px; border-top:1px dashed ${borderCol};">
+          <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+            Sell Date (dd/mm/yyyy)
+            <input type="date" id="msh-ed-sell-date" value="${mcEscapeHtml(sellIso)}" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:700;" />
+          </label>
+          <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
+            Sell Price (₹)
+            <input type="number" id="msh-ed-sell-price" value="${Number(item.sellPrice || 0)}" min="0" style="padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:700;" />
+          </label>
+        </div>` : ""}
+      <button type="submit" style="min-height:44px; margin-top:4px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:14px; cursor:pointer;">Save Changes &amp; Sync Bill Date</button>
+    </form>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
+  document.getElementById("mc-sh-edit-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const newBuyDmy = shIsoToDisplay(document.getElementById("msh-ed-buy-date").value);
+    const updated = {
+      ...item,
+      date: newBuyDmy,
+      mobileName: document.getElementById("msh-ed-model").value.trim() || item.mobileName,
+      imei: document.getElementById("msh-ed-imei").value.replace(/\D/g, "").slice(0, 15),
+      price: Math.max(0, Number(document.getElementById("msh-ed-price").value) || 0),
+      sellerName: document.getElementById("msh-ed-seller").value.trim() || "Walk-in Seller",
+      sellerMobile: document.getElementById("msh-ed-seller-mob").value.replace(/\D/g, "").slice(0, 10)
+    };
+    const oldBuyBill = findMatchingBillForSecondHand(item, "purchase");
+    const oldSellBill = isSold ? findMatchingBillForSecondHand(item, "sale") : null;
+    if (isSold) {
+      const sdIso = document.getElementById("msh-ed-sell-date")?.value;
+      if (sdIso) updated.soldDate = shIsoToDisplay(sdIso);
+      updated.sellPrice = Math.max(0, Number(document.getElementById("msh-ed-sell-price")?.value) || 0);
+    }
+    const freshList = getSecondHandPhones();
+    const freshIdx = freshList.findIndex((x) => x.id === id);
+    if (freshIdx !== -1) freshList[freshIdx] = updated;
+    else freshList.unshift(updated);
+    saveSecondHandPhones(freshList, updated);
+
+    let syncedBill = false;
+    if (oldBuyBill && typeof window.mcUpdateTransactionDate === "function" && window.mcIsShopAdmin?.()) {
+      try {
+        await window.mcUpdateTransactionDate(oldBuyBill.id, newBuyDmy);
+        syncedBill = true;
+      } catch {}
+    }
+    if (oldSellBill && isSold && updated.soldDate && typeof window.mcUpdateTransactionDate === "function" && window.mcIsShopAdmin?.()) {
+      try {
+        await window.mcUpdateTransactionDate(oldSellBill.id, updated.soldDate);
+      } catch {}
+    }
+    modal.remove();
+    renderSecondHandWorkspace();
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast(syncedBill ? `Updated phone & bill date (${newBuyDmy})` : "2nd hand phone updated");
+    }
   };
 };
 
@@ -5169,8 +5472,12 @@ window.deleteSecondHandRecord = async function (id) {
   }
   const ok = await window.mcConfirmAction("Delete this 2nd-hand phone record?");
   if (!ok) return;
+  const targetRec = getSecondHandPhones().find((x) => x.id === id);
+  markShDeletedId(id);
+  if (targetRec?._recoveredFromTxId) markShDeletedId(targetRec._recoveredFromTxId);
   const fb = window.mcFirebase?.getState?.();
-  if (fb && fb.user && typeof window.mcFirebase.deleteSecondHandPhone === "function" && !String(id).startsWith("demo_sh_")) {
+  const existsInCloud = Boolean(fb && Array.isArray(fb.secondHandPhones) && fb.secondHandPhones.some((x) => x.id === id));
+  if (fb && fb.user && existsInCloud && typeof window.mcFirebase.deleteSecondHandPhone === "function" && !String(id).startsWith("demo_sh_")) {
     try {
       await window.mcFirebase.deleteSecondHandPhone(id);
     } catch (err) {
@@ -5301,13 +5608,49 @@ function initApp() {
           renderFolderFinderWorkspace();
         }
       }
-      // 2) Live update 2nd Hand Phones view when another phone adds/sells/deletes
+      // 2) Auto-migrate local-only & recover missing 2nd hand phones from bills ONCE per ID (never loop!)
       const shArr = Array.isArray(fbState.secondHandPhones) ? fbState.secondHandPhones : [];
-      const shSig = shArr.map((p) => `${p.id}:${p.status}:${p.sellPrice}:${p.soldDate}:${p.mobileName}:${p.price}`).join("|");
+      if (fbState.roleResolved && (fbState.isAdmin || fbState.isRegisteredWorker) && typeof window.mcFirebase.saveSecondHandPhone === "function") {
+        if (!window._mcShAutoMigratedIds) window._mcShAutoMigratedIds = new Set();
+        const deletedSet = getShDeletedIds();
+        const toPush = [];
+        // Local-only non-demo phones (e.g. Father's phone before sync update)
+        getLocalSecondHandRaw().forEach((loc) => {
+          const lid = String(loc?.id || "");
+          if (!lid || lid.startsWith("demo_sh_") || deletedSet.has(lid) || window._mcShAutoMigratedIds.has(lid)) return;
+          if (!shArr.some((c) => shPhoneMatchesKey(c, loc))) {
+            toPush.push(loc);
+          }
+        });
+        // Missing phones present in 2nd Hand Purchase Bills in Firestore
+        const txList = Array.isArray(fbState.transactions) ? fbState.transactions : [];
+        extractSecondHandRecordsFromTransactions(txList).forEach((rec) => {
+          const rid = String(rec?.id || "");
+          if (!rid || deletedSet.has(rid) || window._mcShAutoMigratedIds.has(rid)) return;
+          if (!shArr.some((c) => shPhoneMatchesKey(c, rec)) && !toPush.some((p) => shPhoneMatchesKey(p, rec))) {
+            toPush.push(rec);
+          }
+        });
+        if (toPush.length > 0) {
+          toPush.forEach((p) => window._mcShAutoMigratedIds.add(String(p.id)));
+          setTimeout(() => {
+            toPush.forEach((p) => {
+              void window.mcFirebase.saveSecondHandPhone(p).catch(() => {});
+            });
+          }, 500);
+        }
+      }
+
+      // 3) Live update 2nd Hand Phones view when another phone adds/sells/deletes or bills load
+      const tx2ndSig = (Array.isArray(fbState.transactions) ? fbState.transactions : [])
+        .filter((t) => /2nd\s*hand/i.test(String(t?.notes || "")) || /2nd\s*hand/i.test(String(t?.items?.[0]?.name || "")))
+        .map((t) => `${t.id}:${t.txDate}`)
+        .join(",");
+      const shSig = shArr.map((p) => `${p.id}:${p.status}:${p.date}:${p.sellPrice}:${p.soldDate}:${p.mobileName}:${p.price}`).join("|") + "||" + tx2ndSig;
       if (shSig !== lastShSig) {
         lastShSig = shSig;
         const shView = document.getElementById("mc-secondhand-view");
-        if (shView && shView.style.display !== "none" && !mcShFormOpen && !document.getElementById("mc-sh-sell-modal") && !document.getElementById("mc-live-imei-scanner")) {
+        if (shView && shView.style.display !== "none" && !mcShFormOpen && !document.getElementById("mc-sh-sell-modal") && !document.getElementById("mc-sh-edit-modal") && !document.getElementById("mc-live-imei-scanner")) {
           renderSecondHandWorkspace();
         }
       }
