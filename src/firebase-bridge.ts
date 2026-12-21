@@ -251,6 +251,8 @@ interface BridgeState {
   permissions: WorkerPermissions;
   workers: WorkerRecord[];
   transactions: Record<string, unknown>[];
+  secondHandPhones: Record<string, unknown>[];
+  shopLists: Record<string, Record<string, unknown>>;
   admins: AdminRecord[];
   pendingOwnerEmails: string[];
   adminInvites: InviteRecord[];
@@ -271,6 +273,8 @@ const state: BridgeState = {
   permissions: { ...DEFAULT_WORKER_PERMISSIONS },
   workers: [],
   transactions: [],
+  secondHandPhones: [],
+  shopLists: {},
   admins: [],
   pendingOwnerEmails: [],
   adminInvites: [],
@@ -473,7 +477,43 @@ function attachAdminListeners(user: User): void {
     )
   );
 
+  // 6. Shared shop data across phones
+  attachSharedShopListeners();
+
   void ensureShopConfigForAdmin(user);
+}
+
+function attachSharedShopListeners(): void {
+  const shQ = query(collection(db, 'secondHandPhones'), limit(200));
+  activeUnsubs.push(
+    onSnapshot(
+      shQ,
+      (snap) => {
+        state.secondHandPhones = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Record<string, unknown>),
+        }));
+        emit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'secondHandPhones', false)
+    )
+  );
+
+  const listsQ = query(collection(db, 'shopLists'), limit(25));
+  activeUnsubs.push(
+    onSnapshot(
+      listsQ,
+      (snap) => {
+        const next: Record<string, Record<string, unknown>> = {};
+        snap.docs.forEach((d) => {
+          next[d.id] = d.data() as Record<string, unknown>;
+        });
+        state.shopLists = next;
+        emit();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'shopLists', false)
+    )
+  );
 }
 
 function attachWorkerListeners(emailLower: string): void {
@@ -508,6 +548,8 @@ async function resolveUserRole(user: User): Promise<void> {
   state.adminInvites = [];
   state.pendingOwnerEmails = [];
   state.transactions = [];
+  state.secondHandPhones = [];
+  state.shopLists = {};
 
   const emailLower = (user.email || '').trim().toLowerCase();
   const isBootstrapped = Boolean(user.emailVerified && emailLower === BOOTSTRAPPED_ADMIN_EMAIL);
@@ -600,6 +642,7 @@ async function resolveUserRole(user: User): Promise<void> {
             (err) => handleFirestoreError(err, OperationType.LIST, 'transactions', false)
           )
         );
+        attachSharedShopListeners();
       }
     } catch {
       // Not a worker — leave as unlinked user so they can enter 1-time code if they are Father
@@ -948,6 +991,101 @@ async function deleteTransaction(txId: string): Promise<void> {
   }
 }
 
+const ALLOWED_SHOP_LIST_KEYS = new Set([
+  'section_salers',
+  'folder_boxes',
+  'folder_overrides',
+  'custom_folder_cards',
+  'deleted_folder_cards',
+  'custom_folder_qualities',
+  'custom_cat_tree',
+  'custom_cat_icons',
+  'deleted_cats',
+  'deleted_subs',
+  'item_salers',
+  'custom_salers',
+]);
+
+async function saveSecondHandPhone(item: Record<string, unknown>): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in required to sync 2nd hand phones.');
+  const phoneId = sanitizeId(String(item.id || `sh_${Date.now()}`));
+  const docRef = doc(db, 'secondHandPhones', phoneId);
+  const price = Math.min(100000000, Math.max(0, Number(item.price) || 0));
+  const sellPrice = Math.min(100000000, Math.max(0, Number(item.sellPrice) || 0));
+  const sharedFields = {
+    status: item.status === 'SOLD' ? 'SOLD' : 'IN_STOCK',
+    date: String(item.date || '').trim().slice(0, 20),
+    soldDate: String(item.soldDate || '').trim().slice(0, 20),
+    sellerName: String(item.sellerName || '').trim().slice(0, 120),
+    sellerMobile: String(item.sellerMobile || '').trim().slice(0, 20),
+    sellerGovtIdNo: String(item.sellerGovtIdNo || '').trim().slice(0, 80),
+    mobileName: (String(item.mobileName || 'Phone').trim().slice(0, 160)) || 'Phone',
+    imei: String(item.imei || '').replace(/\D/g, '').slice(0, 25),
+    price,
+    buyerName: String(item.buyerName || '').trim().slice(0, 120),
+    buyerMobile: String(item.buyerMobile || '').trim().slice(0, 20),
+    buyerGovtIdNo: String(item.buyerGovtIdNo || '').trim().slice(0, 80),
+    sellPrice,
+    updatedByEmail: String(user.email || '').trim().toLowerCase().slice(0, 200),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, sharedFields);
+    } else {
+      await setDoc(docRef, {
+        id: phoneId,
+        ...sharedFields,
+        ownerUid: user.uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `secondHandPhones/${phoneId}`);
+  }
+  return phoneId;
+}
+
+async function deleteSecondHandPhone(phoneId: string): Promise<void> {
+  if (!state.isAdmin) throw new Error('Only Admin can delete 2nd hand phone records.');
+  const cleanId = sanitizeId(String(phoneId || ''));
+  if (!cleanId) throw new Error('Invalid phone ID.');
+  try {
+    await deleteDoc(doc(db, 'secondHandPhones', cleanId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `secondHandPhones/${cleanId}`);
+  }
+}
+
+async function saveShopList(
+  listKey: string,
+  payload: { mapData?: Record<string, unknown>; listData?: unknown[] }
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  if (!ALLOWED_SHOP_LIST_KEYS.has(listKey)) {
+    throw new Error('Invalid shop list key.');
+  }
+  const docBody: Record<string, unknown> = {
+    key: listKey,
+    updatedByUid: user.uid,
+    updatedAt: serverTimestamp(),
+  };
+  if (payload.mapData && typeof payload.mapData === 'object' && !Array.isArray(payload.mapData)) {
+    docBody.mapData = payload.mapData;
+  }
+  if (Array.isArray(payload.listData)) {
+    docBody.listData = payload.listData.slice(0, 300);
+  }
+  try {
+    await setDoc(doc(db, 'shopLists', listKey), docBody);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `shopLists/${listKey}`, false);
+  }
+}
+
 const bridge = {
   DEFAULT_WORKER_PERMISSIONS,
   getState: () => ({ ...state }),
@@ -972,6 +1110,9 @@ const bridge = {
   saveTransaction,
   markTransactionPaid,
   deleteTransaction,
+  saveSecondHandPhone,
+  deleteSecondHandPhone,
+  saveShopList,
 };
 
 declare global {
@@ -999,6 +1140,8 @@ onAuthStateChanged(auth, async (user) => {
     state.adminInvites = [];
     state.pendingOwnerEmails = [];
     state.transactions = [];
+    state.secondHandPhones = [];
+    state.shopLists = {};
     emit();
     return;
   }

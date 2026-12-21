@@ -137,11 +137,24 @@
     return seeded;
   }
 
-  function saveSalersStore(store) {
+  function saveSalersStore(store, skipCloud = false) {
     try {
       localStorage.setItem(MC_SECTION_SALERS_KEY, JSON.stringify(store));
     } catch {}
+    if (!skipCloud && window.mcFirebase && typeof window.mcFirebase.saveShopList === "function" && window.mcFirebase.getState?.()?.user) {
+      void window.mcFirebase.saveShopList("section_salers", { mapData: store });
+    }
   }
+
+  window.mcApplyCloudSectionSalers = function (cloudStore) {
+    if (!cloudStore || typeof cloudStore !== "object") return;
+    const normalized = {
+      mobile: Array.isArray(cloudStore.mobile) ? cloudStore.mobile : [],
+      folders: Array.isArray(cloudStore.folders) ? cloudStore.folders : [],
+      parts: Array.isArray(cloudStore.parts) ? cloudStore.parts : []
+    };
+    saveSalersStore(normalized, true);
+  };
 
   function normalizeSalerRole(role) {
     const r = String(role || "").toLowerCase();

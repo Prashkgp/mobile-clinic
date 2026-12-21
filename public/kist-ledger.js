@@ -207,7 +207,7 @@ function generateMonthlyKistSchedule(customerName, currentRemainingDue = 0, fall
   for (; i < paidList.length; i++) {
     const p = paidList[i];
     const d = buildClampedMonthlyDate(firstDue.getFullYear(), firstDue.getMonth() + i, dueDay);
-    const dateLabel = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    const dateLabel = d.toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
     const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
     const baseKist = regKist > 0 ? regKist : Number(p.paid || 0);
@@ -240,7 +240,7 @@ function generateMonthlyKistSchedule(customerName, currentRemainingDue = 0, fall
 
   while (remainingToAllocate > 0 && safety < 60) {
     const d = buildClampedMonthlyDate(firstDue.getFullYear(), firstDue.getMonth() + i, dueDay);
-    const dateLabel = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    const dateLabel = d.toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
     const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     const isOverdue = d < today;
 
@@ -298,7 +298,7 @@ function formatIsoToReadable(iso) {
   if (!iso) return "";
   const d = new Date(iso + "T00:00:00");
   if (isNaN(d)) return iso;
-  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 function buildDay1to31GridHtml(selectedDay, extraClass = "mc-day-only-cell") {

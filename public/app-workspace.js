@@ -276,8 +276,21 @@ window.mcSetFolderBox = function (folderId, currentTitle) {
   if (val.trim()) boxes[folderId] = val.trim();
   else delete boxes[folderId];
   localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(boxes));
+  mcPushShopListMap("folder_boxes", boxes);
   renderFolderFinderWorkspace();
 };
+
+function mcPushShopListMap(listKey, mapVal) {
+  if (window.mcFirebase && typeof window.mcFirebase.saveShopList === "function" && window.mcFirebase.getState?.()?.user) {
+    void window.mcFirebase.saveShopList(listKey, { mapData: mapVal && typeof mapVal === "object" ? mapVal : {} });
+  }
+}
+
+function mcPushShopListArr(listKey, arrVal) {
+  if (window.mcFirebase && typeof window.mcFirebase.saveShopList === "function" && window.mcFirebase.getState?.()?.user) {
+    void window.mcFirebase.saveShopList(listKey, { listData: Array.isArray(arrVal) ? arrVal : [] });
+  }
+}
 
 function getCategoryIcons() {
   try {
@@ -628,7 +641,7 @@ window.mcShowToast = function (message, isError = false) {
   const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
   const toast = document.createElement("div");
   toast.id = "mc-toast-banner";
-  toast.style.cssText = `position:fixed; top:18px; left:50%; transform:translateX(-50%); z-index:10110; max-width:92vw; padding:10px 18px; border-radius:999px; font-size:12.5px; font-weight:800; box-shadow:0 12px 30px rgba(0,0,0,0.25); background:${isError ? "#dc2626" : (dark ? "#1e293b" : "#0f172a")}; color:#ffffff; border:1px solid ${isError ? "#fca5a5" : "rgba(255,255,255,0.18)"};`;
+  toast.style.cssText = `position:fixed; top:18px; left:50%; transform:translateX(-50%); z-index:10450; max-width:92vw; padding:10px 18px; border-radius:999px; font-size:12.5px; font-weight:800; box-shadow:0 12px 30px rgba(0,0,0,0.25); background:${isError ? "#dc2626" : (dark ? "#1e293b" : "#0f172a")}; color:#ffffff; border:1px solid ${isError ? "#fca5a5" : "rgba(255,255,255,0.18)"};`;
   toast.textContent = String(message || "");
   document.body.appendChild(toast);
   setTimeout(() => {
@@ -644,7 +657,7 @@ window.mcConfirmAction = function (message, confirmLabel = "🗑️ Yes, Delete"
 
     const modal = document.createElement("div");
     modal.id = "mc-confirm-modal";
-    modal.style.cssText = "position:fixed; inset:0; z-index:10105; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:16px;";
+    modal.style.cssText = "position:fixed; inset:0; z-index:10400; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:16px;";
     modal.innerHTML = `
       <div style="max-width:390px; width:100%; background:${dark ? "#0f172a" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:22px; padding:20px; border:1px solid ${dark ? "rgba(148,163,184,0.24)" : "rgba(15,23,42,0.08)"}; box-shadow:0 24px 60px rgba(0,0,0,0.35);">
         <div style="font-size:16px; font-weight:900; margin-bottom:8px; color:${dark ? "#fca5a5" : "#dc2626"};">⚠️ Confirm Delete</div>
@@ -1835,7 +1848,9 @@ function getFolderOverrides() {
 }
 
 function saveFolderOverrides(map) {
-  localStorage.setItem(MC_FOLDER_OVERRIDES_KEY, JSON.stringify(map || {}));
+  const safe = map || {};
+  localStorage.setItem(MC_FOLDER_OVERRIDES_KEY, JSON.stringify(safe));
+  mcPushShopListMap("folder_overrides", safe);
 }
 
 function getDeletedFolderIds() {
@@ -1932,26 +1947,6 @@ function formatVariantPrice(val) {
 
 function seedSampleFoldersIfNeeded() {
   try {
-    if (localStorage.getItem(MC_DEMO_FOLDERS_SEEDED_KEY)) return;
-    const boxes = getFolderBoxes();
-    const overrides = getFolderOverrides();
-    if (Object.keys(boxes).length === 0 && Object.keys(overrides).length === 0) {
-      saveFolderBoxes({ sam_i_2: "14", ip_4: "22", sam_i_1: "11" });
-      saveFolderOverrides({
-        sam_i_2: {
-          variants: {
-            Incell: { enabled: true, buy: 680, sell: 1200 },
-            DD: { enabled: true, buy: 920, sell: 1550 },
-          },
-        },
-        ip_4: {
-          variants: {
-            GX: { enabled: true, buy: 2100, sell: 3200 },
-            OLED: { enabled: true, buy: 3400, sell: 4800 },
-          },
-        },
-      });
-    }
     localStorage.setItem(MC_DEMO_FOLDERS_SEEDED_KEY, "1");
   } catch (_) {}
 }
@@ -3463,63 +3458,69 @@ window.mcOpenWhatsAppShareModal = function ({
   };
 };
 
-function seedSampleSecondHandIfNeeded() {
+function purgeDemoSecondHandIfPresent() {
   try {
-    if (localStorage.getItem(MC_DEMO_SH_SEEDED_KEY)) return;
     const raw = JSON.parse(localStorage.getItem(MC_SECONDHAND_KEY) || "[]");
-    if (Array.isArray(raw) && raw.length > 0) {
-      localStorage.setItem(MC_DEMO_SH_SEEDED_KEY, "1");
-      return;
+    if (Array.isArray(raw)) {
+      const cleaned = raw.filter((it) => !String(it?.id || "").startsWith("demo_sh_"));
+      if (cleaned.length !== raw.length) {
+        localStorage.setItem(MC_SECONDHAND_KEY, JSON.stringify(cleaned));
+      }
     }
-    const todayStr = formatIndianDateNow();
-    const samples = [
-      {
-        id: "demo_sh_1",
-        status: "IN_STOCK",
-        date: todayStr,
-        sellerName: "Amit Verma",
-        sellerMobile: "9812311223",
-        sellerGovtIdNo: "XXXX-XXXX-4821",
-        sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
-        mobileName: "Samsung Galaxy A54 5G",
-        imei: "358914092837461",
-        price: 16500,
-        buyerName: "",
-        buyerMobile: "",
-        buyerGovtIdNo: "",
-        buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
-        sellPrice: 0,
-        soldDate: "",
-      },
-      {
-        id: "demo_sh_2",
-        status: "SOLD",
-        date: todayStr,
-        sellerName: "Rohan Patel",
-        sellerMobile: "9828077889",
-        sellerGovtIdNo: "XXXX-XXXX-9104",
-        sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
-        mobileName: "iPhone 12 64GB Blue",
-        imei: "356741118920455",
-        price: 21000,
-        buyerName: "Vikas Yadav",
-        buyerMobile: "9785099887",
-        buyerGovtIdNo: "XXXX-XXXX-3319",
-        buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
-        sellPrice: 25200,
-        soldDate: todayStr,
-      },
-    ];
-    localStorage.setItem(MC_SECONDHAND_KEY, JSON.stringify(samples));
     localStorage.setItem(MC_DEMO_SH_SEEDED_KEY, "1");
   } catch (_) {}
 }
 
-function getSecondHandPhones() {
-  seedSampleSecondHandIfNeeded();
-  try { return JSON.parse(localStorage.getItem(MC_SECONDHAND_KEY) || "[]"); } catch (e) { return []; }
+function getLocalSecondHandRaw() {
+  purgeDemoSecondHandIfPresent();
+  try {
+    const arr = JSON.parse(localStorage.getItem(MC_SECONDHAND_KEY) || "[]");
+    return Array.isArray(arr) ? arr.filter((it) => !String(it?.id || "").startsWith("demo_sh_")) : [];
+  } catch (e) {
+    return [];
+  }
 }
-function saveSecondHandPhones(list) { localStorage.setItem(MC_SECONDHAND_KEY, JSON.stringify(list)); }
+
+function getSecondHandPhones() {
+  const localList = getLocalSecondHandRaw();
+  const fb = window.mcFirebase?.getState?.();
+  if (fb && fb.user && Array.isArray(fb.secondHandPhones)) {
+    const localById = new Map(localList.map((it) => [String(it.id), it]));
+    const cloudItems = fb.secondHandPhones
+      .filter((it) => !String(it?.id || "").startsWith("demo_sh_"))
+      .map((c) => {
+        const loc = localById.get(String(c.id));
+        return {
+          ...c,
+          sellerDocs: loc?.sellerDocs || c.sellerDocs || { govtId: [], sign: [], bill: [], face: [], form: [] },
+          buyerDocs: loc?.buyerDocs || c.buyerDocs || { govtId: [], sign: [], bill: [], face: [], form: [] },
+          billPhoto: loc?.billPhoto || c.billPhoto || "",
+          facePhoto: loc?.facePhoto || c.facePhoto || "",
+          buyerSign: loc?.buyerSign || c.buyerSign || ""
+        };
+      });
+    // Sort newest first by createdAt / id timestamp
+    cloudItems.sort((a, b) => {
+      const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : Number(String(a.id || "").replace(/\D/g, "")) || 0;
+      const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : Number(String(b.id || "").replace(/\D/g, "")) || 0;
+      return tb - ta;
+    });
+    return cloudItems;
+  }
+  return localList;
+}
+
+function saveSecondHandPhones(list, changedItem = null) {
+  const safeList = Array.isArray(list) ? list.filter((it) => !String(it?.id || "").startsWith("demo_sh_")) : [];
+  try {
+    localStorage.setItem(MC_SECONDHAND_KEY, JSON.stringify(safeList));
+  } catch (_) {}
+  if (changedItem && window.mcFirebase && typeof window.mcFirebase.saveSecondHandPhone === "function" && window.mcFirebase.getState?.()?.user) {
+    void window.mcFirebase.saveSecondHandPhone(changedItem).catch((err) => {
+      if (typeof window.mcShowToast === "function") window.mcShowToast(err?.message || "Cloud sync failed", true);
+    });
+  }
+}
 
 function normalizeSecondHandItem(raw) {
   const it = { ...(raw || {}) };
@@ -4014,9 +4015,14 @@ function renderSecondHandWorkspace() {
   const boughtCountOnDate = activeIso ? items.filter((it) => shDateToIso(it.date) === activeIso).length : 0;
   const soldCountOnDate = activeIso ? items.filter((it) => it.status === "SOLD" && shDateToIso(it.soldDate) === activeIso).length : 0;
 
+  const inStockItems = items.filter((it) => it.status !== "SOLD");
+  const soldItems = items.filter((it) => it.status === "SOLD");
+  const inStockValue = inStockItems.reduce((acc, it) => acc + (Number(it.price) || 0), 0);
+  const micSvgSm = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`;
+
   view.innerHTML = `
-    <div style="background:${dark ? "#111827" : "#fff"}; border:1px solid ${borderCol}; border-radius:18px; padding:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+    <div style="background:${dark ? "#111827" : "#fff"}; border:1px solid ${borderCol}; border-radius:18px; padding:14px; padding-bottom:28px; margin-bottom:88px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
         <div style="min-width:0;">
           <h2 style="margin:0; font-size:18px; font-weight:800;">2nd Hand Phones</h2>
           <div id="mc-sh-count-sub" style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:1px;">${items.length} phone${items.length === 1 ? "" : "s"} · Tap row to sell</div>
@@ -4026,10 +4032,25 @@ function renderSecondHandWorkspace() {
           <div style="font-size:15px; font-weight:800; color:${activeProfit >= 0 ? "#059669" : "#dc2626"};">${activeProfit >= 0 ? "+" : ""}₹${activeProfit.toLocaleString("en-IN")}</div>
         </div>
       </div>
+      <!-- Total Stock Summary Strip -->
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-bottom:12px; font-variant-numeric:tabular-nums;">
+        <div style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
+          <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">In Stock</div>
+          <div style="font-size:14.5px; font-weight:800; color:#059669; margin-top:1px;">${inStockItems.length} pcs</div>
+        </div>
+        <div class="mc-cost-sensitive" style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
+          <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">Stock Value</div>
+          <div style="font-size:14.5px; font-weight:800; color:${dark ? "#f8fafc" : "#0f172a"}; margin-top:1px;">₹${inStockValue.toLocaleString("en-IN")}</div>
+        </div>
+        <div style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
+          <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">Sold</div>
+          <div style="font-size:14.5px; font-weight:800; color:#d97706; margin-top:1px;">${soldItems.length} pcs</div>
+        </div>
+      </div>
       <div style="display:flex; gap:8px; margin-bottom:10px; align-items:center;">
         <input type="search" id="mc-sh-search" placeholder="Search model, IMEI, or name"
           style="flex:1; min-width:0; padding:10px 14px; border-radius:999px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#f1f5f9"}; font-weight:500; font-size:13.5px;" />
-        <button type="button" onclick="window.mcShScanImeiPrompt('search')" title="Scan IMEI" aria-label="Scan IMEI"
+        <button type="button" onclick="window.mcShScanImeiPrompt('search')" title="Scan IMEI number or barcode" aria-label="Scan IMEI"
           style="border:1px solid ${borderCol}; cursor:pointer; width:42px; height:42px; border-radius:50%; background:${dark ? "#1e293b" : "#f8fafc"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         </button>
@@ -4055,22 +4076,45 @@ function renderSecondHandWorkspace() {
           <button type="button" class="mc-sh-mode-pill" data-mode="sold" style="${pillStyle(mcShDateFilterMode === "sold")} padding:4px 9px; font-size:11px;">Sold (${soldCountOnDate})</button>
         </div>
       ` : ""}
-      <form id="mc-sh-form" style="display:${mcShFormOpen ? "grid" : "none"}; padding:14px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:14px; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
-        <input type="text" id="sh-seller-name" required placeholder="Seller Name (Bought From)" />
-        <input type="tel" id="sh-seller-mobile" maxlength="10" placeholder="Seller Mobile (10 digits)" />
-        <input type="text" id="sh-seller-govt-id" placeholder="Seller Govt ID # (Optional)" />
-        <input type="text" id="sh-mobile-name" required placeholder="Mobile Model Name" />
+      <form id="mc-sh-form" style="display:${mcShFormOpen ? "grid" : "none"}; padding:14px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:14px; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px;">
+        <button type="button" onclick="window.mcShVoiceFillForm()"
+          style="grid-column:1/-1; min-height:42px; padding:9px 14px; border-radius:10px; border:1px solid rgba(15,118,110,0.35); background:${dark ? "rgba(15,118,110,0.18)" : "#ecfdf5"}; color:${dark ? "#6ee7b7" : "#0f766e"}; font-weight:800; font-size:13px; display:flex; align-items:center; justify-content:center; gap:7px; cursor:pointer;">
+          ${micSvgSm} <span>Voice Fill (Model · IMEI · Price)</span>
+        </button>
         <div style="display:flex; gap:6px; align-items:stretch;">
-          <input type="text" id="sh-imei" maxlength="15" inputmode="numeric" placeholder="15-digit IMEI" style="flex:1; font-variant-numeric:tabular-nums;" />
-          <button type="button" onclick="window.mcShScanImeiPrompt('form')" title="Scan 15-digit IMEI to auto-fill"
-            style="border:none; cursor:pointer; padding:0 12px; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; font-size:12px; white-space:nowrap;">📷 Scan</button>
+          <input type="text" id="sh-mobile-name" required placeholder="Mobile Model Name *" style="flex:1; min-width:0;" />
+          <button type="button" onclick="window.mcStartVoiceSearch && window.mcStartVoiceSearch('sh-mobile-name')" title="Speak model name" aria-label="Speak model name"
+            style="border:1px solid ${borderCol}; cursor:pointer; width:40px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
         </div>
-        <input type="number" id="sh-buy-price" required placeholder="Buy Price ₹" />
+        <div style="display:flex; gap:6px; align-items:stretch;">
+          <input type="text" id="sh-imei" maxlength="15" inputmode="numeric" placeholder="15-digit IMEI" style="flex:1; min-width:0; font-variant-numeric:tabular-nums;" />
+          <button type="button" onclick="window.mcStartVoiceSearch && window.mcStartVoiceSearch('sh-imei', { digitsOnly: true })" title="Speak IMEI digits" aria-label="Speak IMEI digits"
+            style="border:1px solid ${borderCol}; cursor:pointer; width:38px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
+          <button type="button" onclick="window.mcShScanImeiPrompt('form')" title="Scan IMEI number or barcode"
+            style="border:none; cursor:pointer; padding:0 11px; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; font-size:12px; white-space:nowrap;">📷 Scan</button>
+        </div>
+        <div style="display:flex; gap:6px; align-items:stretch;">
+          <input type="number" id="sh-buy-price" required placeholder="Buy Price ₹ *" style="flex:1; min-width:0;" />
+          <button type="button" onclick="window.mcStartVoiceSearch && window.mcStartVoiceSearch('sh-buy-price', { digitsOnly: true })" title="Speak buy price" aria-label="Speak buy price"
+            style="border:1px solid ${borderCol}; cursor:pointer; width:40px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
+        </div>
         <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">
-          Purchase Date
+          Purchase Date (dd/mm/yyyy)
           <input type="date" id="sh-buy-date" value="${todayIso}" required style="font-size:13px; font-weight:700;" />
         </label>
-        <button type="submit" style="grid-column:1/-1; min-height:44px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:700; cursor:pointer;">➕ Save Purchased Phone & Attach Seller KYC Docs</button>
+        <details style="grid-column:1/-1; border:1px dashed ${borderCol}; border-radius:10px; padding:8px 10px;">
+          <summary style="font-size:12px; font-weight:700; color:${dark ? "#94a3b8" : "#475569"}; cursor:pointer;">+ Seller Details (Optional — for KYC / Bill)</summary>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:8px; margin-top:8px;">
+            <div style="display:flex; gap:6px; align-items:stretch;">
+              <input type="text" id="sh-seller-name" placeholder="Seller Name (Optional)" style="flex:1; min-width:0;" />
+              <button type="button" onclick="window.mcStartVoiceSearch && window.mcStartVoiceSearch('sh-seller-name')" title="Speak seller name"
+                style="border:1px solid ${borderCol}; cursor:pointer; width:38px; border-radius:10px; background:${dark ? "#1e293b" : "#fff"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${micSvgSm}</button>
+            </div>
+            <input type="tel" id="sh-seller-mobile" maxlength="10" placeholder="Seller Mobile (10 digits)" />
+            <input type="text" id="sh-seller-govt-id" placeholder="Seller Govt ID # (Optional)" />
+          </div>
+        </details>
+        <button type="submit" style="grid-column:1/-1; min-height:44px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:700; cursor:pointer;">➕ Save Purchased Phone</button>
       </form>
       <div style="overflow-x:auto;">
         <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
@@ -4255,13 +4299,13 @@ function renderSecondHandWorkspace() {
     e.preventDefault();
     const list = getSecondHandPhones();
     const newId = "sh_" + Date.now();
-    const sellerName = document.getElementById("sh-seller-name").value.trim();
-    const sellerMobile = document.getElementById("sh-seller-mobile").value.replace(/\D/g, "").slice(0, 10);
+    const sellerName = (document.getElementById("sh-seller-name")?.value || "").trim() || "Walk-in Seller";
+    const sellerMobile = (document.getElementById("sh-seller-mobile")?.value || "").replace(/\D/g, "").slice(0, 10);
     const mobileName = document.getElementById("sh-mobile-name").value.trim();
     const imeiVal = document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15);
     const buyPrice = Number(document.getElementById("sh-buy-price").value || 0);
     const buyDateVal = document.getElementById("sh-buy-date")?.value || todayIso;
-    list.unshift({
+    const newRecord = {
       id: newId, status: "IN_STOCK", date: shIsoToDisplay(buyDateVal),
       sellerName,
       sellerMobile,
@@ -4273,13 +4317,14 @@ function renderSecondHandWorkspace() {
       buyerName: "", buyerMobile: "", buyerGovtIdNo: "",
       buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
       sellPrice: 0, soldDate: "", billPhoto: "", facePhoto: "", buyerSign: ""
-    });
-    saveSecondHandPhones(list);
+    };
+    list.unshift(newRecord);
+    saveSecondHandPhones(list, newRecord);
     if (typeof window.mcAutoCreateBillFromExternal === "function") {
       try {
         const savedTx = await window.mcAutoCreateBillFromExternal({
           type: "purchase",
-          partyName: sellerName || "2nd Hand Seller",
+          partyName: sellerName,
           partyPhone: sellerMobile,
           items: [{ name: `${mobileName} (2nd Hand)`, qty: 1, rate: buyPrice }],
           totalAmount: buyPrice,
@@ -4293,9 +4338,66 @@ function renderSecondHandWorkspace() {
     }
     mcShFormOpen = false;
     renderSecondHandWorkspace();
-    window.mcOpen2ndHandDocsModal(newId, "seller", "govtId");
   });
 }
+
+window.mcShVoiceFillForm = function () {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("Voice fill works in Chrome / Android. Tap field mic or use keyboard mic.", true);
+    }
+    return;
+  }
+  const rec = new SpeechRec();
+  rec.lang = localStorage.getItem("mc_voice_lang_v1") || "en-IN";
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  if (typeof window.mcShowToast === "function") {
+    window.mcShowToast("🎤 Speak e.g. \"Samsung A54 IMEI 358914092837461 price 16500\"");
+  }
+  rec.onresult = (event) => {
+    const raw = String(event.results?.[0]?.[0]?.transcript || "").trim();
+    if (!raw) return;
+    let remaining = raw;
+    const imeiFound = shExtractBestImei15(raw);
+    if (imeiFound) {
+      const imeiEl = document.getElementById("sh-imei");
+      if (imeiEl) imeiEl.value = imeiFound;
+      remaining = remaining.replace(/\d[\d\s\-]{12,22}\d/g, " ");
+    }
+    const priceMatch = remaining.match(/(?:price|rate|buy|rupees|rs|₹|for)\s*(\d[\d,]*)/i) || remaining.match(/\b(\d{3,6})\b/);
+    if (priceMatch) {
+      const pVal = priceMatch[1].replace(/,/g, "");
+      const pEl = document.getElementById("sh-buy-price");
+      if (pEl && Number(pVal) > 0) {
+        pEl.value = pVal;
+        remaining = remaining.replace(priceMatch[0], " ");
+      }
+    }
+    const modelClean = remaining
+      .replace(/\b(imei|number|no|price|rate|buy|bought|rupees|rs|for|model|mobile|phone|कीमत|नंबर|आईएमईआई)\b/gi, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    if (modelClean) {
+      const mEl = document.getElementById("sh-mobile-name");
+      if (mEl) mEl.value = modelClean;
+    }
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast(`✅ Filled from voice: "${raw}"`);
+    }
+  };
+  rec.onerror = (err) => {
+    const msg =
+      err?.error === "not-allowed" || err?.error === "service-not-allowed"
+        ? "Allow microphone permission in Chrome to use Voice Fill."
+        : "Could not hear clearly. Please try again.";
+    if (typeof window.mcShowToast === "function") window.mcShowToast(msg, true);
+  };
+  try {
+    rec.start();
+  } catch (_) {}
+};
 function shIsValidImeiLuhn(digits) {
   if (!/^\d{15}$/.test(digits)) return false;
   let sum = 0;
@@ -4312,11 +4414,24 @@ function shIsValidImeiLuhn(digits) {
 
 function shExtractBestImei15(rawText) {
   const txt = String(rawText || "");
-  const allCandidates = txt.match(/\d{15}/g) || [];
-  const valid = allCandidates.find(shIsValidImeiLuhn);
+  // Normalize common OCR lookalikes inside IMEI-like digit tokens
+  const norm = txt.replace(/([0-9OoIlSB])[ \-./]+(?=[0-9OoIlSB])/g, "$1");
+  const ocrFix = (s) =>
+    s.replace(/[Oo]/g, "0").replace(/[Il|]/g, "1").replace(/S/g, "5").replace(/B/g, "8");
+  const tokenMatches = norm.match(/[0-9OoIl|SB]{15,17}/g) || [];
+  const fixedTokens = tokenMatches.map((t) => ocrFix(t).replace(/\D/g, "")).filter((d) => d.length >= 15);
+  const candidates = [];
+  for (const tok of fixedTokens) {
+    for (let i = 0; i <= tok.length - 15; i++) {
+      candidates.push(tok.slice(i, i + 15));
+    }
+  }
+  const plainMatches = txt.match(/\d{15}/g) || [];
+  const all = [...plainMatches, ...candidates];
+  const valid = all.find(shIsValidImeiLuhn);
   if (valid) return valid;
-  if (allCandidates.length > 0) return allCandidates[0];
-  const digits = txt.replace(/\D/g, "");
+  if (all.length > 0) return all[0];
+  const digits = ocrFix(txt).replace(/\D/g, "");
   if (digits.length >= 15) {
     for (let i = 0; i <= digits.length - 15; i++) {
       const sub = digits.slice(i, i + 15);
@@ -4327,6 +4442,34 @@ function shExtractBestImei15(rawText) {
   return "";
 }
 
+function shCaptureOcrFrameCanvas(video) {
+  const vw = video.videoWidth || 640;
+  const vh = video.videoHeight || 480;
+  // Crop the center horizontal band where the green guide box sits
+  const cw = Math.floor(vw * 0.88);
+  const ch = Math.floor(vh * 0.40);
+  const sx = Math.floor((vw - cw) / 2);
+  const sy = Math.floor((vh - ch) / 2);
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(2, Math.max(1, 900 / Math.max(cw, 1)));
+  canvas.width = Math.round(cw * scale);
+  canvas.height = Math.round(ch * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(video, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
+  // Light grayscale + contrast enhancement so printed & *#06# screen digits read cleanly
+  try {
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const boosted = Math.max(0, Math.min(255, (g - 128) * 1.45 + 128));
+      d[i] = d[i + 1] = d[i + 2] = boosted;
+    }
+    ctx.putImageData(img, 0, 0);
+  } catch (_) {}
+  return canvas;
+}
+
 window.mcShScanImeiPrompt = async function (targetMode = "form") {
   const old = document.getElementById("mc-live-imei-scanner");
   if (old) old.remove();
@@ -4334,44 +4477,45 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
 
   const modal = document.createElement("div");
   modal.id = "mc-live-imei-scanner";
-  modal.style.cssText = "position:fixed; inset:0; z-index:10095; background:rgba(9,13,22,0.9); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; color:#fff;";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10260; background:rgba(9,13,22,0.92); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; color:#fff;";
   modal.innerHTML = `
     <div style="width:100%; max-width:400px; background:#111827; border:1px solid #334155; border-radius:16px; padding:16px; text-align:center;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <strong style="font-size:15px;">📷 Scan 15-Digit IMEI ${isSearchTarget ? "(Search)" : "(Auto-Fill)"}</strong>
+        <strong style="font-size:15px;">📷 Scan IMEI Number ${isSearchTarget ? "(Search)" : "(Auto-Fill)"}</strong>
         <button type="button" id="mc-close-scanner" style="border:none; background:#1e293b; color:#fff; width:32px; height:32px; border-radius:8px; font-weight:800; cursor:pointer;">✕</button>
       </div>
       <div id="mc-sh-reader-wrap" style="position:relative; width:100%; min-height:220px; border-radius:12px; overflow:hidden; background:#000; margin-bottom:10px;">
         <video id="mc-scanner-video" autoplay playsinline muted style="width:100%; height:220px; object-fit:cover; display:block;"></video>
-        <div id="mc-sh-qr-fallback" style="display:none; width:100%;"></div>
-        <div style="position:absolute; inset:32% 8%; border:2px dashed #10b981; border-radius:8px; pointer-events:none;"></div>
+        <div style="position:absolute; inset:30% 6%; border:2px dashed #10b981; border-radius:8px; pointer-events:none; box-shadow:0 0 0 9999px rgba(0,0,0,0.28);"></div>
       </div>
-      <div id="mc-scanner-status" style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">Point camera at box IMEI barcode or upload photo...</div>
-      <label style="display:flex; align-items:center; justify-content:center; gap:6px; min-height:40px; border-radius:10px; background:#0f766e; color:#fff; font-size:12.5px; font-weight:700; cursor:pointer; margin-bottom:10px;">
-        🖼️ Scan IMEI from Photo
-        <input type="file" id="mc-sh-scan-photo" accept="image/*" style="display:none;" />
-      </label>
+      <div id="mc-scanner-status" style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">Point camera at printed 15-digit IMEI number or barcode...</div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+        <button type="button" id="mc-sh-ocr-now-btn" style="min-height:40px; border:none; border-radius:10px; background:#1d4ed8; color:#fff; font-size:12.5px; font-weight:800; cursor:pointer;">🔢 Read Number Now</button>
+        <label style="display:flex; align-items:center; justify-content:center; gap:5px; min-height:40px; border-radius:10px; background:#0f766e; color:#fff; font-size:12.5px; font-weight:700; cursor:pointer;">
+          🖼️ From Photo
+          <input type="file" id="mc-sh-scan-photo" accept="image/*" style="display:none;" />
+        </label>
+      </div>
       <div style="display:flex; gap:6px;">
         <input type="text" id="mc-scanner-manual" maxlength="15" inputmode="numeric" placeholder="Or type 15-digit IMEI" style="flex:1; padding:9px 10px; border-radius:10px; border:1px solid #334155; background:#0f172a; color:#fff; font-weight:700; font-variant-numeric:tabular-nums;" />
-        <button type="button" id="mc-scanner-apply" style="border:none; padding:9px 14px; border-radius:10px; background:#1d4ed8; color:#fff; font-weight:700; cursor:pointer;">Use</button>
+        <button type="button" id="mc-scanner-apply" style="border:none; padding:9px 14px; border-radius:10px; background:#059669; color:#fff; font-weight:700; cursor:pointer;">Use</button>
       </div>
     </div>`;
   document.body.appendChild(modal);
 
   let stream = null;
   let scanning = true;
-  let html5Inst = null;
+  let ocrBusy = false;
+  let detectTimer = null;
+  let ocrTimer = null;
 
   const stopAll = async () => {
     scanning = false;
+    if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
+    if (ocrTimer) { clearTimeout(ocrTimer); ocrTimer = null; }
     if (stream) {
       stream.getTracks().forEach((t) => t.stop());
       stream = null;
-    }
-    if (html5Inst) {
-      try { await html5Inst.stop(); } catch (_) {}
-      try { html5Inst.clear(); } catch (_) {}
-      html5Inst = null;
     }
   };
 
@@ -4398,11 +4542,40 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
     window.mcShowToast(`✅ IMEI ${cleaned15} filled!`);
   };
 
+  const readNumberFromVideo = async (isManual = false) => {
+    const video = document.getElementById("mc-scanner-video");
+    const statusEl = document.getElementById("mc-scanner-status");
+    if (!video || !scanning || ocrBusy || video.readyState < 2) return;
+    if (!window.Tesseract) {
+      if (isManual && statusEl) statusEl.textContent = "Text reader loading — try photo upload or type below.";
+      return;
+    }
+    ocrBusy = true;
+    try {
+      if (isManual && statusEl) statusEl.textContent = "Reading printed IMEI digits...";
+      const canvas = shCaptureOcrFrameCanvas(video);
+      const { data } = await window.Tesseract.recognize(canvas, "eng", {
+        tessedit_char_whitelist: "0123456789IMEI :-/",
+      });
+      const imei = shExtractBestImei15(data?.text || "");
+      if (imei && imei.length === 15) {
+        await applyImei(imei);
+        return;
+      }
+      if (isManual && statusEl) statusEl.textContent = "Hold steady close to the 15-digit IMEI and tap Read Number Now again.";
+    } catch (_) {
+      if (isManual && statusEl) statusEl.textContent = "Could not read digits yet. Hold steady or upload a photo.";
+    } finally {
+      ocrBusy = false;
+    }
+  };
+
   document.getElementById("mc-close-scanner").onclick = async () => {
     await stopAll();
     modal.remove();
   };
   document.getElementById("mc-scanner-apply").onclick = () => applyImei(document.getElementById("mc-scanner-manual").value);
+  document.getElementById("mc-sh-ocr-now-btn").onclick = () => readNumberFromVideo(true);
 
   document.getElementById("mc-sh-scan-photo").onchange = async (e) => {
     const file = e.target.files?.[0];
@@ -4418,10 +4591,7 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
         const codes = await safeDetector.detect(bmp);
         for (const c of codes) {
           const imei = shExtractBestImei15(c.rawValue);
-          if (imei && imei.length === 15) {
-            await applyImei(imei);
-            return;
-          }
+          if (imei && imei.length === 15) { await applyImei(imei); return; }
         }
       } catch (_) {}
     }
@@ -4429,114 +4599,64 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
       const decoded = await window.mcDecodeFileWithHtml5Qrcode(file);
       if (decoded) {
         const imei = shExtractBestImei15(decoded);
-        if (imei && imei.length === 15) {
-          await applyImei(imei);
-          return;
-        }
+        if (imei && imei.length === 15) { await applyImei(imei); return; }
       }
     }
     if (window.Tesseract) {
       try {
-        statusEl.textContent = "Reading printed digits...";
+        statusEl.textContent = "Reading printed 15-digit number...";
         const { data } = await window.Tesseract.recognize(file, "eng");
         const imei = shExtractBestImei15(data?.text || "");
-        if (imei) {
-          await applyImei(imei);
-          return;
-        }
+        if (imei && imei.length === 15) { await applyImei(imei); return; }
       } catch (_) {}
     }
-    statusEl.textContent = "Could not detect a 15-digit IMEI in that photo. Try cropping or typing below.";
+    statusEl.textContent = "Could not detect a 15-digit IMEI in that photo. Crop tightly to the number or type below.";
     e.target.value = "";
   };
 
-  let usedNativeDetector = false;
-  let detectTimer = null;
-  const origStopAll = stopAll;
-  const fullStopAll = async () => {
-    if (detectTimer) {
-      clearTimeout(detectTimer);
-      detectTimer = null;
-    }
-    await origStopAll();
-  };
-  document.getElementById("mc-close-scanner").onclick = async () => {
-    await fullStopAll();
-    modal.remove();
-  };
-
   try {
-    const safeLiveDetector = typeof window.mcGetSafeBarcodeDetector === "function"
-      ? await window.mcGetSafeBarcodeDetector()
-      : null;
-    if (safeLiveDetector && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false
       });
       const video = document.getElementById("mc-scanner-video");
       video.srcObject = stream;
       await video.play();
-      usedNativeDetector = true;
-      const tick = async () => {
-        if (!scanning) return;
-        try {
-          if (video.readyState >= 2) {
-            const codes = await safeLiveDetector.detect(video);
-            for (const c of codes) {
-              const imei = shExtractBestImei15(c.rawValue);
-              if (imei && imei.length === 15) {
-                if (detectTimer) clearTimeout(detectTimer);
-                await applyImei(imei);
-                return;
+
+      // 1) Fast live barcode pass when supported
+      const safeLiveDetector = typeof window.mcGetSafeBarcodeDetector === "function"
+        ? await window.mcGetSafeBarcodeDetector()
+        : null;
+      if (safeLiveDetector) {
+        const tickBarcode = async () => {
+          if (!scanning) return;
+          try {
+            if (video.readyState >= 2) {
+              const codes = await safeLiveDetector.detect(video);
+              for (const c of codes) {
+                const imei = shExtractBestImei15(c.rawValue);
+                if (imei && imei.length === 15) { await applyImei(imei); return; }
               }
             }
-          }
-        } catch (_) {}
-        if (scanning) {
-          detectTimer = setTimeout(tick, 150);
-        }
-      };
-      detectTimer = setTimeout(tick, 180);
-    }
-  } catch (_) {
-    usedNativeDetector = false;
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-      stream = null;
-    }
-  }
-
-  if (!usedNativeDetector && scanning) {
-    try {
-      if (typeof window.Html5Qrcode === "function") {
-        document.getElementById("mc-scanner-video").style.display = "none";
-        const qrDiv = document.getElementById("mc-sh-qr-fallback");
-        qrDiv.style.display = "block";
-        html5Inst = new window.Html5Qrcode("mc-sh-qr-fallback", false);
-        await html5Inst.start(
-          { facingMode: "environment" },
-          {
-            fps: 12,
-            qrbox: (vw, vh) => ({
-              width: Math.max(160, Math.min(260, Math.floor(vw * 0.85))),
-              height: Math.max(85, Math.min(120, Math.floor(vh * 0.55)))
-            })
-          },
-          (decodedText) => {
-            const imei = shExtractBestImei15(decodedText);
-            if (imei && imei.length === 15) {
-              void applyImei(imei);
-            }
-          },
-          () => {}
-        );
-      } else {
-        document.getElementById("mc-scanner-status").textContent = "Camera auto-read unavailable — upload photo or type 15-digit IMEI.";
+          } catch (_) {}
+          if (scanning) detectTimer = setTimeout(tickBarcode, 180);
+        };
+        detectTimer = setTimeout(tickBarcode, 220);
       }
-    } catch (err) {
-      document.getElementById("mc-scanner-status").textContent = "Camera blocked. Upload a photo or type the 15-digit IMEI below.";
+
+      // 2) Live printed-number OCR pass (works WITHOUT any barcode!)
+      const tickOcr = async () => {
+        if (!scanning) return;
+        await readNumberFromVideo(false);
+        if (scanning) ocrTimer = setTimeout(tickOcr, 1600);
+      };
+      ocrTimer = setTimeout(tickOcr, 1100);
+    } else {
+      document.getElementById("mc-scanner-status").textContent = "Camera unavailable — upload a photo or type 15-digit IMEI below.";
     }
+  } catch (err) {
+    document.getElementById("mc-scanner-status").textContent = "Camera blocked. Upload a photo or type the 15-digit IMEI below.";
   }
 };
 
@@ -4576,7 +4696,7 @@ window.mcOpen2ndHandSellModal = function (id) {
       norm.sellPrice = sellPrice;
       norm.soldDate = shIsoToDisplay(sellDateVal);
       list[idx] = norm;
-      saveSecondHandPhones(list);
+      saveSecondHandPhones(list, norm);
     }
     if (typeof window.mcAutoCreateBillFromExternal === "function") {
       try {
@@ -5049,8 +5169,18 @@ window.deleteSecondHandRecord = async function (id) {
   }
   const ok = await window.mcConfirmAction("Delete this 2nd-hand phone record?");
   if (!ok) return;
-  saveSecondHandPhones(getSecondHandPhones().filter((x) => x.id !== id));
+  const fb = window.mcFirebase?.getState?.();
+  if (fb && fb.user && typeof window.mcFirebase.deleteSecondHandPhone === "function" && !String(id).startsWith("demo_sh_")) {
+    try {
+      await window.mcFirebase.deleteSecondHandPhone(id);
+    } catch (err) {
+      window.mcShowToast(err?.message || "Delete failed", true);
+      return;
+    }
+  }
+  saveSecondHandPhones(getLocalSecondHandRaw().filter((x) => x.id !== id));
   renderSecondHandWorkspace();
+  window.mcShowToast("2nd-hand phone deleted");
 };
 
 // =========================================================
@@ -5137,6 +5267,57 @@ function initApp() {
   });
 
   obs.observe(document.body, { childList: true, subtree: true });
+
+  // Live cross-phone sync subscription for 2nd Hand Phones & shared shop lists
+  let shCloudSubDone = false;
+  const bindSharedCloudSync = () => {
+    if (shCloudSubDone) return true;
+    if (!window.mcFirebase || typeof window.mcFirebase.subscribe !== "function") return false;
+    shCloudSubDone = true;
+    let lastListsJson = "";
+    let lastShSig = "";
+    window.mcFirebase.subscribe((fbState) => {
+      if (!fbState || !fbState.user) return;
+      // 1) Sync shared lists (Salers & Purchasers, Folder boxes & overrides)
+      const sl = fbState.shopLists || {};
+      const nextListsJson = JSON.stringify({
+        s: sl.section_salers?.mapData || null,
+        fb: sl.folder_boxes?.mapData || null,
+        fo: sl.folder_overrides?.mapData || null
+      });
+      if (nextListsJson !== lastListsJson) {
+        lastListsJson = nextListsJson;
+        if (sl.section_salers?.mapData && typeof window.mcApplyCloudSectionSalers === "function") {
+          window.mcApplyCloudSectionSalers(sl.section_salers.mapData);
+        }
+        if (sl.folder_boxes?.mapData && typeof sl.folder_boxes.mapData === "object") {
+          localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(sl.folder_boxes.mapData));
+        }
+        if (sl.folder_overrides?.mapData && typeof sl.folder_overrides.mapData === "object") {
+          localStorage.setItem(MC_FOLDER_OVERRIDES_KEY, JSON.stringify(sl.folder_overrides.mapData));
+        }
+        const ffView = document.getElementById("mc-folder-finder-view");
+        if (ffView && ffView.style.display !== "none" && !document.querySelector("#mc-edit-folder-modal")) {
+          renderFolderFinderWorkspace();
+        }
+      }
+      // 2) Live update 2nd Hand Phones view when another phone adds/sells/deletes
+      const shArr = Array.isArray(fbState.secondHandPhones) ? fbState.secondHandPhones : [];
+      const shSig = shArr.map((p) => `${p.id}:${p.status}:${p.sellPrice}:${p.soldDate}:${p.mobileName}:${p.price}`).join("|");
+      if (shSig !== lastShSig) {
+        lastShSig = shSig;
+        const shView = document.getElementById("mc-secondhand-view");
+        if (shView && shView.style.display !== "none" && !mcShFormOpen && !document.getElementById("mc-sh-sell-modal") && !document.getElementById("mc-live-imei-scanner")) {
+          renderSecondHandWorkspace();
+        }
+      }
+    });
+    return true;
+  };
+  if (!bindSharedCloudSync()) {
+    setTimeout(bindSharedCloudSync, 400);
+    setTimeout(bindSharedCloudSync, 1400);
+  }
 }
 
 if (document.readyState === "loading") {

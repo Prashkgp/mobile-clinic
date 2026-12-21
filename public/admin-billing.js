@@ -74,72 +74,13 @@
     }
   }
 
-  function seedSampleBillsIfNeeded() {
+  function purgeDemoBillsIfPresent() {
     try {
-      if (localStorage.getItem(MC_DEMO_BILLS_SEEDED_KEY)) return;
       const existing = getCachedTransactions();
-      if (existing.length > 0) {
-        localStorage.setItem(MC_DEMO_BILLS_SEEDED_KEY, "1");
-        return;
+      const cleaned = existing.filter((t) => !String(t?.id || "").startsWith("demo_bill_"));
+      if (cleaned.length !== existing.length) {
+        setCachedTransactions(cleaned);
       }
-      const todayStr = new Date().toLocaleDateString("en-IN");
-      const sampleBills = [
-        {
-          id: "demo_bill_1",
-          type: "purchase",
-          billNumber: "PUR-2612-1042",
-          partyName: "Durgaji Ateli",
-          partyPhone: "9812045120",
-          items: [
-            { name: "Vivo Y20 Folder", qty: 5, rate: 1180, total: 5900 },
-            { name: "Samsung A15 Back Panel", qty: 10, rate: 300, total: 3000 },
-          ],
-          totalAmount: 8900,
-          paymentMethod: "PhonePe",
-          upiRef: "435189123456",
-          paymentAppSource: "PhonePe",
-          notes: "Wholesale folder & panel lot",
-          txDate: todayStr,
-          _localOnly: true,
-        },
-        {
-          id: "demo_bill_2",
-          type: "sale",
-          billNumber: "SAL-2612-2081",
-          partyName: "Rahul Sharma",
-          partyPhone: "9876543210",
-          items: [
-            { name: "iPhone 13 Display GX", qty: 1, rate: 2800, total: 2800 },
-            { name: "Tempered Glass 11D", qty: 2, rate: 200, total: 400 },
-          ],
-          totalAmount: 3200,
-          paymentMethod: "GPay",
-          upiRef: "435190887766",
-          paymentAppSource: "GPay",
-          notes: "Counter replacement",
-          txDate: todayStr,
-          _localOnly: true,
-        },
-        {
-          id: "demo_bill_3",
-          type: "purchase",
-          billNumber: "PUR-2612-1019",
-          partyName: "Puranmal & Company",
-          partyPhone: "9829011234",
-          items: [
-            { name: "Type-C Fast Charger 25W", qty: 20, rate: 350, total: 7000 },
-            { name: "Neckband Wireless", qty: 12, rate: 450, total: 5400 },
-          ],
-          totalAmount: 12400,
-          paymentMethod: "Cash",
-          upiRef: "",
-          paymentAppSource: "Manual",
-          notes: "Delhi accessories restock",
-          txDate: todayStr,
-          _localOnly: true,
-        },
-      ];
-      setCachedTransactions(sampleBills);
       localStorage.setItem(MC_DEMO_BILLS_SEEDED_KEY, "1");
     } catch {
       // ignore storage errors
@@ -147,15 +88,11 @@
   }
 
   function getEffectiveTransactions() {
-    seedSampleBillsIfNeeded();
+    purgeDemoBillsIfPresent();
     const fb = window.mcFirebase?.getState?.();
-    if (fb && fb.user && Array.isArray(fb.transactions) && fb.transactions.length > 0) {
-      return fb.transactions;
-    }
     const cloud = fb && Array.isArray(fb.transactions) ? fb.transactions : [];
-    const local = getCachedTransactions();
+    const local = getCachedTransactions().filter((t) => !String(t?.id || "").startsWith("demo_bill_"));
     if (!fb || !fb.user) return local;
-    // Merge any unsynced local-only entries cleanly by billNumber
     const seen = new Set(cloud.map((t) => t.billNumber));
     return [...cloud, ...local.filter((t) => t._localOnly && !seen.has(t.billNumber))];
   }
@@ -1811,7 +1748,8 @@
     const borderCol = dark ? "#1f2937" : "#e2e8f0";
     const mutedCol = dark ? "#94a3b8" : "#64748b";
     let mode = "expense"; // "expense" (Given / Kharcha) | "income" (Received)
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const _now = new Date();
+    const todayIso = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, "0")}-${String(_now.getDate()).padStart(2, "0")}`;
     const allTxs = getEffectiveTransactions();
     const recentParties = Array.from(
       new Set([

@@ -87,6 +87,45 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["type", "billNumber", "partyName", "items", "totalAmount", "paymentMethod", "txDate", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "SecondHandPhone": {
+      "title": "SecondHandPhone",
+      "description": "Synced 2nd hand phone ledger item (metadata only, no base64 images).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["IN_STOCK", "SOLD"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "soldDate": { "type": "string", "maxLength": 20 },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "sellerMobile": { "type": "string", "maxLength": 20 },
+        "sellerGovtIdNo": { "type": "string", "maxLength": 80 },
+        "mobileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "imei": { "type": "string", "maxLength": 25 },
+        "price": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerMobile": { "type": "string", "maxLength": 20 },
+        "buyerGovtIdNo": { "type": "string", "maxLength": 80 },
+        "sellPrice": { "type": "number" },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "status", "date", "mobileName", "price", "sellPrice", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "ShopList": {
+      "title": "ShopList",
+      "description": "Shared shop configuration list or map synced across devices (Salers, Folder boxes, Categories).",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "mapData": { "type": "object" },
+        "listData": { "type": "array" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "updatedByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -109,6 +148,14 @@
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/ShopTransaction" },
       "description": "Purchase and sale bills synced between shop devices."
+    },
+    "/secondHandPhones/{phoneId}": {
+      "schema": { "$ref": "#/entities/SecondHandPhone" },
+      "description": "2nd hand phone ledger entries synced live across all authorized shop phones."
+    },
+    "/shopLists/{listKey}": {
+      "schema": { "$ref": "#/entities/ShopList" },
+      "description": "Shared shop lists and maps (Salers & Purchasers, folder boxes, overrides, categories)."
     }
   }
 }

@@ -125,6 +125,56 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidSecondHandPhone(data, phoneId) {
+      return data.keys().hasAll(['id', 'status', 'date', 'mobileName', 'price', 'sellPrice', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'status', 'date', 'soldDate', 'sellerName', 'sellerMobile', 'sellerGovtIdNo', 'mobileName', 'imei', 'price', 'buyerName', 'buyerMobile', 'buyerGovtIdNo', 'sellPrice', 'updatedByEmail', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == phoneId
+        && data.status in ['IN_STOCK', 'SOLD']
+        && isBoundedString(data.date, 20)
+        && (!('soldDate' in data) || isBoundedString(data.soldDate, 20))
+        && (!('sellerName' in data) || isBoundedString(data.sellerName, 120))
+        && (!('sellerMobile' in data) || isBoundedString(data.sellerMobile, 20))
+        && (!('sellerGovtIdNo' in data) || isBoundedString(data.sellerGovtIdNo, 80))
+        && data.mobileName is string && data.mobileName.size() >= 1 && data.mobileName.size() <= 160
+        && (!('imei' in data) || isBoundedString(data.imei, 25))
+        && data.price is number && data.price >= 0 && data.price <= 100000000
+        && (!('buyerName' in data) || isBoundedString(data.buyerName, 120))
+        && (!('buyerMobile' in data) || isBoundedString(data.buyerMobile, 20))
+        && (!('buyerGovtIdNo' in data) || isBoundedString(data.buyerGovtIdNo, 80))
+        && data.sellPrice is number && data.sellPrice >= 0 && data.sellPrice <= 100000000
+        && (!('updatedByEmail' in data) || isBoundedString(data.updatedByEmail, 200))
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidShopListKey(listKey) {
+      return listKey in [
+        'section_salers',
+        'folder_boxes',
+        'folder_overrides',
+        'custom_folder_cards',
+        'deleted_folder_cards',
+        'custom_folder_qualities',
+        'custom_cat_tree',
+        'custom_cat_icons',
+        'deleted_cats',
+        'deleted_subs',
+        'item_salers',
+        'custom_salers'
+      ];
+    }
+
+    function isValidShopList(data, listKey) {
+      return data.keys().hasAll(['key', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['key', 'mapData', 'listData', 'updatedByUid', 'updatedAt'])
+        && data.key is string && data.key == listKey && isValidShopListKey(listKey)
+        && (!('mapData' in data) || (data.mapData is map && data.mapData.size() <= 500))
+        && (!('listData' in data) || (data.listData is list && data.listData.size() <= 300 && (data.listData.size() == 0 || data.listData[0] is string || data.listData[0] is map)))
+        && isValidId(data.updatedByUid)
+        && data.updatedAt == request.time;
+    }
+
     function isValidInviteRedemption(inviteCode) {
       let invPath = /databases/$(database)/documents/adminInvites/$(inviteCode);
       return isValidId(inviteCode)
@@ -275,6 +325,53 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'billNumber', 'partyName', 'partyPhone', 'items', 'totalAmount', 'paymentMethod', 'upiRef', 'paymentAppSource', 'notes', 'txDate', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // ---------- Synced 2nd Hand Phones Ledger ----------
+    match /secondHandPhones/{phoneId} {
+      allow get: if isVerifiedUser() && isValidId(phoneId) && (isAdmin() || isRegisteredWorker());
+      allow list: if isAdmin() || isRegisteredWorker();
+
+      allow create: if isVerifiedUser()
+        && isValidId(phoneId)
+        && isValidSecondHandPhone(incoming(), phoneId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || isRegisteredWorker());
+
+      allow update: if isVerifiedUser()
+        && isValidId(phoneId)
+        && isValidSecondHandPhone(incoming(), phoneId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || isRegisteredWorker())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'date', 'soldDate', 'sellerName', 'sellerMobile', 'sellerGovtIdNo', 'mobileName', 'imei', 'price', 'buyerName', 'buyerMobile', 'buyerGovtIdNo', 'sellPrice', 'updatedByEmail', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(phoneId);
+    }
+
+    // ---------- Synced Shop Lists & Config Maps ----------
+    match /shopLists/{listKey} {
+      allow get: if isVerifiedUser() && isValidId(listKey) && isValidShopListKey(listKey) && (isAdmin() || isRegisteredWorker());
+      allow list: if isAdmin() || isRegisteredWorker();
+
+      allow create: if isVerifiedUser()
+        && isValidId(listKey)
+        && isValidShopListKey(listKey)
+        && isValidShopList(incoming(), listKey)
+        && incoming().updatedByUid == request.auth.uid
+        && (isAdmin() || isRegisteredWorker());
+
+      allow update: if isVerifiedUser()
+        && isValidId(listKey)
+        && isValidShopListKey(listKey)
+        && isValidShopList(incoming(), listKey)
+        && incoming().key == existing().key
+        && incoming().updatedByUid == request.auth.uid
+        && (isAdmin() || isRegisteredWorker())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['mapData', 'listData', 'updatedByUid', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(listKey) && isValidShopListKey(listKey);
     }
   }
 }
