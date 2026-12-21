@@ -629,9 +629,22 @@
     { key: "canDelete", label: "Allow Delete" },
   ];
 
+  const openWorkerDetailIds = new Set();
+  let adminAddDrawerOpen = false;
+  let addWorkerFormOpen = false;
+
   function renderAdminWorkspace() {
     const view = document.getElementById("mc-admin-view");
     if (!view) return;
+    const prevScrollY = window.scrollY;
+    const existingAdmDrawer = document.getElementById("mc-adm-add-drawer");
+    if (existingAdmDrawer) adminAddDrawerOpen = existingAdmDrawer.open;
+    const existingWrkForm = document.getElementById("mc-add-worker-form");
+    if (existingWrkForm) addWorkerFormOpen = existingWrkForm.style.display !== "none";
+    view.querySelectorAll("details.mc-wrk-details[data-wid]").forEach((el) => {
+      if (el.open) openWorkerDetailIds.add(String(el.dataset.wid));
+      else openWorkerDetailIds.delete(String(el.dataset.wid));
+    });
 
     const fb = window.mcFirebase?.getState?.();
     const dark = isDark();
@@ -856,7 +869,7 @@
           </div>
 
           <!-- COLLAPSIBLE ADD ADMIN / SETUP CODE DRAWER -->
-          <details id="mc-adm-add-drawer" style="margin-top:12px;">
+          <details id="mc-adm-add-drawer" ${adminAddDrawerOpen ? "open" : ""} style="margin-top:12px;">
             <summary style="cursor:pointer; font-size:12px; font-weight:700; color:${mutedCol}; list-style:none;">Setup code &amp; pre-approved Gmail ▾</summary>
             <div style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
               <div style="padding:11px 12px; border-radius:12px; background:rgba(15,118,110,0.06); border:1px solid rgba(15,118,110,0.2);">
@@ -910,7 +923,7 @@
             <button type="button" id="mc-adm-toggle-add-wrk" style="border:1px solid rgba(15,118,110,0.3); background:rgba(15,118,110,0.08); color:#0f766e; padding:5px 11px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer;">+ Add Staff</button>
           </div>
 
-          <form id="mc-add-worker-form" style="display:${workers.length === 0 ? "grid" : "none"}; margin-bottom:12px; padding:12px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px;">
+          <form id="mc-add-worker-form" style="display:${workers.length === 0 || addWorkerFormOpen ? "grid" : "none"}; margin-bottom:12px; padding:12px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px;">
             <input type="text" id="wrk-name" required placeholder="Staff Name" />
             <input type="email" id="wrk-email" required placeholder="Staff Gmail" />
             <input type="tel" id="wrk-phone" maxlength="15" placeholder="Phone (optional)" />
@@ -943,7 +956,7 @@
                             </div>
                           </div>
 
-                          <details style="margin-top:9px; border-top:1px solid ${borderCol}; padding-top:7px;">
+                          <details class="mc-wrk-details" data-wid="${esc(w.id)}" ${openWorkerDetailIds.has(String(w.id)) ? "open" : ""} style="margin-top:9px; border-top:1px solid ${borderCol}; padding-top:7px;">
                             <summary style="cursor:pointer; font-size:12px; font-weight:700; color:${mutedCol}; list-style:none; display:flex; justify-content:space-between; align-items:center;">
                               <span>Access &amp; Settings</span>
                               <span>▾</span>
@@ -971,13 +984,32 @@
       </div>
     `;
 
+    document.getElementById("mc-adm-add-drawer")?.addEventListener("toggle", (e) => {
+      adminAddDrawerOpen = Boolean(e.currentTarget.open);
+    });
+    view.querySelectorAll("details.mc-wrk-details[data-wid]").forEach((det) => {
+      det.addEventListener("toggle", () => {
+        const wid = String(det.dataset.wid || "");
+        if (!wid) return;
+        if (det.open) openWorkerDetailIds.add(wid);
+        else openWorkerDetailIds.delete(wid);
+      });
+    });
+
     document.getElementById("mc-adm-toggle-add-admin")?.addEventListener("click", () => {
       const dr = document.getElementById("mc-adm-add-drawer");
-      if (dr) dr.open = !dr.open;
+      if (dr) {
+        dr.open = !dr.open;
+        adminAddDrawerOpen = dr.open;
+      }
     });
     document.getElementById("mc-adm-toggle-add-wrk")?.addEventListener("click", () => {
       const wf = document.getElementById("mc-add-worker-form");
-      if (wf) wf.style.display = wf.style.display === "none" ? "grid" : "none";
+      if (wf) {
+        const willOpen = wf.style.display === "none";
+        wf.style.display = willOpen ? "grid" : "none";
+        addWorkerFormOpen = willOpen;
+      }
     });
 
     const openSecBtn = document.getElementById("mc-adm-open-sections");
@@ -1160,20 +1192,30 @@
         const wid = chk.dataset.wid;
         const w = workers.find((item) => item.id === wid);
         if (!w) return;
-        const nextPerms = { ...(window.mcFirebase?.DEFAULT_WORKER_PERMISSIONS || {}), ...(w.permissions || {}) };
+        // Keep this worker's Access & Settings open while Firestore re-renders
+        openWorkerDetailIds.add(String(wid));
+        const prevPerms = { ...(w.permissions || {}) };
+        const nextPerms = { ...(window.mcFirebase?.DEFAULT_WORKER_PERMISSIONS || {}), ...prevPerms };
         nextPerms[chk.dataset.perm] = chk.checked;
         if (chk.dataset.perm === "sectionKhata") {
           nextPerms.khata = chk.checked;
         }
+        // Optimistic local update so rapid multi-checkbox clicks never overwrite each other
+        w.permissions = nextPerms;
         try {
           await window.mcFirebase.updateWorkerPermissions(wid, nextPerms);
           toast("Permissions updated");
         } catch (err) {
+          w.permissions = prevPerms;
           toast(err?.message || "Permission update failed", true);
           chk.checked = !chk.checked;
         }
       };
     });
+
+    if (prevScrollY > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    }
   }
 
   // =========================================================

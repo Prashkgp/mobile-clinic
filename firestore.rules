@@ -157,6 +157,7 @@ service cloud.firestore {
         'custom_folder_cards',
         'deleted_folder_cards',
         'custom_folder_qualities',
+        'delhi_suppliers',
         'custom_cat_tree',
         'custom_cat_icons',
         'deleted_cats',

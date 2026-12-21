@@ -893,6 +893,7 @@
       </div>
 
       <div class="mc-hub-footer">
+        ${p.delhi !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-delhi-btn">Delhi List</button>` : ""}
         ${p.bills !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-bills-btn">Bills</button>` : ""}
         <button type="button" class="mc-hub-util-btn" id="mc-hub-salers-btn">Manage Salers</button>
         <button type="button" class="mc-hub-util-btn" id="mc-hub-daily-pdf-btn">Daily Party PDF</button>
@@ -903,6 +904,17 @@
 
     hub.querySelectorAll(".mc-hub-card").forEach((btn) => {
       btn.addEventListener("click", () => openSection(btn.dataset.section));
+    });
+
+    document.getElementById("mc-hub-delhi-btn")?.addEventListener("click", () => {
+      pushBackSnapshot(currentNavSnapshot());
+      activeSection = "delhi_only";
+      localStorage.setItem(MC_SECTION_KEY, "hub");
+      hideHubOverlay();
+      renderSectionBarForCustom("Delhi Purchase List");
+      activateDelhiListView("all");
+      renderSectionDock();
+      pushGuardState();
     });
 
     document.getElementById("mc-hub-salers-btn")?.addEventListener("click", () => {
@@ -1022,19 +1034,22 @@
         { id: "mob_stock", label: "Phones", show: p.sectionMobile !== false, run: () => activateStockView("mobile", "all") },
         { id: "mob_add", label: "Add Stock", show: p.sectionMobile !== false && p.restock !== false, run: () => activateRestockView("mobile") },
         { id: "mob_2nd", label: "2nd Hand", show: p.sectionMobile !== false && p.secondhand !== false, run: () => window.switchIsolatedWorkspace("secondhand") },
+        { id: "mob_delhi", label: "Delhi List", show: p.sectionMobile !== false && p.delhi !== false, run: () => activateDelhiListView("mobile") },
         { id: "mob_khata", label: "Khata/Kist", show: showKhata && p.sectionMobile !== false, run: () => activateKhataSection("mobile") }
       ].filter((x) => x.show);
     }
     if (sec === "parts") {
       return [
         { id: "parts_stock", label: "Stock", show: p.sectionParts !== false, run: () => activateStockView("parts", "all") },
-        { id: "parts_add", label: "Add Stock", show: p.sectionParts !== false && p.restock !== false, run: () => activateRestockView("parts") }
+        { id: "parts_add", label: "Add Stock", show: p.sectionParts !== false && p.restock !== false, run: () => activateRestockView("parts") },
+        { id: "parts_delhi", label: "Delhi List", show: p.sectionParts !== false && p.delhi !== false, run: () => activateDelhiListView("parts") }
       ].filter((x) => x.show);
     }
     if (sec === "folders") {
       return [
         { id: "fld_stock", label: "Folders", show: p.sectionFolders !== false, run: () => activateStockView("folders", "Folder") },
-        { id: "fld_finder", label: "Finder", show: p.sectionFolders !== false, run: () => window.switchIsolatedWorkspace("folders") }
+        { id: "fld_finder", label: "Finder", show: p.sectionFolders !== false, run: () => window.switchIsolatedWorkspace("folders") },
+        { id: "fld_delhi", label: "Delhi List", show: p.sectionFolders !== false && p.delhi !== false, run: () => activateDelhiListView("folders") }
       ].filter((x) => x.show);
     }
     if (sec === "khata_center" && showKhata) {
@@ -1053,6 +1068,9 @@
   function iconForDockId(id) {
     if (id.includes("khata") || id.startsWith("kc_")) {
       return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
+    }
+    if (id.includes("delhi")) {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`;
     }
     if (id.includes("bills")) {
       return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
@@ -1074,7 +1092,7 @@
     if (!dock) return;
 
     const items = getDockItemsForSection(activeSection);
-    if (activeSection === "hub" || activeSection === "admin_only" || activeSection === "bills_only" || items.length === 0) {
+    if (activeSection === "hub" || activeSection === "admin_only" || activeSection === "bills_only" || activeSection === "delhi_only" || items.length === 0) {
       dock.style.setProperty("display", "none", "important");
       return;
     }
@@ -1132,10 +1150,76 @@
 
       const ringBar = document.getElementById("mc-stock-ig-rings-bar");
       if (ringBar) ringBar.style.display = sectionScope === "parts" ? "" : "none";
+      if (typeof window.setFilter === "function") window.setFilter("all");
       if (typeof window.setCategoryFilter === "function") window.setCategoryFilter("all");
       if (typeof window.renderTable === "function") window.renderTable();
       ensureStockTapHint(sectionScope);
+      ensureFoldersQuickAddBtn(sectionScope);
     }, 80);
+  }
+
+  function activateDelhiListView(sectionScope = "all") {
+    window.mcActiveStockSectionScope = sectionScope;
+    window.mcActiveStockCatFilter = "ALL";
+    window.mcActiveStockSubFilter = "";
+    const invView = document.getElementById("view-inventory");
+    if (invView) { invView.classList.remove("hidden"); invView.style.display = ""; }
+    if (typeof window.switchIsolatedWorkspace === "function") {
+      window.switchIsolatedWorkspace("stock");
+    }
+    setTimeout(() => {
+      const h = document.querySelector("#view-inventory .mc-inventory-card h2");
+      if (h) h.textContent = "Delhi Purchase List";
+      const addCard = document.getElementById("item-form")?.closest(".card");
+      const invCard = document.querySelector("#view-inventory .mc-inventory-card");
+      if (addCard) addCard.style.setProperty("display", "none", "important");
+      if (invCard) invCard.style.setProperty("display", "", "important");
+      const ringBar = document.getElementById("mc-stock-ig-rings-bar");
+      if (ringBar) ringBar.style.display = "none";
+      if (typeof window.setCategoryFilter === "function") window.setCategoryFilter("all");
+      if (typeof window.setFilter === "function") window.setFilter("delhi");
+      if (typeof window.renderTable === "function") window.renderTable();
+      ensureFoldersQuickAddBtn("delhi");
+      const hint = document.getElementById("mc-stock-tap-hint");
+      if (hint) {
+        hint.style.display = "";
+        hint.textContent = "Low-stock items to purchase from Delhi (sorted for quick ordering).";
+      }
+    }, 80);
+  }
+
+  function ensureFoldersQuickAddBtn(sectionScope) {
+    const invCard = document.querySelector("#view-inventory .mc-inventory-card");
+    if (!invCard) return;
+    let btn = document.getElementById("mc-folders-quick-add-btn");
+    const h = invCard.querySelector("h2");
+    if (sectionScope !== "folders") {
+      if (btn) btn.style.display = "none";
+      return;
+    }
+    if (!btn && h && h.parentElement) {
+      let row = h.closest(".mc-inv-head-row");
+      if (!row) {
+        row = document.createElement("div");
+        row.className = "mc-inv-head-row";
+        row.style.cssText = "display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;";
+        h.parentElement.insertBefore(row, h);
+        row.appendChild(h);
+        h.style.margin = "0";
+      }
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "mc-folders-quick-add-btn";
+      btn.textContent = "+ Add Folder";
+      btn.style.cssText = "border:none; background:#0f766e; color:#fff; padding:9px 14px; border-radius:10px; font-weight:800; font-size:13px; cursor:pointer; white-space:nowrap;";
+      btn.onclick = () => {
+        if (typeof window.mcOpenShopFolderQuickAddModal === "function") {
+          window.mcOpenShopFolderQuickAddModal();
+        }
+      };
+      row.appendChild(btn);
+    }
+    if (btn) btn.style.display = "";
   }
 
   function ensureStockTapHint(sectionScope) {

@@ -1018,6 +1018,7 @@ const ALLOWED_SHOP_LIST_KEYS = new Set([
   'custom_folder_cards',
   'deleted_folder_cards',
   'custom_folder_qualities',
+  'delhi_suppliers',
   'custom_cat_tree',
   'custom_cat_icons',
   'deleted_cats',
@@ -1029,10 +1030,13 @@ const ALLOWED_SHOP_LIST_KEYS = new Set([
 async function saveSecondHandPhone(item: Record<string, unknown>): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in required to sync 2nd hand phones.');
-  const phoneId = sanitizeId(String(item.id || `sh_${Date.now()}`));
+  const rawId = String(item.id || `sh_${Date.now()}`).trim();
+  const phoneId = sanitizeId(rawId) || `sh_${Date.now()}`;
   const docRef = doc(db, 'secondHandPhones', phoneId);
   const price = Math.min(100000000, Math.max(0, Number(item.price) || 0));
   const sellPrice = Math.min(100000000, Math.max(0, Number(item.sellPrice) || 0));
+  const imei = String(item.imei || '').replace(/\D/g, '').slice(0, 25);
+  const rawImei2 = String(item.imei2 || '').replace(/\D/g, '').slice(0, 20);
   const sharedFields = {
     status: item.status === 'SOLD' ? 'SOLD' : 'IN_STOCK',
     date: String(item.date || '').trim().slice(0, 20),
@@ -1041,8 +1045,8 @@ async function saveSecondHandPhone(item: Record<string, unknown>): Promise<strin
     sellerMobile: String(item.sellerMobile || '').trim().slice(0, 20),
     sellerGovtIdNo: String(item.sellerGovtIdNo || '').trim().slice(0, 80),
     mobileName: (String(item.mobileName || 'Phone').trim().slice(0, 160)) || 'Phone',
-    imei: String(item.imei || '').replace(/\D/g, '').slice(0, 25),
-    imei2: String(item.imei2 || '').replace(/\D/g, '').slice(0, 20),
+    imei,
+    imei2: rawImei2 && rawImei2 !== imei ? rawImei2 : '',
     price,
     buyerName: String(item.buyerName || '').trim().slice(0, 120),
     buyerMobile: String(item.buyerMobile || '').trim().slice(0, 20),
@@ -1095,7 +1099,8 @@ async function saveShopList(
     updatedAt: serverTimestamp(),
   };
   if (payload.mapData && typeof payload.mapData === 'object' && !Array.isArray(payload.mapData)) {
-    docBody.mapData = payload.mapData;
+    const boundedEntries = Object.entries(payload.mapData).slice(0, 500);
+    docBody.mapData = Object.fromEntries(boundedEntries);
   }
   if (Array.isArray(payload.listData)) {
     docBody.listData = payload.listData.slice(0, 300);
