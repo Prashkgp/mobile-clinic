@@ -405,7 +405,9 @@ function renderTable() {
   itemsToDisplay.forEach((item) => {
     const isLow = Number(item.stock) <= Number(item.min_limit);
     const row = document.createElement("tr");
-    row.className = isLow ? "mc-inv-row low-stock mc-clickable-stock-row" : "mc-inv-row mc-clickable-stock-row";
+    row.className = isLow
+      ? "mc-inv-row low-stock mc-clickable-stock-row"
+      : "mc-inv-row in-stock mc-clickable-stock-row";
     row.dataset.itemId = String(item.id);
     row.dataset.category = String(item.category || "Accessories");
     row.dataset.section = mcGetItemSectionBucket(item);
@@ -419,22 +421,25 @@ function renderTable() {
 
     const itemMeta = isFolderItem ? mcGetItemMeta(item) : {};
     const companyText = itemMeta.company ? String(itemMeta.company).trim() : "";
+    const showCategoryText =
+      item.category &&
+      String(item.category).toLowerCase() !== "other" &&
+      !(sectionScope === "folders" && isFolderItem);
 
     const metaParts = [];
     if (companyText) metaParts.push(`<strong>${mcEscInv(companyText)}</strong>`);
     if (boxText) metaParts.push(isFolderItem ? `<span class="mc-box-highlight mc-box-highlight-sm">${boxText}</span>` : boxText);
-    if (item.category && String(item.category).toLowerCase() !== "other") metaParts.push(mcEscInv(item.category));
+    if (showCategoryText) metaParts.push(mcEscInv(item.category));
     if (isLow) metaParts.push(`<span class="mc-meta-low">Low stock</span>`);
     const mobileMetaLine = metaParts.length
       ? `<div class="mc-mobile-meta">${metaParts.join(`<span class="mc-meta-sep"> · </span>`)}</div>`
       : "";
 
-    const categoryDesktop =
-      item.category && String(item.category).toLowerCase() !== "other"
-        ? `<span class="cat-meta">${companyText ? `${mcEscInv(companyText)} · ` : ""}${mcEscInv(item.category)}</span>`
-        : companyText
-        ? `<span class="cat-meta">${mcEscInv(companyText)}</span>`
-        : "";
+    const categoryDesktop = showCategoryText
+      ? `<span class="cat-meta">${companyText ? `${mcEscInv(companyText)} · ` : ""}${mcEscInv(item.category)}</span>`
+      : companyText
+      ? `<span class="cat-meta">${mcEscInv(companyText)}</span>`
+      : "";
 
     const compatDisplay =
       isFolderItem && item.compatible_models
@@ -461,7 +466,7 @@ function renderTable() {
         ${compatDisplay}
       </td>
       <td class="mc-col-stock">
-        <span class="mc-stock-num ${isLow ? "is-low" : ""}">${Number(item.stock)}</span>
+        <span class="mc-stock-num ${isLow ? "is-low" : "is-ok"}">${Number(item.stock)}</span>
         <span class="mc-stock-unit">pcs</span>
       </td>
       <td class="mc-col-limit">
@@ -782,16 +787,18 @@ async function changeStock(id, amount) {
   if (!item) return;
 
   if (item.stock + amount < 0) {
-    alert("Out of stock! Add this to your Delhi list.");
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("Out of stock! Add this to your Delhi list.", true);
+    }
     return;
   }
 
-  const newStock = item.stock + amount;
-  if (item._isSample || Number(id) < 0) {
-    item.stock = newStock;
-    renderTable();
-    return;
-  }
+  const prevStock = Number(item.stock);
+  const newStock = prevStock + amount;
+  item.stock = newStock;
+  mcPatchInventoryRowInPlace(item);
+
+  if (item._isSample || Number(id) < 0) return;
 
   const { error } = await db
     .from("products")
@@ -799,24 +806,90 @@ async function changeStock(id, amount) {
     .eq("id", id);
 
   if (error) {
-    alert("Error updating stock: " + error.message);
-    return;
+    item.stock = prevStock;
+    mcPatchInventoryRowInPlace(item);
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("Error updating stock: " + error.message, true);
+    }
   }
-
-  loadInventory();
 }
 
-// 10. ADJUST MINIMUM ALERT LIMIT IN SUPABASE
-async function changeLimit(id, amount) {
-  const item = inventory.find((product) => product.id === id);
-  if (!item || item.min_limit + amount < 0) return;
+// Helper: update a single inventory row in-place with zero table reload / flicker
+function mcPatchInventoryRowInPlace(item) {
+  if (!item) return;
+  const row = document.querySelector(`#inventory-list tr.mc-inv-row[data-item-id="${item.id}"]`);
+  if (!row) return;
+  const isLow = Number(item.stock) <= Number(item.min_limit);
+  row.classList.toggle("low-stock", isLow);
+  row.classList.toggle("in-stock", !isLow);
 
-  const newLimit = item.min_limit + amount;
-  if (item._isSample || Number(id) < 0) {
-    item.min_limit = newLimit;
-    renderTable();
-    return;
+  const stockEl = row.querySelector(".mc-stock-num");
+  if (stockEl) {
+    stockEl.textContent = String(Number(item.stock));
+    stockEl.classList.toggle("is-low", isLow);
+    stockEl.classList.toggle("is-ok", !isLow);
   }
+
+  const limitEl = row.querySelector(".mc-limit-val");
+  if (limitEl) limitEl.textContent = String(Number(item.min_limit));
+
+  const statusEl = row.querySelector(".mc-status-text");
+  if (statusEl) {
+    statusEl.classList.toggle("is-low", isLow);
+    statusEl.classList.toggle("is-ok", !isLow);
+    statusEl.textContent = isLow ? "Buy in Delhi" : "In stock";
+  }
+
+  const itemCell = row.querySelector(".mc-col-item");
+  if (itemCell) {
+    let metaEl = itemCell.querySelector(".mc-mobile-meta");
+    const lowSpan = metaEl ? metaEl.querySelector(".mc-meta-low") : null;
+    if (isLow && !lowSpan) {
+      if (!metaEl) {
+        metaEl = document.createElement("div");
+        metaEl.className = "mc-mobile-meta";
+        const titleLine = itemCell.querySelector(".mc-item-title-line");
+        if (titleLine && titleLine.nextSibling) itemCell.insertBefore(metaEl, titleLine.nextSibling);
+        else itemCell.appendChild(metaEl);
+      }
+      if (metaEl.innerHTML.trim()) {
+        const sep = document.createElement("span");
+        sep.className = "mc-meta-sep";
+        sep.textContent = " · ";
+        metaEl.appendChild(sep);
+      }
+      const badge = document.createElement("span");
+      badge.className = "mc-meta-low";
+      badge.textContent = "Low stock";
+      metaEl.appendChild(badge);
+    } else if (!isLow && lowSpan) {
+      const prev = lowSpan.previousSibling;
+      if (prev && prev.nodeType === 1 && prev.classList?.contains("mc-meta-sep")) prev.remove();
+      lowSpan.remove();
+      if (metaEl && !metaEl.textContent.trim()) metaEl.remove();
+    }
+  }
+
+  if (typeof updateDelhiSummaryOnly === "function") updateDelhiSummaryOnly();
+  try {
+    const delhiItems = inventory.filter((p) => Number(p.stock) <= Number(p.min_limit));
+    const dc = document.getElementById("delhi-count");
+    if (dc) dc.textContent = String(delhiItems.length);
+  } catch (_) {}
+}
+
+// 10. ADJUST MINIMUM ALERT LIMIT IN SUPABASE (in-place, no full reload)
+async function changeLimit(id, amount) {
+  const item = inventory.find((product) => String(product.id) === String(id));
+  if (!item) return;
+  const prevLimit = Number(item.min_limit);
+  if (prevLimit + amount < 0) return;
+
+  const newLimit = prevLimit + amount;
+  item.min_limit = newLimit;
+  mcPatchInventoryRowInPlace(item);
+
+  if (item._isSample || Number(id) < 0) return;
 
   const { error } = await db
     .from("products")
@@ -824,11 +897,12 @@ async function changeLimit(id, amount) {
     .eq("id", id);
 
   if (error) {
-    alert("Error updating alert limit: " + error.message);
-    return;
+    item.min_limit = prevLimit;
+    mcPatchInventoryRowInPlace(item);
+    if (typeof window.mcShowToast === "function") {
+      window.mcShowToast("Error updating alert limit: " + error.message, true);
+    }
   }
-
-  loadInventory();
 }
 
 // 11. DELETE AN ITEM FROM SUPABASE

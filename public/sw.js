@@ -2,7 +2,7 @@
 // MOBILE CLINIC — SERVICE WORKER (AUTO-UPDATE + CACHE)
 // Bump CACHE_VERSION whenever you deploy new features!
 // =========================================================
-const CACHE_VERSION = "mc-v2.0.8";
+const CACHE_VERSION = "mc-v2.0.9";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const APP_ASSETS = [
   "./indian-date.js",
   "./app.js",
   "./customers.js",
+  "./klp-folder-data.js",
   "./app-workspace.js",
   "./admin-billing.js",
   "./sections-hub.js",

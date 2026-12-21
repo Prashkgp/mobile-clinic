@@ -1935,7 +1935,7 @@ function getDelhiSuppliers() {
   } catch (e) {}
   const out = [];
   const seen = new Set();
-  ["Pink Box", ...extra].forEach((s) => {
+  ["Pink Box", "KLP", ...extra].forEach((s) => {
     const clean = String(s || "").trim();
     if (!clean) return;
     const key = clean.toLowerCase();
@@ -1949,7 +1949,7 @@ function getDelhiSuppliers() {
 
 function saveDelhiSuppliers(arr) {
   const seen = new Set();
-  const cleanList = ["Pink Box", ...(Array.isArray(arr) ? arr : [])]
+  const cleanList = ["Pink Box", "KLP", ...(Array.isArray(arr) ? arr : [])]
     .map((s) => String(s || "").trim())
     .filter((s) => {
       if (!s) return false;
@@ -1969,8 +1969,9 @@ function getAllMergedFolderCards() {
   try { custom = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]"); } catch (e) { custom = []; }
   const deletedSet = new Set(getDeletedFolderIds());
   const overrides = getFolderOverrides();
+  const klpBase = Array.isArray(window.MC_KLP_FOLDER_DATABASE) ? window.MC_KLP_FOLDER_DATABASE : [];
 
-  return [...(Array.isArray(custom) ? custom : []), ...FULL_FOLDER_DATABASE]
+  return [...(Array.isArray(custom) ? custom : []), ...FULL_FOLDER_DATABASE, ...klpBase]
     .filter((c) => c && !deletedSet.has(c.id))
     .map((c) => {
       const ov = overrides[c.id];
@@ -2122,49 +2123,53 @@ function renderFolderFinderWorkspace() {
   });
 
   container.innerHTML = `
-    <div style="background:var(--card,${dark ? "#111827" : "#fff"}); border-radius:16px; padding:18px;">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-        <div>
-          <h2 style="margin:0; font-size:18px; font-weight:800;">Delhi Folder Finder (${all.length} Cards)</h2>
-          <div style="font-size:11.5px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:2px;">Reference catalog for Pink Box &amp; Delhi suppliers — separate from your shop stock.</div>
-        </div>
-        <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
-          ${deletedIds.length > 0 ? `<button type="button" onclick="window.mcRestoreDeletedFolders()" style="border:1px solid #cbd5e1; padding:8px 11px; border-radius:10px; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#cbd5e1" : "#334155"}; font-weight:700; font-size:12px; cursor:pointer;">↺ Restore (${deletedIds.length})</button>` : ""}
-          <button type="button" id="mc-ff-compare-btn" style="border:1px solid ${compareMode ? "#0f766e" : (dark ? "#334155" : "#cbd5e1")}; padding:8px 12px; border-radius:10px; background:${compareMode ? "#0f766e" : (dark ? "#1e293b" : "#f8fafc")}; color:${compareMode ? "#fff" : (dark ? "#e2e8f0" : "#0f172a")}; font-weight:800; font-size:12px; cursor:pointer;">⇄ Compare Shops</button>
-          <button type="button" id="mc-ff-add-sup-card-btn" style="border:none; padding:9px 13px; border-radius:10px; background:#0f766e; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">+ Add Shop Card</button>
+    <div style="background:var(--card,${dark ? "#111827" : "#fff"}); border-radius:14px; padding:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px;">
+        <h2 style="margin:0; font-size:16px; font-weight:800; white-space:nowrap;">Folder Finder <span style="font-size:12px; font-weight:700; opacity:0.6;">(${all.length})</span></h2>
+        <div style="display:flex; gap:5px; align-items:center; flex-shrink:0;">
+          ${deletedIds.length > 0 ? `<button type="button" onclick="window.mcRestoreDeletedFolders()" title="Restore deleted cards" style="border:1px solid #cbd5e1; padding:6px 8px; border-radius:8px; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#cbd5e1" : "#334155"}; font-weight:700; font-size:11.5px; cursor:pointer;">↺ ${deletedIds.length}</button>` : ""}
+          <button type="button" id="mc-ff-compare-btn" style="border:1px solid ${compareMode ? "#0f766e" : (dark ? "#334155" : "#cbd5e1")}; padding:6px 10px; border-radius:8px; background:${compareMode ? "#0f766e" : (dark ? "#1e293b" : "#f8fafc")}; color:${compareMode ? "#fff" : (dark ? "#e2e8f0" : "#0f172a")}; font-weight:700; font-size:12px; cursor:pointer; white-space:nowrap;">⇄ Compare</button>
+          <button type="button" id="mc-ff-add-sup-card-btn" style="border:none; padding:6.5px 10px; border-radius:8px; background:#0f766e; color:#fff; font-weight:700; font-size:12px; cursor:pointer; white-space:nowrap;">+ Card</button>
         </div>
       </div>
 
-      <div id="mc-ff-supplier-tabs" style="display:flex; gap:6px; overflow-x:auto; padding-bottom:8px; margin-bottom:8px; border-bottom:1px solid ${dark ? "#1f2937" : "#e2e8f0"};">
+      <div id="mc-ff-supplier-tabs" style="display:flex; gap:5px; overflow-x:auto; padding-bottom:7px; margin-bottom:7px; border-bottom:1px solid ${dark ? "#1f2937" : "#e2e8f0"};">
         ${supplierTabs.map((sup) => {
           const active = sup === activeInitialSupplier;
           const cnt = sup === "All Shops" ? all.length : (supCounts[sup] || 0);
           const col = sup === "All Shops" ? { activeBg: "#0f766e" } : mcSupplierBadgeColors(sup, dark);
+          const label = sup === "All Shops" ? "All" : sup;
           return `<button type="button" class="mc-ff-sup-btn" data-supplier="${mcEsc(sup)}"
-            style="border:1px solid ${active ? col.activeBg : (dark ? "#334155" : "#cbd5e1")}; padding:6px 11px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;
-            background:${active ? col.activeBg : (dark ? "#1e293b" : "#fff")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#334155")};">${mcEsc(sup)} (${cnt})</button>`;
+            style="border:1px solid ${active ? col.activeBg : (dark ? "#334155" : "#cbd5e1")}; padding:5px 10px; border-radius:999px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;
+            background:${active ? col.activeBg : (dark ? "#1e293b" : "#fff")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#334155")};">${mcEsc(label)} <span style="opacity:0.78; font-weight:700;">${cnt}</span></button>`;
         }).join("")}
         <button type="button" id="mc-ff-add-delhi-shop"
-          style="border:1px dashed #0f766e; padding:6px 11px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">+ New List (UV / KLP)</button>
+          style="border:1px dashed #0f766e; padding:5px 10px; border-radius:999px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">+ List</button>
       </div>
 
-      <input type="search" id="mc-ff-search" value="${mcEsc(prevQuery)}" placeholder="🔍 Search phone model (e.g. M31, Y20, A15, C55, Nord 3, iPhone 14)..."
-        style="width:100%; padding:11px 14px; border-radius:10px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; margin-bottom:10px; font-weight:600; font-size:13.5px; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"};" />
-      <div id="mc-ff-brand-pills" style="display:flex; gap:6px; overflow-x:auto; padding-bottom:10px; margin-bottom:10px;">
+      ${activeInitialSupplier.toLowerCase() === "klp" && window.MC_KLP_LIST_META ? `
+        <div style="margin-bottom:7px; padding:6px 9px; border-radius:9px; font-size:11px; font-weight:700; line-height:1.35; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; color:${dark ? "#fcd34d" : "#92400e"}; border:1px solid ${dark ? "rgba(245,158,11,0.35)" : "#fde68a"};">
+          KLP (${mcEsc(window.MC_KLP_LIST_META.date)}) · MO: <a href="tel:${mcEsc(window.MC_KLP_LIST_META.phone)}" style="color:inherit; text-decoration:underline;">${mcEsc(window.MC_KLP_LIST_META.phone)}</a> · ${mcEsc(window.MC_KLP_LIST_META.note)}
+        </div>` : ""}
+
+      <input type="search" id="mc-ff-search" value="${mcEsc(prevQuery)}" placeholder="Search model (e.g. M31, Y20, A15, iPhone 14)..."
+        style="width:100%; padding:9px 12px; border-radius:9px; border:1px solid ${dark ? "#334155" : "#cbd5e1"}; margin-bottom:7px; font-weight:600; font-size:13px; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"};" />
+      <div id="mc-ff-brand-pills" style="display:flex; gap:5px; overflow-x:auto; padding-bottom:6px; margin-bottom:8px;">
         ${brands.map((b) => {
           const active = b === activeInitialBrand;
           return `
           <button type="button" class="mc-ff-brand-btn" data-brand="${mcEsc(b)}"
-            style="border:1px solid ${active ? "#0f766e" : (dark ? "#334155" : "#cbd5e1")}; padding:6px 12px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;
+            style="border:1px solid ${active ? "#0f766e" : (dark ? "#334155" : "#cbd5e1")}; padding:4.5px 10px; border-radius:7px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;
             background:${active ? "#0f766e" : (dark ? "#1e293b" : "#fff")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#334155")};">${mcEsc(b)}</button>`;
         }).join("")}
       </div>
-      <div id="mc-ff-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(275px,1fr)); gap:12px;"></div>
+      <div id="mc-ff-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(265px,1fr)); gap:8px;"></div>
     </div>
   `;
 
   let activeBrand = activeInitialBrand;
   let activeSupplier = activeInitialSupplier;
+  let renderLimit = 80;
 
   const paint = () => {
     container.dataset.mcActiveBrand = activeBrand;
@@ -2199,6 +2204,7 @@ function renderFolderFinderWorkspace() {
       gridEl.style.display = "block";
       const rows = [];
       const bestBuyByKey = new Map();
+      const cmpLimit = query || activeBrand !== "All" ? 400 : 120;
       list.forEach((c) => {
         const sup = String(c.supplier || "Pink Box").trim() || "Pink Box";
         const cardQualities = getAllFolderQualitiesList(c);
@@ -2220,42 +2226,47 @@ function renderFolderFinderWorkspace() {
         }
       });
       rows.sort((a, b) => a.modelKey.localeCompare(b.modelKey) || a.quality.localeCompare(b.quality) || (a.buy || 999999) - (b.buy || 999999));
+      const shownRows = rows.slice(0, cmpLimit);
 
-      gridEl.innerHTML = rows.length ? `
-        <div style="overflow-x:auto; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; border-radius:12px;">
-          <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
+      gridEl.innerHTML = shownRows.length ? `
+        <div style="overflow-x:auto; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; border-radius:10px;">
+          <table style="width:100%; border-collapse:collapse; font-size:12px;">
             <thead>
               <tr style="background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#cbd5e1" : "#334155"}; text-align:left;">
-                <th style="padding:9px 10px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Folder / Model</th>
-                <th style="padding:9px 10px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Delhi Shop</th>
-                <th style="padding:9px 10px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Quality</th>
-                <th style="padding:9px 10px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Buy ₹</th>
-                <th style="padding:9px 10px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Sell ₹</th>
-                <th style="padding:9px 10px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Action</th>
+                <th style="padding:7px 8px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Model</th>
+                <th style="padding:7px 8px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">List</th>
+                <th style="padding:7px 8px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Quality</th>
+                <th style="padding:7px 8px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Buy ₹</th>
+                <th style="padding:7px 8px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Sell ₹</th>
+                <th style="padding:7px 8px; border-bottom:1px solid ${dark ? "#334155" : "#e2e8f0"};">Edit</th>
               </tr>
             </thead>
             <tbody>
-              ${rows.map((r) => {
+              ${shownRows.map((r) => {
                 const isBest = r.buy > 0 && r.compKey && bestBuyByKey.get(r.compKey) === r.buy && list.some((x) => String(x.title || "").trim().toLowerCase().replace(/\s+/g, " ") === r.modelKey && String(x.supplier || "Pink Box").toLowerCase() !== r.supplier.toLowerCase());
                 const col = mcSupplierBadgeColors(r.supplier, dark);
                 return `
                   <tr style="border-bottom:1px solid ${dark ? "#1f2937" : "#f1f5f9"}; background:${isBest ? (dark ? "rgba(16,185,129,0.12)" : "#ecfdf5") : "transparent"};">
-                    <td style="padding:8px 10px; font-weight:700;">${mcEsc(r.title)}${r.brand ? ` <span style="font-size:10.5px; opacity:0.65;">(${mcEsc(r.brand)})</span>` : ""}</td>
-                    <td style="padding:8px 10px;"><span style="padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; background:${col.bg}; color:${col.fg};">${mcEsc(r.supplier)}</span></td>
-                    <td style="padding:8px 10px; font-weight:700;">${mcEsc(r.quality)}</td>
-                    <td style="padding:8px 10px; font-weight:800; color:${isBest ? "#059669" : "#b45309"}; font-variant-numeric:tabular-nums;" class="mc-cost-sensitive">${r.buy > 0 ? formatVariantPrice(r.buy) : "—"}${isBest ? " ★" : ""}</td>
-                    <td style="padding:8px 10px; font-weight:800; color:#059669; font-variant-numeric:tabular-nums;">${r.sell > 0 ? formatVariantPrice(r.sell) : "—"}</td>
-                    <td style="padding:8px 10px;"><button type="button" onclick="window.mcEditFolderCard('${mcEsc(r.id)}')" style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:inherit; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">Edit</button></td>
+                    <td style="padding:6px 8px; font-weight:700;">${mcEsc(r.title)}${r.brand ? ` <span style="font-size:10px; opacity:0.6;">(${mcEsc(r.brand)})</span>` : ""}</td>
+                    <td style="padding:6px 8px;"><span style="padding:1.5px 7px; border-radius:999px; font-size:10.5px; font-weight:800; background:${col.bg}; color:${col.fg};">${mcEsc(r.supplier)}</span></td>
+                    <td style="padding:6px 8px; font-weight:700;">${mcEsc(r.quality)}</td>
+                    <td style="padding:6px 8px; font-weight:800; color:${isBest ? "#059669" : "#b45309"}; font-variant-numeric:tabular-nums;" class="mc-cost-sensitive">${r.buy > 0 ? formatVariantPrice(r.buy) : "—"}${isBest ? " ★" : ""}</td>
+                    <td style="padding:6px 8px; font-weight:800; color:#059669; font-variant-numeric:tabular-nums;">${r.sell > 0 ? formatVariantPrice(r.sell) : "—"}</td>
+                    <td style="padding:6px 8px;"><button type="button" onclick="window.mcEditFolderCard('${mcEsc(r.id)}')" style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:inherit; padding:3px 7px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">Edit</button></td>
                   </tr>`;
               }).join("")}
             </tbody>
           </table>
-        </div>` : `<div style="text-align:center; padding:18px; font-weight:700; color:#64748b;">No matching folders to compare.</div>`;
+        </div>
+        ${rows.length > cmpLimit ? `<div style="text-align:center; font-size:11.5px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:7px;">Showing first ${cmpLimit} of ${rows.length} rows — search a model to narrow down.</div>` : ""}` : `<div style="text-align:center; padding:18px; font-weight:700; color:#64748b;">No matching folders to compare.</div>`;
       return;
     }
 
     gridEl.style.display = "grid";
-    gridEl.innerHTML = list.length ? list.map((c) => {
+    const visibleList = query ? list.slice(0, Math.max(renderLimit, 150)) : list.slice(0, renderLimit);
+    const remainingCount = list.length - visibleList.length;
+
+    gridEl.innerHTML = visibleList.length ? visibleList.map((c) => {
       const sup = String(c.supplier || "Pink Box").trim() || "Pink Box";
       const supCol = mcSupplierBadgeColors(sup, dark);
       const cardQualities = getAllFolderQualitiesList(c);
@@ -2265,25 +2276,23 @@ function renderFolderFinderWorkspace() {
         return entry && (entry.enabled || Number(entry.buy) > 0 || Number(entry.sell) > 0);
       });
       const effectiveBox = boxes[c.id] || "";
+      const modelsJoined = (c.exactModels || []).map((m) => mcEsc(m)).join(", ");
+      const showModelsLine = modelsJoined && modelsJoined.toLowerCase().replace(/\s+/g, "") !== String(c.title || "").toLowerCase().replace(/\s+/g, "");
 
       const variantsBlockHtml = configuredVariants.length > 0 ? `
-        <div style="margin-top:9px; padding:8px 10px; border-radius:10px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; display:flex; flex-direction:column; gap:5px;">
-          <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800; text-transform:uppercase; color:${dark ? "#94a3b8" : "#64748b"}; letter-spacing:0.03em;">
-            <span>Quality</span>
-            <span>Buy / Sell Price</span>
-          </div>
+        <div style="margin-top:6px; padding:6px 8px; border-radius:8px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; display:flex; flex-direction:column; gap:3px;">
           ${configuredVariants.map((v) => {
             const entry = vMap[v];
             const qBox = entry.box || "";
             return `
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums;">
-                <span style="display:inline-flex; align-items:center; gap:5px;">
-                  <span style="padding:2px 7px; border-radius:6px; font-size:10.5px; font-weight:800; background:${dark ? "rgba(15,118,110,0.2)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">${mcEsc(v)}</span>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11.5px; font-weight:700; font-variant-numeric:tabular-nums;">
+                <span style="display:inline-flex; align-items:center; gap:4px; min-width:0;">
+                  <span style="padding:1.5px 6px; border-radius:5px; font-size:10px; font-weight:800; background:${dark ? "rgba(15,118,110,0.2)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">${mcEsc(v)}</span>
                   ${qBox ? `<span class="mc-box-highlight mc-box-highlight-sm">Box #${mcEsc(qBox)}</span>` : ""}
                 </span>
-                <span style="color:${dark ? "#e2e8f0" : "#0f172a"};">
+                <span style="color:${dark ? "#e2e8f0" : "#0f172a"}; white-space:nowrap;">
                   <span class="mc-cost-sensitive" style="color:#b45309;">B: ${formatVariantPrice(entry.buy)}</span>
-                  <span style="opacity:0.45; margin:0 3px;">|</span>
+                  <span style="opacity:0.4; margin:0 2px;">|</span>
                   <span style="color:#059669;">S: ${formatVariantPrice(entry.sell)}</span>
                 </span>
               </div>`;
@@ -2291,36 +2300,35 @@ function renderFolderFinderWorkspace() {
         </div>` : "";
 
       return `
-      <div style="padding:14px; border-radius:14px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${supCol.border};">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; margin-bottom:4px;">
-          <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <strong style="font-size:14px; word-break:break-word; color:${dark ? "#f8fafc" : "#0f172a"};">${mcEsc(c.title)}</strong>
-              <span style="padding:1.5px 7px; border-radius:999px; font-size:10px; font-weight:800; background:${supCol.bg}; color:${supCol.fg};">${mcEsc(sup)}</span>
+      <div style="padding:10px 11px; border-radius:11px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${supCol.border};">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+          <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <strong style="font-size:13.5px; word-break:break-word; color:${dark ? "#f8fafc" : "#0f172a"};">${mcEsc(c.title)}</strong>
+              <span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:800; background:${supCol.bg}; color:${supCol.fg};">${mcEsc(sup)}</span>
             </div>
-            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:700;">
+            <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; font-size:10.5px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:600;">
               ${c.brand ? `<span>${mcEsc(c.brand)}</span>` : ""}
               ${c.type ? `<span>· ${mcEsc(c.type)}</span>` : ""}
               ${effectiveBox ? `<span class="mc-box-highlight mc-box-highlight-sm">Box #${mcEsc(effectiveBox)}</span>` : ""}
             </div>
           </div>
-          <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+          <div style="display:flex; gap:3px; align-items:center; flex-shrink:0;">
             <button type="button" onclick="window.mcEditFolderCard('${mcEsc(c.id)}')" title="Edit Folder"
-              style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#334155"}; padding:4px 9px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">
-              Edit
-            </button>
+              style="border:1px solid ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#334155"}; padding:3.5px 7px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer; white-space:nowrap;">Edit</button>
             <button type="button" class="delete-btn" onclick="window.mcDeleteFolderCard('${mcEsc(c.id)}')" title="Delete Folder Card"
-              style="border:1px solid ${dark ? "rgba(248,113,113,0.35)" : "#fecaca"}; background:${dark ? "rgba(220,38,38,0.18)" : "#fee2e2"}; color:${dark ? "#fca5a5" : "#dc2626"}; padding:4px 7px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer;">
-              ✕
-            </button>
+              style="border:1px solid ${dark ? "rgba(248,113,113,0.35)" : "#fecaca"}; background:${dark ? "rgba(220,38,38,0.18)" : "#fee2e2"}; color:${dark ? "#fca5a5" : "#dc2626"}; padding:3.5px 6px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer;">✕</button>
           </div>
         </div>
-        <div style="margin-top:6px; font-size:12px; font-weight:600; color:${dark ? "#cbd5e1" : "#334155"}; line-height:1.45;">
-          ${(c.exactModels || []).map((m) => mcEsc(m)).join(", ")}
-        </div>
+        ${showModelsLine ? `<div style="margin-top:4px; font-size:11.5px; font-weight:500; color:${dark ? "#cbd5e1" : "#475569"}; line-height:1.35;">${modelsJoined}</div>` : ""}
         ${variantsBlockHtml}
       </div>`;
-    }).join("") : `<div style="grid-column:1/-1; text-align:center; padding:18px; font-weight:700; color:#64748b;">No matching folder found.</div>`;
+    }).join("") + (remainingCount > 0 ? `<button type="button" id="mc-ff-load-more" style="grid-column:1/-1; padding:10px; border-radius:10px; border:1px dashed ${dark ? "#334155" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#5eead4" : "#0f766e"}; font-weight:800; font-size:12.5px; cursor:pointer;">Show more (${remainingCount} left)</button>` : "") : `<div style="grid-column:1/-1; text-align:center; padding:18px; font-weight:700; color:#64748b;">No matching folder found.</div>`;
+
+    document.getElementById("mc-ff-load-more")?.addEventListener("click", () => {
+      renderLimit += 100;
+      paint();
+    });
   };
   paint();
   document.getElementById("mc-ff-search").addEventListener("input", paint);
@@ -3051,72 +3059,70 @@ window.mcOpenShopFolderQuickAddModal = function () {
 
   const modal = document.createElement("div");
   modal.id = "mc-shop-folder-quick-modal";
-  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:14px;";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:10px;";
   modal.innerHTML = `
-    <div style="max-width:460px; width:100%; max-height:90vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; border-radius:20px; padding:18px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <h3 style="margin:0; font-size:17px; font-weight:800;">Add Folder Card &amp; Stock</h3>
-        <button type="button" onclick="document.getElementById('mc-shop-folder-quick-modal').remove()" style="border:1px solid ${borderCol}; width:32px; height:32px; border-radius:9px; background:${subBg}; color:${textCol}; font-weight:800; cursor:pointer;">✕</button>
+    <div style="max-width:440px; width:100%; max-height:92vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; border-radius:18px; padding:14px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"};">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+        <h3 style="margin:0; font-size:16px; font-weight:800;">Add Folder &amp; Stock</h3>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button type="button" id="sfq-voice-all-btn" style="min-height:32px; padding:4px 10px; border-radius:999px; border:1px solid rgba(15,118,110,0.4); background:${dark ? "rgba(15,118,110,0.2)" : "#ecfdf5"}; color:${dark ? "#6ee7b7" : "#0f766e"}; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap;">
+            ${micSvg} <span>Voice Fill</span>
+          </button>
+          <button type="button" onclick="document.getElementById('mc-shop-folder-quick-modal').remove()" style="border:1px solid ${borderCol}; width:30px; height:30px; border-radius:8px; background:${subBg}; color:${textCol}; font-weight:800; cursor:pointer;">✕</button>
+        </div>
       </div>
 
-      <button type="button" id="sfq-voice-all-btn" style="width:100%; min-height:42px; padding:8px 12px; border-radius:11px; border:1px solid rgba(15,118,110,0.4); background:${dark ? "rgba(15,118,110,0.2)" : "#ecfdf5"}; color:${dark ? "#6ee7b7" : "#0f766e"}; font-weight:800; font-size:12.5px; display:flex; align-items:center; justify-content:center; gap:7px; cursor:pointer; margin-bottom:10px;">
-        ${micSvg} <span>Voice Fill (Brand · Model · Quality · Qty · Price)</span>
-      </button>
-
-      <div style="font-size:11px; font-weight:700; color:${mutedCol}; margin-bottom:4px;">Brand</div>
-      <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px;">
-        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="sfq-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(b)}</button>`).join("")}
+      <div style="display:flex; flex-wrap:nowrap; overflow-x:auto; gap:5px; padding-bottom:4px; margin-bottom:6px;">
+        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="sfq-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">${mcEsc(b)}</button>`).join("")}
       </div>
-      <input type="text" id="sfq-brand" list="sfq-brand-list" placeholder="Or type brand (e.g. Samsung, Vivo)" style="width:100%; padding:9px 11px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-bottom:8px; font-weight:700; font-size:13px;" />
+      <input type="text" id="sfq-brand" list="sfq-brand-list" placeholder="Brand (or tap above)" style="width:100%; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-bottom:6px; font-weight:700; font-size:13px;" />
       <datalist id="sfq-brand-list">${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
 
-      <div style="display:flex; gap:6px; align-items:stretch; margin-bottom:8px;">
-        <input type="text" id="sfq-title" placeholder="Folder Name * (e.g. Vivo Y20 / Y12s)" style="flex:1; min-width:0; padding:10px 11px; border-radius:10px; border:1.5px solid #0f766e; background:${fieldBg}; color:${textCol}; font-weight:700; font-size:13.5px;" />
-        <button type="button" id="sfq-mic-title" title="Speak folder name" aria-label="Speak folder name" style="width:40px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+      <div style="display:flex; gap:5px; align-items:stretch; margin-bottom:6px;">
+        <input type="text" id="sfq-title" placeholder="Folder Name * (e.g. Vivo Y20 / Y12s)" style="flex:1; min-width:0; padding:9px 10px; border-radius:9px; border:1.5px solid #0f766e; background:${fieldBg}; color:${textCol}; font-weight:700; font-size:13.5px;" />
+        <button type="button" id="sfq-mic-title" title="Speak folder name" aria-label="Speak folder name" style="width:36px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
       </div>
 
-      <div style="display:flex; gap:6px; align-items:stretch; margin-bottom:10px;">
-        <input type="text" id="sfq-models" placeholder="Compatible models (auto-fills)" style="flex:1; min-width:0; padding:8px 11px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-weight:600; font-size:12.5px;" />
-        <button type="button" id="sfq-mic-models" title="Speak compatible models" aria-label="Speak compatible models" style="width:38px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+      <div style="display:flex; gap:5px; align-items:stretch; margin-bottom:8px;">
+        <input type="text" id="sfq-models" placeholder="Fits models (auto-fills)" style="flex:1; min-width:0; padding:7px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-weight:600; font-size:12px;" />
+        <button type="button" id="sfq-mic-models" title="Speak compatible models" aria-label="Speak compatible models" style="width:36px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
       </div>
 
-      <div style="padding:10px 11px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:10px;">
-        <div style="font-size:11.5px; font-weight:800; color:${dark ? "#5eead4" : "#0f766e"}; margin-bottom:6px;">Quality (Tap to select)</div>
-        <div id="sfq-qual-chips" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:7px;">
+      <div style="padding:8px 10px; border-radius:10px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:8px;">
+        <div id="sfq-qual-chips" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px;">
           ${allQualities.map((q) => {
             const active = q.toLowerCase() === defaultQual.toLowerCase();
-            return `<button type="button" class="sfq-qual-chip" data-qual="${mcEsc(q)}" style="padding:5px 10px; border-radius:9px; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : fieldBg}; color:${active ? "#fff" : textCol}; font-size:12px; font-weight:700; cursor:pointer;">${mcEsc(q)}</button>`;
+            return `<button type="button" class="sfq-qual-chip" data-qual="${mcEsc(q)}" style="padding:4px 9px; border-radius:8px; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : fieldBg}; color:${active ? "#fff" : textCol}; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(q)}</button>`;
           }).join("")}
         </div>
         <div style="display:flex; gap:5px;">
-          <input type="text" id="sfq-new-qual-name" placeholder="Custom quality (e.g. OG, Crown)" style="flex:1; padding:6px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:12px; font-weight:600;" />
-          <button type="button" id="sfq-add-qual-btn" style="border:1px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Add</button>
+          <input type="text" id="sfq-new-qual-name" placeholder="Custom quality (e.g. OG, Crown)" style="flex:1; padding:5px 8px; border-radius:7px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:11.5px; font-weight:600;" />
+          <button type="button" id="sfq-add-qual-btn" style="border:1px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Add</button>
         </div>
       </div>
 
-      <div style="padding:11px; border-radius:12px; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; border:1.5px solid rgba(15,118,110,0.35); margin-bottom:12px;">
-        <div style="font-size:12px; font-weight:800; color:${dark ? "#5eead4" : "#0f766e"}; margin-bottom:8px;">Add directly to Shop Folders Stock (Pink Box Finder stays untouched)</div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px;">
-          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+      <div style="padding:9px 10px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; border:1px solid rgba(15,118,110,0.32); margin-bottom:10px;">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
             Stock Qty
-            <input type="number" id="sfq-qty" min="1" value="1" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:800;" />
+            <input type="number" id="sfq-qty" min="1" value="1" inputmode="numeric" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:800;" />
           </label>
-          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
             Box #
-            <input type="text" id="sfq-box" placeholder="e.g. 12" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+            <input type="text" id="sfq-box" placeholder="e.g. 12" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:700;" />
           </label>
-          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
             Buy Price (₹)
-            <input type="number" id="sfq-buy" min="0" placeholder="0" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+            <input type="number" id="sfq-buy" min="0" placeholder="0" inputmode="numeric" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:700;" />
           </label>
-          <label style="font-size:11px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
             Sell Price (₹)
-            <input type="number" id="sfq-sell" min="0" placeholder="0" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+            <input type="number" id="sfq-sell" min="0" placeholder="0" inputmode="numeric" style="padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13px; font-weight:700;" />
           </label>
         </div>
       </div>
 
-      <button type="button" id="sfq-save-btn" style="width:100%; min-height:46px; padding:12px; border-radius:12px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:14px; cursor:pointer;">Save Folder to Shop Stock</button>
+      <button type="button" id="sfq-save-btn" style="width:100%; min-height:42px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:13.5px; cursor:pointer;">Save Folder to Stock</button>
     </div>`;
   document.body.appendChild(modal);
   modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });

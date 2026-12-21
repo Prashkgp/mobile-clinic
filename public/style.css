@@ -543,6 +543,14 @@ tr.low-stock {
   background: var(--low-bg);
 }
 
+tr.in-stock {
+  background: rgba(16, 185, 129, 0.05);
+}
+
+body.dark-mode tr.in-stock {
+  background: rgba(16, 185, 129, 0.07);
+}
+
 .box-badge {
   display: inline-block;
   background: rgba(15, 118, 110, 0.12);
@@ -2610,6 +2618,14 @@ body.dark-mode .mc-stock-num.is-low {
   color: #f87171;
 }
 
+.mc-stock-num.is-ok {
+  color: #059669;
+}
+
+body.dark-mode .mc-stock-num.is-ok {
+  color: #34d399;
+}
+
 .mc-stock-unit {
   display: none;
 }
@@ -2686,15 +2702,15 @@ body.dark-mode .mc-status-text.is-low {
 /* Mobile: compact 2-row list card (~80px tall instead of ~360px stacked table!) */
 @media (max-width: 720px) {
   .mc-inventory-card {
-    padding: 14px 12px !important;
-    border-radius: 16px !important;
+    padding: 11px 10px !important;
+    border-radius: 14px !important;
     box-shadow: none !important;
   }
 
   #inventory-list {
     display: flex !important;
     flex-direction: column !important;
-    gap: 8px !important;
+    gap: 6px !important;
   }
 
   #inventory-list tr.mc-inv-row {
@@ -2704,11 +2720,11 @@ body.dark-mode .mc-status-text.is-low {
       "item stock actions"
       "price limit limit" !important;
     align-items: center !important;
-    column-gap: 10px !important;
-    row-gap: 6px !important;
-    padding: 11px 12px !important;
+    column-gap: 8px !important;
+    row-gap: 4px !important;
+    padding: 9px 11px !important;
     margin-bottom: 0 !important;
-    border-radius: 12px !important;
+    border-radius: 11px !important;
     border: 1px solid var(--border-subtle) !important;
     background: var(--card-solid) !important;
     box-shadow: none !important;
@@ -2722,6 +2738,16 @@ body.dark-mode .mc-status-text.is-low {
   body.dark-mode #inventory-list tr.mc-inv-row.low-stock {
     background: #231417 !important;
     border-color: #7f1d1d !important;
+  }
+
+  #inventory-list tr.mc-inv-row.in-stock {
+    background: #f0fdf4 !important;
+    border-color: #bbf7d0 !important;
+  }
+
+  body.dark-mode #inventory-list tr.mc-inv-row.in-stock {
+    background: #0d1f18 !important;
+    border-color: #166534 !important;
   }
 
   #inventory-list tr.mc-inv-row td {
@@ -3194,15 +3220,15 @@ body.dark-mode .mc-sec-icon-btn.mc-sec-danger {
    ========================================================= */
 .mc-section-bar {
   max-width: 1080px;
-  margin: 0 auto 12px auto;
-  padding: 8px 10px;
-  border-radius: 14px;
+  margin: 0 auto 8px auto;
+  padding: 6px 8px;
+  border-radius: 12px;
   background: var(--card-solid);
   border: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 7px;
   box-shadow: var(--shadow-sm);
 }
 
@@ -3412,21 +3438,20 @@ body.dark-mode .mc-hub-logout-btn {
 }
 
 .mc-stock-tap-hint {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: #0f766e;
-  background: #f0fdfa;
-  border: 1px solid #ccfbf1;
-  border-radius: 10px;
-  padding: 8px 11px;
-  margin-bottom: 10px;
-  line-height: 1.4;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  padding: 0 2px;
+  margin: -2px 0 8px 0;
+  line-height: 1.3;
 }
 
 body.dark-mode .mc-stock-tap-hint {
-  background: rgba(15, 118, 110, 0.14);
-  border-color: rgba(45, 212, 191, 0.25);
-  color: #99f6e4;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
 }
 
 .mc-clickable-stock-row:hover {

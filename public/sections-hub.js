@@ -536,6 +536,14 @@
     "#mc-prompt-sheet-modal",
     "#mc-install-guide-modal",
     "#mc-wa-share-modal",
+    "#mc-shop-folder-quick-modal",
+    "#mc-add-delhi-shop-modal",
+    "#mc-sold-history-modal",
+    "#mc-sh-sold-history-modal",
+    "#mc-adm-edit-modal",
+    "#mc-adm-bill-modal",
+    "#mc-pdf-preview-modal",
+    "#mc-voice-search-modal",
     "#color-side-panel.open"
   ];
 
@@ -649,9 +657,21 @@
     return cs.display !== "none" && cs.visibility !== "hidden" && cs.opacity !== "0";
   }
 
-  function pushGuardState() {
+  function pushGuardState(forceTwo = false) {
     try {
-      window.history.pushState({ mcGuard: true, section: activeSection, dockId: activeSectionDockId || "" }, "", window.location.href);
+      const state = { mcGuard: true, section: activeSection, dockId: activeSectionDockId || "", t: Date.now() };
+      window.history.pushState(state, "", window.location.href);
+      if (forceTwo) {
+        window.history.pushState({ ...state, slot: 2 }, "", window.location.href);
+      }
+    } catch {}
+  }
+
+  function ensureGuardTop() {
+    try {
+      if (!window.history.state || !window.history.state.mcGuard) {
+        pushGuardState(false);
+      }
     } catch {}
   }
 
@@ -660,17 +680,22 @@
     guardInstalled = true;
     try {
       window.history.replaceState({ mcRoot: true }, "", window.location.href);
-      window.history.pushState({ mcGuard: true, section: activeSection, dockId: activeSectionDockId || "" }, "", window.location.href);
+      pushGuardState(true);
     } catch {}
+
+    // Keep guard state active after real user taps so Chrome/Android WebView honors history interception
+    document.addEventListener("pointerdown", () => {
+      ensureGuardTop();
+    }, { passive: true, capture: true });
 
     window.addEventListener("popstate", () => {
       if (isPinLockOverlayVisible()) {
-        pushGuardState();
+        pushGuardState(false);
         return;
       }
 
       if (closeTopmostModalIfAny()) {
-        pushGuardState();
+        pushGuardState(false);
         return;
       }
 
@@ -679,7 +704,7 @@
         const prev = navBackStack.pop();
         if (prev && (prev.section !== activeSection || (prev.dockId || "") !== (activeSectionDockId || ""))) {
           restoreNavSnapshot(prev);
-          pushGuardState();
+          pushGuardState(false);
           return;
         }
       }
@@ -688,15 +713,19 @@
       const hubVisible = document.getElementById("mc-sections-hub")?.classList.contains("active-hub");
       if (activeSection !== "hub" || (curTab === "admin" && !hubVisible)) {
         openSectionsHub(false);
-        pushGuardState();
+        pushGuardState(false);
         return;
       }
 
       const now = Date.now();
-      if (now - lastBackPressAt < 2500) return;
-      lastBackPressAt = now;
-      toast("Press Back again to exit Mobile Clinic");
-      pushGuardState();
+      const elapsed = now - lastBackPressAt;
+      // Ignore rapid accidental double-fires (< 300ms); allow exit only on intentional 2nd Back (300ms - 2200ms)
+      if (elapsed >= 300 && elapsed < 2200) return;
+      if (elapsed >= 2200 || lastBackPressAt === 0) {
+        lastBackPressAt = now;
+        toast("Press Back again to exit Mobile Clinic");
+      }
+      pushGuardState(false);
     });
   }
 
@@ -1240,10 +1269,10 @@
     hint.style.display = "";
     hint.textContent =
       sectionScope === "folders"
-        ? "Tap any folder to sell to a Regular Customer or Fixed Folder Saler."
+        ? "Tap a folder to sell."
         : sectionScope === "mobile"
-        ? "Tap any phone to sell to a Regular Customer (full details) or Fixed Mobile Saler."
-        : "Tap any item to sell to a Regular Customer or Fixed Parts Saler.";
+        ? "Tap a phone to sell."
+        : "Tap an item to sell.";
   }
 
   function activateRestockView(sectionScope) {
