@@ -1980,40 +1980,99 @@ function getAllMergedFolderCards() {
     });
 }
 
+function mcSupplierBadgeColors(sup, dark) {
+  const low = String(sup || "pink box").trim().toLowerCase();
+  if (low === "pink box") {
+    return { activeBg: "#be185d", bg: dark ? "rgba(190,24,93,0.22)" : "#fce7f3", fg: dark ? "#f9a8d4" : "#be185d", border: dark ? "rgba(190,24,93,0.4)" : "#fbcfe8" };
+  }
+  if (low === "uv") {
+    return { activeBg: "#4f46e5", bg: dark ? "rgba(79,70,229,0.24)" : "#e0e7ff", fg: dark ? "#a5b4fc" : "#4338ca", border: dark ? "rgba(99,102,241,0.45)" : "#c7d2fe" };
+  }
+  if (low === "klp") {
+    return { activeBg: "#b45309", bg: dark ? "rgba(217,119,6,0.22)" : "#fef3c7", fg: dark ? "#fcd34d" : "#92400e", border: dark ? "rgba(245,158,11,0.45)" : "#fde68a" };
+  }
+  return { activeBg: "#0f766e", bg: dark ? "rgba(15,118,110,0.22)" : "#ccfbf1", fg: dark ? "#5eead4" : "#0f766e", border: dark ? "#1f2937" : "#e2e8f0" };
+}
+
 function mcPromptAddDelhiShop(onDone) {
   document.getElementById("mc-add-delhi-shop-modal")?.remove();
   const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const currentList = getDelhiSuppliers();
+  const starterSuggestions = ["UV", "KLP"].filter(
+    (s) => !currentList.some((x) => x.toLowerCase() === s.toLowerCase())
+  );
+  const customOnly = currentList.filter((s) => s.toLowerCase() !== "pink box");
+  const borderCol = dark ? "#334155" : "#e2e8f0";
   const modal = document.createElement("div");
   modal.id = "mc-add-delhi-shop-modal";
   modal.style.cssText = "position:fixed; inset:0; z-index:10120; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(5px); padding:14px;";
   modal.innerHTML = `
-    <form id="mc-ads-form" style="max-width:360px; width:100%; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:18px; padding:18px; border:1px solid ${dark ? "#334155" : "#e2e8f0"}; display:flex; flex-direction:column; gap:10px;">
+    <div style="max-width:390px; width:100%; background:${dark ? "#0f172a" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:18px; padding:18px; border:1px solid ${borderCol}; display:flex; flex-direction:column; gap:11px;">
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h3 style="margin:0; font-size:16px; font-weight:800;">Add Delhi Folder Shop</h3>
-        <button type="button" id="mc-ads-close" style="border:1px solid ${dark ? "#334155" : "#e2e8f0"}; width:30px; height:30px; border-radius:8px; background:${dark ? "#1e293b" : "#f8fafc"}; color:inherit; font-weight:800; cursor:pointer;">✕</button>
+        <h3 style="margin:0; font-size:16px; font-weight:800;">Create / Manage Folder Lists</h3>
+        <button type="button" id="mc-ads-close" style="border:1px solid ${borderCol}; width:30px; height:30px; border-radius:8px; background:${dark ? "#1e293b" : "#f8fafc"}; color:inherit; font-weight:800; cursor:pointer;">✕</button>
       </div>
-      <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"};">Add another Delhi supplier (e.g. Gaffar Star, Crown Shop) to compare prices with Pink Box.</div>
-      <input type="text" id="mc-ads-name" placeholder="Shop name *" required maxlength="60" style="padding:10px 12px; border-radius:10px; border:1.5px solid #0f766e; background:${dark ? "#1e293b" : "#fff"}; color:inherit; font-weight:700; font-size:13.5px;" />
-      <button type="submit" style="min-height:42px; border:none; border-radius:10px; background:#0f766e; color:#fff; font-weight:800; font-size:13.5px; cursor:pointer;">Save Delhi Shop</button>
-    </form>`;
+      <div style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"};">Make your own lists like <strong>Pink Box</strong>, <strong>UV</strong>, <strong>KLP</strong>, or any Delhi shop to organize and compare folder prices.</div>
+      ${starterSuggestions.length ? `
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <span style="font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"};">Quick add:</span>
+          ${starterSuggestions.map((s) => `<button type="button" class="mc-ads-quick-btn" data-name="${mcEsc(s)}" style="border:1px dashed #0f766e; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; padding:4px 11px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer;">+ ${mcEsc(s)}</button>`).join("")}
+        </div>` : ""}
+      <form id="mc-ads-form" style="display:flex; gap:8px;">
+        <input type="text" id="mc-ads-name" placeholder="New list name (e.g. UV, KLP) *" required maxlength="60" style="flex:1; min-width:0; padding:10px 12px; border-radius:10px; border:1.5px solid #0f766e; background:${dark ? "#1e293b" : "#fff"}; color:inherit; font-weight:700; font-size:13.5px;" />
+        <button type="submit" style="min-height:42px; padding:0 16px; border:none; border-radius:10px; background:#0f766e; color:#fff; font-weight:800; font-size:13px; cursor:pointer; white-space:nowrap;">+ Add</button>
+      </form>
+      ${customOnly.length ? `
+        <div style="border-top:1px solid ${borderCol}; padding-top:9px;">
+          <div style="font-size:11px; font-weight:800; color:${dark ? "#94a3b8" : "#64748b"}; margin-bottom:6px; text-transform:uppercase;">Your Lists (Pink Box is protected)</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            ${customOnly.map((s) => {
+              const col = mcSupplierBadgeColors(s, dark);
+              return `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; font-size:12px; font-weight:800; background:${col.bg}; color:${col.fg}; border:1px solid ${col.border};">
+                ${mcEsc(s)}
+                <button type="button" class="mc-ads-del-btn" data-name="${mcEsc(s)}" title="Remove list ${mcEsc(s)}" style="border:none; background:transparent; color:inherit; font-weight:900; cursor:pointer; padding:0 2px; font-size:12px; line-height:1;">✕</button>
+              </span>`;
+            }).join("")}
+          </div>
+        </div>` : ""}
+    </div>`;
   document.body.appendChild(modal);
   modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
   document.getElementById("mc-ads-close").onclick = () => modal.remove();
-  setTimeout(() => document.getElementById("mc-ads-name")?.focus(), 40);
-  document.getElementById("mc-ads-form").onsubmit = (e) => {
-    e.preventDefault();
-    const name = String(document.getElementById("mc-ads-name").value || "").trim();
-    if (!name) return;
+  const addAndFinish = (name) => {
+    const clean = String(name || "").trim();
+    if (!clean) return;
     const list = getDelhiSuppliers();
-    if (!list.some((s) => s.toLowerCase() === name.toLowerCase())) {
-      list.push(name);
+    if (!list.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      list.push(clean);
       saveDelhiSuppliers(list);
     }
     modal.remove();
-    if (typeof onDone === "function") onDone(name);
+    if (typeof onDone === "function") onDone(clean);
     else renderFolderFinderWorkspace();
+    window.mcShowToast?.(`List "${clean}" ready`);
+  };
+  modal.querySelectorAll(".mc-ads-quick-btn").forEach((btn) => {
+    btn.onclick = () => addAndFinish(btn.dataset.name);
+  });
+  modal.querySelectorAll(".mc-ads-del-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const target = String(btn.dataset.name || "").trim().toLowerCase();
+      if (!target || target === "pink box") return;
+      const next = getDelhiSuppliers().filter((s) => s.toLowerCase() !== target);
+      saveDelhiSuppliers(next);
+      modal.remove();
+      renderFolderFinderWorkspace();
+      mcPromptAddDelhiShop(onDone);
+    };
+  });
+  setTimeout(() => document.getElementById("mc-ads-name")?.focus(), 40);
+  document.getElementById("mc-ads-form").onsubmit = (e) => {
+    e.preventDefault();
+    addAndFinish(document.getElementById("mc-ads-name").value);
   };
 }
+window.mcOpenManageSupplierListsModal = mcPromptAddDelhiShop;
 
 function formatVariantPrice(val) {
   const n = Number(val);
@@ -2080,12 +2139,13 @@ function renderFolderFinderWorkspace() {
         ${supplierTabs.map((sup) => {
           const active = sup === activeInitialSupplier;
           const cnt = sup === "All Shops" ? all.length : (supCounts[sup] || 0);
+          const col = sup === "All Shops" ? { activeBg: "#0f766e" } : mcSupplierBadgeColors(sup, dark);
           return `<button type="button" class="mc-ff-sup-btn" data-supplier="${mcEsc(sup)}"
-            style="border:1px solid ${active ? "#0f766e" : (dark ? "#334155" : "#cbd5e1")}; padding:6px 11px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;
-            background:${active ? (sup === "Pink Box" ? "#be185d" : "#0f766e") : (dark ? "#1e293b" : "#fff")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#334155")};">${mcEsc(sup)} (${cnt})</button>`;
+            style="border:1px solid ${active ? col.activeBg : (dark ? "#334155" : "#cbd5e1")}; padding:6px 11px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;
+            background:${active ? col.activeBg : (dark ? "#1e293b" : "#fff")}; color:${active ? "#fff" : (dark ? "#e2e8f0" : "#334155")};">${mcEsc(sup)} (${cnt})</button>`;
         }).join("")}
         <button type="button" id="mc-ff-add-delhi-shop"
-          style="border:1px dashed #0f766e; padding:6px 11px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">+ Add Delhi Shop</button>
+          style="border:1px dashed #0f766e; padding:6px 11px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">+ New List (UV / KLP)</button>
       </div>
 
       <input type="search" id="mc-ff-search" value="${mcEsc(prevQuery)}" placeholder="🔍 Search phone model (e.g. M31, Y20, A15, C55, Nord 3, iPhone 14)..."
@@ -2177,11 +2237,11 @@ function renderFolderFinderWorkspace() {
             <tbody>
               ${rows.map((r) => {
                 const isBest = r.buy > 0 && r.compKey && bestBuyByKey.get(r.compKey) === r.buy && list.some((x) => String(x.title || "").trim().toLowerCase().replace(/\s+/g, " ") === r.modelKey && String(x.supplier || "Pink Box").toLowerCase() !== r.supplier.toLowerCase());
-                const isPink = r.supplier.toLowerCase() === "pink box";
+                const col = mcSupplierBadgeColors(r.supplier, dark);
                 return `
                   <tr style="border-bottom:1px solid ${dark ? "#1f2937" : "#f1f5f9"}; background:${isBest ? (dark ? "rgba(16,185,129,0.12)" : "#ecfdf5") : "transparent"};">
                     <td style="padding:8px 10px; font-weight:700;">${mcEsc(r.title)}${r.brand ? ` <span style="font-size:10.5px; opacity:0.65;">(${mcEsc(r.brand)})</span>` : ""}</td>
-                    <td style="padding:8px 10px;"><span style="padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; background:${isPink ? (dark ? "rgba(190,24,93,0.22)" : "#fce7f3") : (dark ? "rgba(15,118,110,0.22)" : "#ccfbf1")}; color:${isPink ? (dark ? "#f9a8d4" : "#be185d") : (dark ? "#5eead4" : "#0f766e")};">${mcEsc(r.supplier)}</span></td>
+                    <td style="padding:8px 10px;"><span style="padding:2px 8px; border-radius:999px; font-size:11px; font-weight:800; background:${col.bg}; color:${col.fg};">${mcEsc(r.supplier)}</span></td>
                     <td style="padding:8px 10px; font-weight:700;">${mcEsc(r.quality)}</td>
                     <td style="padding:8px 10px; font-weight:800; color:${isBest ? "#059669" : "#b45309"}; font-variant-numeric:tabular-nums;" class="mc-cost-sensitive">${r.buy > 0 ? formatVariantPrice(r.buy) : "—"}${isBest ? " ★" : ""}</td>
                     <td style="padding:8px 10px; font-weight:800; color:#059669; font-variant-numeric:tabular-nums;">${r.sell > 0 ? formatVariantPrice(r.sell) : "—"}</td>
@@ -2197,7 +2257,7 @@ function renderFolderFinderWorkspace() {
     gridEl.style.display = "grid";
     gridEl.innerHTML = list.length ? list.map((c) => {
       const sup = String(c.supplier || "Pink Box").trim() || "Pink Box";
-      const isPink = sup.toLowerCase() === "pink box";
+      const supCol = mcSupplierBadgeColors(sup, dark);
       const cardQualities = getAllFolderQualitiesList(c);
       const vMap = getCardDefaultVariantsMap(c);
       const configuredVariants = cardQualities.filter((v) => {
@@ -2219,7 +2279,7 @@ function renderFolderFinderWorkspace() {
               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums;">
                 <span style="display:inline-flex; align-items:center; gap:5px;">
                   <span style="padding:2px 7px; border-radius:6px; font-size:10.5px; font-weight:800; background:${dark ? "rgba(15,118,110,0.2)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"};">${mcEsc(v)}</span>
-                  ${qBox ? `<span style="font-size:10.5px; color:${dark ? "#94a3b8" : "#64748b"};">Box #${mcEsc(qBox)}</span>` : ""}
+                  ${qBox ? `<span class="mc-box-highlight mc-box-highlight-sm">Box #${mcEsc(qBox)}</span>` : ""}
                 </span>
                 <span style="color:${dark ? "#e2e8f0" : "#0f172a"};">
                   <span class="mc-cost-sensitive" style="color:#b45309;">B: ${formatVariantPrice(entry.buy)}</span>
@@ -2231,17 +2291,17 @@ function renderFolderFinderWorkspace() {
         </div>` : "";
 
       return `
-      <div style="padding:14px; border-radius:14px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${isPink ? (dark ? "rgba(190,24,93,0.35)" : "#fbcfe8") : (dark ? "#1f2937" : "#e2e8f0")};">
+      <div style="padding:14px; border-radius:14px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${supCol.border};">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; margin-bottom:4px;">
           <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <strong style="font-size:14px; word-break:break-word; color:${dark ? "#f8fafc" : "#0f172a"};">${mcEsc(c.title)}</strong>
-              <span style="padding:1.5px 7px; border-radius:999px; font-size:10px; font-weight:800; background:${isPink ? (dark ? "rgba(190,24,93,0.22)" : "#fce7f3") : (dark ? "rgba(15,118,110,0.22)" : "#ccfbf1")}; color:${isPink ? (dark ? "#f9a8d4" : "#be185d") : (dark ? "#5eead4" : "#0f766e")};">${mcEsc(sup)}</span>
+              <span style="padding:1.5px 7px; border-radius:999px; font-size:10px; font-weight:800; background:${supCol.bg}; color:${supCol.fg};">${mcEsc(sup)}</span>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:700;">
               ${c.brand ? `<span>${mcEsc(c.brand)}</span>` : ""}
               ${c.type ? `<span>· ${mcEsc(c.type)}</span>` : ""}
-              ${effectiveBox ? `<span style="color:#0f766e;">· Box #${mcEsc(effectiveBox)}</span>` : ""}
+              ${effectiveBox ? `<span class="mc-box-highlight mc-box-highlight-sm">Box #${mcEsc(effectiveBox)}</span>` : ""}
             </div>
           </div>
           <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
@@ -4814,13 +4874,14 @@ function renderSecondHandWorkspace() {
           <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">Stock Value</div>
           <div style="font-size:14.5px; font-weight:800; color:${dark ? "#f8fafc" : "#0f172a"}; margin-top:1px;">₹${inStockValue.toLocaleString("en-IN")}</div>
         </div>
-        <div style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
-          <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">Sold</div>
+        <button type="button" id="mc-sh-open-sold-modal-btn" title="View all sold 2nd hand phones & dates"
+          style="padding:8px 9px; border-radius:11px; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; border:1.5px solid ${dark ? "rgba(245,158,11,0.5)" : "#fcd34d"}; text-align:center; cursor:pointer; color:inherit;">
+          <div style="font-size:10px; font-weight:800; color:${dark ? "#fcd34d" : "#92400e"}; text-transform:uppercase;">Sold ↗</div>
           <div style="font-size:14.5px; font-weight:800; color:#d97706; margin-top:1px;">${soldItems.length} pcs</div>
-        </div>
+        </button>
       </div>
       <div style="display:flex; gap:8px; margin-bottom:10px; align-items:center;">
-        <input type="search" id="mc-sh-search" placeholder="Search model, IMEI, or name"
+        <input type="search" id="mc-sh-search" placeholder="Search model, IMEI, name, or phone #"
           style="flex:1; min-width:0; padding:10px 14px; border-radius:999px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#f1f5f9"}; font-weight:500; font-size:13.5px;" />
         <button type="button" onclick="window.mcShScanImeiPrompt('search')" title="Scan IMEI number or barcode" aria-label="Scan IMEI"
           style="border:1px solid ${borderCol}; cursor:pointer; width:42px; height:42px; border-radius:50%; background:${dark ? "#1e293b" : "#f8fafc"}; color:var(--primary, #0f766e); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">
@@ -4912,6 +4973,11 @@ function renderSecondHandWorkspace() {
     </div>
   `;
 
+  const soldModalBtn = document.getElementById("mc-sh-open-sold-modal-btn");
+  if (soldModalBtn) {
+    soldModalBtn.onclick = () => window.mcOpen2ndHandSoldHistoryModal();
+  }
+
   const toggleShBtn = document.getElementById("mc-sh-toggle-form-btn");
   if (toggleShBtn) {
     toggleShBtn.onclick = () => {
@@ -4998,11 +5064,17 @@ function renderSecondHandWorkspace() {
         if (mcShDateFilterMode === "all" && !boughtMatch && !soldMatch) return false;
       }
       if (!q) return true;
+      const qDigits = q.replace(/\D/g, "");
+      const sMob = String(it.sellerMobile || "").replace(/\D/g, "");
+      const bMob = String(it.buyerMobile || "").replace(/\D/g, "");
       return (
         (it.imei || "").toLowerCase().includes(q) ||
         (it.imei2 || "").toLowerCase().includes(q) ||
         (it.sellerName || "").toLowerCase().includes(q) ||
         (it.buyerName || "").toLowerCase().includes(q) ||
+        (qDigits.length >= 3 && (sMob.includes(qDigits) || bMob.includes(qDigits))) ||
+        (it.sellerMobile || "").toLowerCase().includes(q) ||
+        (it.buyerMobile || "").toLowerCase().includes(q) ||
         (it.sellerGovtIdNo || "").toLowerCase().includes(q) ||
         (it.buyerGovtIdNo || "").toLowerCase().includes(q) ||
         (it.mobileName || "").toLowerCase().includes(q) ||
@@ -5577,6 +5649,136 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
   } catch (err) {
     document.getElementById("mc-scanner-status").textContent = "Camera blocked. Upload a photo or type the 15-digit IMEI below.";
   }
+};
+
+window.mcOpen2ndHandSoldHistoryModal = function () {
+  document.getElementById("mc-sh-sold-history-modal")?.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const borderCol = dark ? "#1f2937" : "#e2e8f0";
+  const subBg = dark ? "#0f172a" : "#f8fafc";
+  const mutedCol = dark ? "#94a3b8" : "#64748b";
+  const allSold = getSecondHandPhones()
+    .map(normalizeSecondHandItem)
+    .filter((it) => it.status === "SOLD")
+    .sort((a, b) => {
+      const ia = shDateToIso(a.soldDate) || shDateToIso(a.date) || "";
+      const ib = shDateToIso(b.soldDate) || shDateToIso(b.date) || "";
+      return ib.localeCompare(ia);
+    });
+
+  const modal = document.createElement("div");
+  modal.id = "mc-sh-sold-history-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10110; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:12px;";
+  modal.innerHTML = `
+    <div style="max-width:560px; width:100%; max-height:88vh; display:flex; flex-direction:column; background:${dark ? "#111827" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${borderCol}; border-radius:20px; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
+      <div style="padding:16px 16px 12px; border-bottom:1px solid ${borderCol}; flex-shrink:0;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0; font-size:17px; font-weight:800;">Sold 2nd Hand Phones</h3>
+            <div id="mc-sh-sold-summary" style="font-size:12px; color:${mutedCol}; margin-top:2px; font-variant-numeric:tabular-nums;"></div>
+          </div>
+          <button type="button" id="mc-sh-sold-close" style="border:1px solid ${borderCol}; width:34px; height:34px; border-radius:10px; background:${subBg}; color:inherit; font-weight:800; cursor:pointer;">✕</button>
+        </div>
+        <input type="search" id="mc-sh-sold-search" placeholder="Search model, IMEI, buyer/seller name or phone #, date..."
+          style="width:100%; padding:10px 14px; border-radius:999px; border:1.5px solid #d97706; background:${subBg}; color:inherit; font-size:13.5px; font-weight:600;" />
+      </div>
+      <div id="mc-sh-sold-list" style="padding:12px 16px 18px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:10px;"></div>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
+  document.getElementById("mc-sh-sold-close").onclick = () => modal.remove();
+
+  const renderList = (rawQuery = "") => {
+    const q = rawQuery.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, "");
+    const filtered = allSold.filter((it) => {
+      if (!q) return true;
+      const sMob = String(it.sellerMobile || "").replace(/\D/g, "");
+      const bMob = String(it.buyerMobile || "").replace(/\D/g, "");
+      return (
+        (it.mobileName || "").toLowerCase().includes(q) ||
+        (it.imei || "").toLowerCase().includes(q) ||
+        (it.imei2 || "").toLowerCase().includes(q) ||
+        (it.buyerName || "").toLowerCase().includes(q) ||
+        (it.sellerName || "").toLowerCase().includes(q) ||
+        (it.buyerMobile || "").toLowerCase().includes(q) ||
+        (it.sellerMobile || "").toLowerCase().includes(q) ||
+        (qDigits.length >= 2 && (bMob.includes(qDigits) || sMob.includes(qDigits))) ||
+        (it.soldDate || "").toLowerCase().includes(q) ||
+        (it.date || "").toLowerCase().includes(q)
+      );
+    });
+
+    const totalSell = filtered.reduce((acc, it) => acc + (Number(it.sellPrice) || 0), 0);
+    const totalProfit = filtered.reduce((acc, it) => acc + ((Number(it.sellPrice) || 0) - (Number(it.price) || 0)), 0);
+    const summaryEl = document.getElementById("mc-sh-sold-summary");
+    if (summaryEl) {
+      summaryEl.innerHTML = `${filtered.length} sold · Sale: <strong>₹${totalSell.toLocaleString("en-IN")}</strong><span class="mc-cost-sensitive"> · Profit: <strong style="color:${totalProfit >= 0 ? "#059669" : "#dc2626"};">${totalProfit >= 0 ? "+" : ""}₹${totalProfit.toLocaleString("en-IN")}</strong></span>`;
+    }
+
+    const listEl = document.getElementById("mc-sh-sold-list");
+    if (!filtered.length) {
+      listEl.innerHTML = `<div style="text-align:center; padding:32px 12px; color:${mutedCol}; font-size:13.5px; font-weight:700;">${allSold.length ? "No sold phones match your search." : "No 2nd hand phones sold yet."}</div>`;
+      return;
+    }
+
+    // Group sold phones by Sold Date (dd/mm/yyyy)
+    const groups = new Map();
+    filtered.forEach((it) => {
+      const label = it.soldDate || "Date Not Recorded";
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push(it);
+    });
+
+    let html = "";
+    groups.forEach((rows, dateLabel) => {
+      const daySale = rows.reduce((a, r) => a + (Number(r.sellPrice) || 0), 0);
+      html += `
+        <div style="display:flex; flex-direction:column; gap:7px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 8px; border-radius:8px; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; border:1px solid ${dark ? "rgba(245,158,11,0.35)" : "#fde68a"}; font-size:11.5px; font-weight:800; color:${dark ? "#fcd34d" : "#92400e"}; font-variant-numeric:tabular-nums;">
+            <span>Sold Date: ${mcEscapeHtml(dateLabel)} (${rows.length})</span>
+            <span>₹${daySale.toLocaleString("en-IN")}</span>
+          </div>
+          ${rows.map((it) => {
+            const profit = (Number(it.sellPrice) || 0) - (Number(it.price) || 0);
+            return `
+              <div style="padding:11px 12px; border-radius:12px; border:1px solid ${borderCol}; background:${subBg}; display:flex; flex-direction:column; gap:6px;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div style="min-width:0;">
+                    <div style="font-size:14px; font-weight:800; word-break:break-word;">${mcEscapeHtml(it.mobileName)}</div>
+                    ${it.imei || it.imei2 ? `<div style="font-size:11px; color:${mutedCol}; font-variant-numeric:tabular-nums;">IMEI: ${mcEscapeHtml(it.imei || "—")}${it.imei2 ? ` / ${mcEscapeHtml(it.imei2)}` : ""}</div>` : ""}
+                  </div>
+                  <div style="text-align:right; flex-shrink:0; font-variant-numeric:tabular-nums;">
+                    <div style="font-size:14px; font-weight:800; color:#059669;">₹${Number(it.sellPrice || 0).toLocaleString("en-IN")}</div>
+                    <div class="mc-cost-sensitive" style="font-size:10.5px; font-weight:700; color:${profit >= 0 ? "#059669" : "#dc2626"};">Buy ₹${Number(it.price || 0).toLocaleString("en-IN")} · ${profit >= 0 ? "+" : ""}₹${profit.toLocaleString("en-IN")}</div>
+                  </div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11.5px; padding-top:5px; border-top:1px dashed ${borderCol};">
+                  <div>
+                    <span style="font-size:10px; font-weight:800; color:#059669; text-transform:uppercase;">Buyer</span>
+                    <div style="font-weight:700;">${mcEscapeHtml(it.buyerName || "—")}</div>
+                    ${it.buyerMobile ? `<div style="color:${mutedCol}; font-variant-numeric:tabular-nums;">📞 ${mcEscapeHtml(it.buyerMobile)}</div>` : ""}
+                  </div>
+                  <div>
+                    <span style="font-size:10px; font-weight:800; color:${mutedCol}; text-transform:uppercase;">Seller (Bought: ${mcEscapeHtml(it.date || "—")})</span>
+                    <div style="font-weight:700;">${mcEscapeHtml(it.sellerName || "—")}</div>
+                    ${it.sellerMobile ? `<div style="color:${mutedCol}; font-variant-numeric:tabular-nums;">📞 ${mcEscapeHtml(it.sellerMobile)}</div>` : ""}
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:6px;">
+                  <button type="button" onclick="window.mcEditSecondHandRecord('${mcEscapeHtml(it.id)}')" style="border:1px solid ${borderCol}; background:${dark ? "#1e293b" : "#fff"}; color:inherit; padding:4px 10px; border-radius:7px; font-size:11px; font-weight:700; cursor:pointer;">Edit</button>
+                </div>
+              </div>`;
+          }).join("")}
+        </div>`;
+    });
+    listEl.innerHTML = html;
+  };
+
+  renderList("");
+  const searchInp = document.getElementById("mc-sh-sold-search");
+  searchInp.addEventListener("input", () => renderList(searchInp.value));
+  setTimeout(() => searchInp?.focus(), 60);
 };
 
 window.mcOpen2ndHandSellModal = function (id) {

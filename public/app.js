@@ -411,18 +411,18 @@ function renderTable() {
     row.dataset.section = mcGetItemSectionBucket(item);
     row.style.cursor = "pointer";
 
+    const isFolderItem = mcGetItemSectionBucket(item) === "folders";
     const boxText = item.box_serial ? `Box #${mcEscInv(item.box_serial)}` : "";
     const boxDisplay = boxText
-      ? `<span class="box-meta">${boxText}</span>`
+      ? `<span class="${isFolderItem ? "mc-box-highlight" : "box-meta"}">${boxText}</span>`
       : `<span class="box-empty">—</span>`;
 
-    const isFolderItem = mcGetItemSectionBucket(item) === "folders";
     const itemMeta = isFolderItem ? mcGetItemMeta(item) : {};
     const companyText = itemMeta.company ? String(itemMeta.company).trim() : "";
 
     const metaParts = [];
     if (companyText) metaParts.push(`<strong>${mcEscInv(companyText)}</strong>`);
-    if (boxText) metaParts.push(boxText);
+    if (boxText) metaParts.push(isFolderItem ? `<span class="mc-box-highlight mc-box-highlight-sm">${boxText}</span>` : boxText);
     if (item.category && String(item.category).toLowerCase() !== "other") metaParts.push(mcEscInv(item.category));
     if (isLow) metaParts.push(`<span class="mc-meta-low">Low stock</span>`);
     const mobileMetaLine = metaParts.length
