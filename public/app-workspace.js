@@ -3121,6 +3121,9 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
   const initMatchKey = findExistingBoxKey(initBox);
   let boxMode = initMatchKey ? "existing" : "new";
   let selectedExistingBox = initMatchKey || "";
+  let isEmptyMode = false;
+  let lastPositiveQty = 1;
+  let autoEmptyTitle = "";
 
   const modal = document.createElement("div");
   modal.id = "mc-shop-folder-quick-modal";
@@ -3138,39 +3141,46 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
       </div>
 
       <div style="flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding:12px 14px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; box-sizing:border-box;">
-      <div style="display:flex; flex-wrap:wrap; gap:5px; padding-bottom:2px; margin-bottom:6px;">
-        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="sfq-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;">${mcEsc(b)}</button>`).join("")}
-      </div>
-      <input type="text" id="sfq-brand" list="sfq-brand-list" placeholder="Brand (or tap above)" style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-bottom:6px; font-weight:700; font-size:13px;" />
-      <datalist id="sfq-brand-list">${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
-
-      <div style="display:flex; gap:5px; align-items:stretch; margin-bottom:6px;">
-        <input type="text" id="sfq-title" placeholder="Folder Name * (e.g. Vivo Y20 / Y12s)" style="flex:1; min-width:0; padding:9px 10px; border-radius:9px; border:1.5px solid #0f766e; background:${fieldBg}; color:${textCol}; font-weight:700; font-size:13.5px;" />
-        <button type="button" id="sfq-mic-title" title="Speak folder name" aria-label="Speak folder name" style="width:38px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+      <div style="display:flex; gap:6px; align-items:stretch; margin-bottom:7px;">
+        <input type="text" id="sfq-title" placeholder="Folder Name * (e.g. Vivo Y20 / Y12s)" style="flex:1; min-width:0; padding:10px 11px; border-radius:10px; border:1.5px solid #0f766e; background:${fieldBg}; color:${textCol}; font-weight:700; font-size:14px;" />
+        <button type="button" id="sfq-mic-title" title="Speak folder name" aria-label="Speak folder name" style="width:40px; border-radius:10px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
       </div>
 
-      <div style="display:flex; gap:5px; align-items:stretch; margin-bottom:8px;">
-        <input type="text" id="sfq-models" placeholder="Fits models (auto-fills)" style="flex:1; min-width:0; padding:7px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-weight:600; font-size:12px;" />
-        <button type="button" id="sfq-mic-models" title="Speak compatible models" aria-label="Speak compatible models" style="width:38px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
+      <div style="display:flex; gap:6px; align-items:stretch; margin-bottom:9px;">
+        <input type="text" id="sfq-models" placeholder="Fits models (auto-fills)" style="flex:1; min-width:0; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-weight:600; font-size:12.5px;" />
+        <button type="button" id="sfq-mic-models" title="Speak compatible models" aria-label="Speak compatible models" style="width:40px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:#0f766e; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">${micSvg}</button>
       </div>
 
-      <div style="padding:8px 10px; border-radius:10px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:8px;">
-        <div id="sfq-qual-chips" class="mc-hide-scrollbar" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px;">
+      <div style="margin-bottom:9px;">
+        <select id="sfq-brand-select" style="width:100%; box-sizing:border-box; padding:9px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-weight:700; font-size:13px;">
+          <option value="">Brand (optional)</option>
+          ${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}">${mcEsc(b)}</option>`).join("")}
+          <option value="__custom__">Other brand…</option>
+        </select>
+        <input type="text" id="sfq-brand" placeholder="Type custom brand name" style="display:none; width:100%; box-sizing:border-box; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-top:6px; font-weight:700; font-size:13px;" />
+      </div>
+
+      <div style="margin-bottom:10px;">
+        <div id="sfq-qual-chips" style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
           ${allQualities.map((q) => {
             const active = q.toLowerCase() === defaultQual.toLowerCase();
-            return `<button type="button" class="sfq-qual-chip" data-qual="${mcEsc(q)}" style="padding:5px 10px; border-radius:8px; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : fieldBg}; color:${active ? "#fff" : textCol}; font-size:11.5px; font-weight:700; cursor:pointer;">${mcEsc(q)}</button>`;
+            return `<button type="button" class="sfq-qual-chip" data-qual="${mcEsc(q)}" style="padding:5px 11px; border-radius:999px; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : fieldBg}; color:${active ? "#fff" : textCol}; font-size:12px; font-weight:700; cursor:pointer;">${mcEsc(q)}</button>`;
           }).join("")}
+          <button type="button" id="sfq-toggle-custom-qual" style="padding:5px 10px; border-radius:999px; border:1px dashed ${borderCol}; background:transparent; color:${mutedCol}; font-size:11.5px; font-weight:700; cursor:pointer;">+ Custom</button>
         </div>
-        <div style="display:flex; gap:5px;">
-          <input type="text" id="sfq-new-qual-name" placeholder="Custom quality (e.g. OG, Crown)" style="flex:1; padding:6px 8px; border-radius:7px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:11.5px; font-weight:600;" />
-          <button type="button" id="sfq-add-qual-btn" style="border:1px dashed #10b981; background:${dark ? "rgba(16,185,129,0.16)" : "#ecfdf5"}; color:${dark ? "#34d399" : "#059669"}; padding:6px 10px; border-radius:7px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap;">+ Add</button>
+        <div id="sfq-custom-qual-row" style="display:none; gap:5px; margin-top:6px;">
+          <input type="text" id="sfq-new-qual-name" placeholder="Custom quality (e.g. OG, Crown)" style="flex:1; padding:7px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:12px; font-weight:600;" />
+          <button type="button" id="sfq-add-qual-btn" style="border:none; background:#0f766e; color:#fff; padding:7px 12px; border-radius:8px; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;">Add</button>
         </div>
       </div>
 
-      <div style="padding:10px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:4px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px;">
-          <span style="font-size:12px; font-weight:800; color:${textCol};">Box &amp; Stock</span>
-          <button type="button" id="sfq-empty-card-btn" style="border:1px solid ${dark ? "rgba(245,158,11,0.5)" : "#f59e0b"}; background:${dark ? "rgba(245,158,11,0.14)" : "#fffbeb"}; color:${dark ? "#fcd34d" : "#92400e"}; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">Empty (0 pcs)</button>
+      <div style="padding:10px 11px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol};">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+          <span style="font-size:12.5px; font-weight:800; color:${textCol};">Box &amp; Stock</span>
+          <button type="button" id="sfq-empty-card-btn" aria-pressed="false" style="border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap; display:inline-flex; align-items:center; gap:5px;">
+            <span id="sfq-empty-check" style="display:inline-flex; width:13px; height:13px; border-radius:3px; border:1.5px solid ${mutedCol}; align-items:center; justify-content:center; font-size:10px; line-height:1;"></span>
+            <span>Empty Box</span>
+          </button>
         </div>
 
         <div id="sfq-box-mode-toggle" style="display:${existingBoxes.length ? "grid" : "none"}; grid-template-columns:1fr 1fr; gap:4px; padding:3px; border-radius:9px; background:${dark ? "#0f172a" : "#e2e8f0"}; margin-bottom:8px;">
@@ -3194,37 +3204,44 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
           <div id="sfq-existing-preview" style="display:none; margin-top:5px; font-size:11px; font-weight:600; color:${mutedCol}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:6px;">
-          <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
-            <span>Qty (0 = Empty)</span>
-            <div class="mc-sfq-stepper">
-              <button type="button" id="sfq-qty-dec" aria-label="Decrease quantity">−</button>
-              <input type="number" id="sfq-qty" min="0" value="1" inputmode="numeric" />
-              <button type="button" id="sfq-qty-inc" aria-label="Increase quantity">+</button>
+        <div id="sfq-empty-note" style="display:none; padding:7px 10px; border-radius:9px; background:${dark ? "rgba(245,158,11,0.14)" : "#fffbeb"}; border:1px solid ${dark ? "rgba(245,158,11,0.4)" : "#fcd34d"}; color:${dark ? "#fcd34d" : "#92400e"}; font-size:11.5px; font-weight:700; align-items:center; justify-content:space-between; gap:8px;">
+          <span>Saved with 0 pcs (no purchase bill).</span>
+          <button type="button" id="sfq-empty-undo-btn" style="border:none; background:transparent; color:${dark ? "#fde68a" : "#b45309"}; font-size:11.5px; font-weight:800; text-decoration:underline; cursor:pointer; padding:0; white-space:nowrap;">Turn off</button>
+        </div>
+
+        <div id="sfq-stock-fields">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:6px;">
+            <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
+              <span>Qty</span>
+              <div class="mc-sfq-stepper">
+                <button type="button" id="sfq-qty-dec" aria-label="Decrease quantity">−</button>
+                <input type="number" id="sfq-qty" min="0" value="1" inputmode="numeric" />
+                <button type="button" id="sfq-qty-inc" aria-label="Increase quantity">+</button>
+              </div>
+            </div>
+            <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
+              <span>Min Alert</span>
+              <div class="mc-sfq-stepper">
+                <button type="button" id="sfq-alert-dec" aria-label="Decrease alert limit">−</button>
+                <input type="number" id="sfq-alert" min="0" value="2" inputmode="numeric" />
+                <button type="button" id="sfq-alert-inc" aria-label="Increase alert limit">+</button>
+              </div>
             </div>
           </div>
-          <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
-            <span>Min Alert</span>
-            <div class="mc-sfq-stepper">
-              <button type="button" id="sfq-alert-dec" aria-label="Decrease alert limit">−</button>
-              <input type="number" id="sfq-alert" min="0" value="2" inputmode="numeric" />
-              <button type="button" id="sfq-alert-inc" aria-label="Increase alert limit">+</button>
-            </div>
+          <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+            <span style="font-size:10px; font-weight:700; color:${mutedCol};">Alert:</span>
+            ${[1, 2, 3, 5, 10].map((n) => `<button type="button" class="sfq-alert-preset" data-val="${n}" style="border:1px solid ${n === 2 ? "#0f766e" : borderCol}; background:${n === 2 ? "#0f766e" : fieldBg}; color:${n === 2 ? "#fff" : textCol}; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; cursor:pointer;">${n}</button>`).join("")}
           </div>
-        </div>
-        <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
-          <span style="font-size:10px; font-weight:700; color:${mutedCol};">Alert:</span>
-          ${[1, 2, 3, 5, 10].map((n) => `<button type="button" class="sfq-alert-preset" data-val="${n}" style="border:1px solid ${n === 2 ? "#0f766e" : borderCol}; background:${n === 2 ? "#0f766e" : fieldBg}; color:${n === 2 ? "#fff" : textCol}; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; cursor:pointer;">${n}</button>`).join("")}
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
-            Buy (₹)
-            <input type="number" id="sfq-buy" min="0" placeholder="e.g. 520" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13.5px; font-weight:700; box-sizing:border-box; width:100%;" />
-          </label>
-          <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
-            Sell (₹)
-            <input type="number" id="sfq-sell" min="0" placeholder="e.g. 580" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13.5px; font-weight:700; box-sizing:border-box; width:100%;" />
-          </label>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+              Buy (₹)
+              <input type="number" id="sfq-buy" min="0" placeholder="Optional" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13.5px; font-weight:700; box-sizing:border-box; width:100%;" />
+            </label>
+            <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
+              Sell (₹)
+              <input type="number" id="sfq-sell" min="0" placeholder="Optional" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13.5px; font-weight:700; box-sizing:border-box; width:100%;" />
+            </label>
+          </div>
         </div>
       </div>
       </div>
@@ -3237,6 +3254,7 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
   document.body.appendChild(modal);
   modal.addEventListener("click", (e) => { if (e.target === modal) modal.remove(); });
 
+  const sfqBrandSelect = document.getElementById("sfq-brand-select");
   const sfqBrandInp = document.getElementById("sfq-brand");
   const sfqTitleInp = document.getElementById("sfq-title");
   const sfqModelsInp = document.getElementById("sfq-models");
@@ -3253,10 +3271,54 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
   const sfqExistingBoxPanel = document.getElementById("sfq-existing-box-panel");
   const sfqBoxDupWarn = document.getElementById("sfq-box-dup-warn");
   const sfqExistingPreview = document.getElementById("sfq-existing-preview");
+  const sfqEmptyBtn = document.getElementById("sfq-empty-card-btn");
+  const sfqEmptyCheck = document.getElementById("sfq-empty-check");
+  const sfqEmptyNote = document.getElementById("sfq-empty-note");
+  const sfqEmptyUndoBtn = document.getElementById("sfq-empty-undo-btn");
+  const sfqStockFields = document.getElementById("sfq-stock-fields");
+  const sfqCustomQualRow = document.getElementById("sfq-custom-qual-row");
+  const sfqToggleCustomQualBtn = document.getElementById("sfq-toggle-custom-qual");
   const sfqSaveBtn = document.getElementById("sfq-save-btn");
   const sfqSaveNextBtn = document.getElementById("sfq-save-next-btn");
 
   const getActiveBoxVal = () => (boxMode === "existing" ? (sfqBoxSelect.value || "").trim() : sfqBoxInp.value.trim());
+
+  const setBrandValue = (name) => {
+    const clean = String(name || "").trim();
+    if (!clean) {
+      sfqBrandSelect.value = "";
+      sfqBrandInp.value = "";
+      sfqBrandInp.style.display = "none";
+      return;
+    }
+    const match = MC_FIXED_BRAND_PRESETS.find((b) => b.toLowerCase() === clean.toLowerCase());
+    if (match) {
+      sfqBrandSelect.value = match;
+      sfqBrandInp.value = match;
+      sfqBrandInp.style.display = "none";
+    } else {
+      sfqBrandSelect.value = "__custom__";
+      sfqBrandInp.value = clean;
+      sfqBrandInp.style.display = "block";
+    }
+  };
+  sfqBrandSelect.addEventListener("change", () => {
+    const val = sfqBrandSelect.value;
+    if (val === "__custom__") {
+      sfqBrandInp.value = "";
+      sfqBrandInp.style.display = "block";
+      sfqBrandInp.focus();
+    } else {
+      sfqBrandInp.value = val;
+      sfqBrandInp.style.display = "none";
+    }
+  });
+
+  sfqToggleCustomQualBtn.onclick = () => {
+    const open = sfqCustomQualRow.style.display === "flex";
+    sfqCustomQualRow.style.display = open ? "none" : "flex";
+    if (!open) document.getElementById("sfq-new-qual-name")?.focus();
+  };
 
   const rebuildBoxStateFromInventory = () => {
     boxCounts.clear();
@@ -3341,14 +3403,44 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
     }
   };
   const syncEmptyBtnUI = () => {
-    const isZero = Math.max(0, parseInt(sfqQtyInp.value, 10) || 0) === 0;
-    const eb = document.getElementById("sfq-empty-card-btn");
-    if (eb) {
-      eb.style.background = isZero ? "#f59e0b" : (dark ? "rgba(245,158,11,0.14)" : "#fffbeb");
-      eb.style.color = isZero ? "#111827" : (dark ? "#fcd34d" : "#92400e");
-      eb.textContent = isZero ? "✓ Empty (0 pcs)" : "Empty (0 pcs)";
+    if (sfqEmptyBtn) {
+      sfqEmptyBtn.setAttribute("aria-pressed", isEmptyMode ? "true" : "false");
+      sfqEmptyBtn.style.background = isEmptyMode ? "#f59e0b" : fieldBg;
+      sfqEmptyBtn.style.borderColor = isEmptyMode ? "#d97706" : borderCol;
+      sfqEmptyBtn.style.color = isEmptyMode ? "#111827" : textCol;
     }
-    sfqSaveBtn.textContent = isZero ? "Save Empty Card" : "Save Folder";
+    if (sfqEmptyCheck) {
+      sfqEmptyCheck.textContent = isEmptyMode ? "✓" : "";
+      sfqEmptyCheck.style.borderColor = isEmptyMode ? "#111827" : mutedCol;
+      sfqEmptyCheck.style.background = isEmptyMode ? "rgba(17,24,39,0.12)" : "transparent";
+    }
+    if (sfqEmptyNote) sfqEmptyNote.style.display = isEmptyMode ? "flex" : "none";
+    if (sfqStockFields) sfqStockFields.style.display = isEmptyMode ? "none" : "block";
+    sfqSaveBtn.textContent = isEmptyMode ? "Save Empty Card" : "Save Folder";
+  };
+
+  const setEmptyMode = (on, opts = {}) => {
+    const next = Boolean(on);
+    if (next) {
+      const curQ = Math.max(0, parseInt(sfqQtyInp.value, 10) || 0);
+      if (curQ > 0) lastPositiveQty = curQ;
+      isEmptyMode = true;
+      if (!opts.fromQtyInput) sfqQtyInp.value = "0";
+      const curBox = getActiveBoxVal();
+      if (!opts.skipAutoTitle && !sfqTitleInp.value.trim() && curBox) {
+        sfqTitleInp.value = `Box #${curBox} Slot`;
+        autoEmptyTitle = sfqTitleInp.value;
+        if (!sfqModelsManual) sfqModelsInp.value = "";
+      }
+    } else {
+      isEmptyMode = false;
+      if (!opts.fromQtyInput) sfqQtyInp.value = String(Math.max(1, lastPositiveQty || 1));
+      if (autoEmptyTitle && sfqTitleInp.value === autoEmptyTitle) {
+        sfqTitleInp.value = "";
+        autoEmptyTitle = "";
+      }
+    }
+    syncEmptyBtnUI();
   };
 
   if (sfqModeNewBtn) {
@@ -3366,23 +3458,34 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
   sfqBoxSelect.addEventListener("change", syncBoxSelectionUI);
 
   document.getElementById("sfq-qty-dec").onclick = () => {
-    sfqQtyInp.value = String(Math.max(0, (parseInt(sfqQtyInp.value, 10) || 0) - 1));
-    syncEmptyBtnUI();
-  };
-  document.getElementById("sfq-qty-inc").onclick = () => {
-    sfqQtyInp.value = String((parseInt(sfqQtyInp.value, 10) || 0) + 1);
-    syncEmptyBtnUI();
-  };
-  sfqQtyInp.addEventListener("input", syncEmptyBtnUI);
-  document.getElementById("sfq-empty-card-btn").onclick = () => {
-    sfqQtyInp.value = "0";
-    syncEmptyBtnUI();
-    const curBox = getActiveBoxVal();
-    if (!sfqTitleInp.value.trim() && curBox) {
-      sfqTitleInp.value = `Box #${curBox} Slot`;
-      if (!sfqModelsManual) sfqModelsInp.value = "";
+    const nextQ = Math.max(0, (parseInt(sfqQtyInp.value, 10) || 0) - 1);
+    sfqQtyInp.value = String(nextQ);
+    if (nextQ > 0) {
+      lastPositiveQty = nextQ;
+      if (isEmptyMode) setEmptyMode(false, { fromQtyInput: true });
+      else syncEmptyBtnUI();
+    } else {
+      setEmptyMode(true, { fromQtyInput: true, skipAutoTitle: true });
     }
   };
+  document.getElementById("sfq-qty-inc").onclick = () => {
+    const nextQ = (parseInt(sfqQtyInp.value, 10) || 0) + 1;
+    sfqQtyInp.value = String(nextQ);
+    lastPositiveQty = nextQ;
+    if (isEmptyMode) setEmptyMode(false, { fromQtyInput: true });
+    else syncEmptyBtnUI();
+  };
+  sfqQtyInp.addEventListener("input", () => {
+    const q = Math.max(0, parseInt(sfqQtyInp.value, 10) || 0);
+    if (q > 0) {
+      lastPositiveQty = q;
+      if (isEmptyMode) setEmptyMode(false, { fromQtyInput: true });
+    } else if (!isEmptyMode) {
+      setEmptyMode(true, { fromQtyInput: true, skipAutoTitle: true });
+    }
+  });
+  sfqEmptyBtn.onclick = () => setEmptyMode(!isEmptyMode);
+  if (sfqEmptyUndoBtn) sfqEmptyUndoBtn.onclick = () => setEmptyMode(false);
   document.getElementById("sfq-alert-dec").onclick = () => {
     sfqAlertInp.value = String(Math.max(0, (parseInt(sfqAlertInp.value, 10) || 0) - 1));
     syncAlertPresetChips();
@@ -3400,15 +3503,6 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
   syncEmptyBtnUI();
 
   let selectedQual = defaultQual;
-  const setActiveBrandChip = (name) => {
-    const low = String(name || "").trim().toLowerCase();
-    modal.querySelectorAll(".sfq-brand-chip").forEach((c) => {
-      const active = c.dataset.brand.toLowerCase() === low;
-      c.style.background = active ? "#0f766e" : subBg;
-      c.style.color = active ? "#fff" : (dark ? "#e2e8f0" : "#0f172a");
-      c.style.borderColor = active ? "#0f766e" : borderCol;
-    });
-  };
   const setActiveQualChip = (qName) => {
     selectedQual = qName;
     const low = String(qName || "").trim().toLowerCase();
@@ -3419,10 +3513,6 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
       c.style.borderColor = active ? "#0f766e" : borderCol;
     });
   };
-
-  modal.querySelectorAll(".sfq-brand-chip").forEach((chip) => {
-    chip.onclick = () => { sfqBrandInp.value = chip.dataset.brand; setActiveBrandChip(chip.dataset.brand); };
-  });
   const wireQualChips = () => {
     modal.querySelectorAll(".sfq-qual-chip").forEach((chip) => {
       chip.onclick = () => setActiveQualChip(chip.dataset.qual);
@@ -3432,7 +3522,10 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
 
   let sfqModelsManual = false;
   sfqModelsInp.addEventListener("input", () => { sfqModelsManual = sfqModelsInp.value.trim().length > 0; });
-  sfqTitleInp.addEventListener("input", () => { if (!sfqModelsManual) sfqModelsInp.value = mcDeriveCommaModelsFromFolderName(sfqTitleInp.value); });
+  sfqTitleInp.addEventListener("input", () => {
+    if (autoEmptyTitle && sfqTitleInp.value !== autoEmptyTitle) autoEmptyTitle = "";
+    if (!sfqModelsManual) sfqModelsInp.value = mcDeriveCommaModelsFromFolderName(sfqTitleInp.value);
+  });
 
   document.getElementById("sfq-mic-title").onclick = () => {
     if (typeof window.mcStartVoiceSearch === "function") {
@@ -3459,7 +3552,7 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
       for (const b of MC_FIXED_BRAND_PRESETS) {
         for (const bp of b.split("/")) {
           const rx = new RegExp(`\\b${bp.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-          if (rx.test(rem)) { sfqBrandInp.value = b; setActiveBrandChip(b); rem = rem.replace(rx, " "); break; }
+          if (rx.test(rem)) { setBrandValue(b); rem = rem.replace(rx, " "); break; }
         }
       }
       const allQ = Array.from(modal.querySelectorAll(".sfq-qual-chip")).map((c) => c.dataset.qual);
@@ -3468,7 +3561,13 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
         if (rx.test(rem)) { setActiveQualChip(q); rem = rem.replace(rx, " "); break; }
       }
       const qtyM = rem.match(/(?:qty|quantity|pcs|piece|pieces|stock)\s*(\d+)/i);
-      if (qtyM) { sfqQtyInp.value = qtyM[1]; rem = rem.replace(qtyM[0], " "); syncEmptyBtnUI(); }
+      if (qtyM) {
+        const v = Math.max(0, parseInt(qtyM[1], 10) || 0);
+        sfqQtyInp.value = String(v);
+        if (v > 0) { lastPositiveQty = v; setEmptyMode(false, { fromQtyInput: true }); }
+        else setEmptyMode(true, { fromQtyInput: true, skipAutoTitle: true });
+        rem = rem.replace(qtyM[0], " ");
+      }
       const boxM = rem.match(/(?:box|bin|rack|serial|no\.?|number)\s*([a-z0-9\-]+)/i);
       if (boxM) {
         const spokeBox = boxM[1];
@@ -3490,7 +3589,11 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
       const sellM = rem.match(/(?:sell|sale|mrp|price)\s*(?:rs\.?|₹)?\s*(\d[\d,]*)/i);
       if (sellM) { sfqSellInp.value = sellM[1].replace(/,/g, ""); rem = rem.replace(sellM[0], " "); }
       const titleClean = rem.replace(/\b(folder|display|for|and|rs|rupees|with|in|at|of)\b/gi, " ").replace(/\s{2,}/g, " ").trim();
-      if (titleClean) { sfqTitleInp.value = titleClean; if (!sfqModelsManual) sfqModelsInp.value = mcDeriveCommaModelsFromFolderName(titleClean); }
+      if (titleClean) {
+        autoEmptyTitle = "";
+        sfqTitleInp.value = titleClean;
+        if (!sfqModelsManual) sfqModelsInp.value = mcDeriveCommaModelsFromFolderName(titleClean);
+      }
       window.mcShowToast?.(`Filled from voice: "${raw}"`);
     };
     rec.onerror = () => window.mcShowToast?.("Could not hear clearly. Please try again.", true);
@@ -3509,12 +3612,13 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
       btn.className = "sfq-qual-chip";
       btn.dataset.qual = clean;
       btn.textContent = clean;
-      btn.style.cssText = `padding:5px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:12px; font-weight:700; cursor:pointer;`;
-      chipsWrap.appendChild(btn);
+      btn.style.cssText = `padding:5px 11px; border-radius:999px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:12px; font-weight:700; cursor:pointer;`;
+      chipsWrap.insertBefore(btn, sfqToggleCustomQualBtn);
       wireQualChips();
     }
     setActiveQualChip(clean);
     document.getElementById("sfq-new-qual-name").value = "";
+    sfqCustomQualRow.style.display = "none";
   };
 
   const runSave = async (keepOpen) => {
@@ -3538,12 +3642,12 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
     sfqSaveBtn.disabled = true;
     sfqSaveNextBtn.disabled = true;
     sfqSaveBtn.textContent = "Saving...";
-    const brand = sfqBrandInp.value.trim() || "Folder";
+    const brand = (sfqBrandSelect.value === "__custom__" ? sfqBrandInp.value : sfqBrandSelect.value).trim() || "Folder";
     const exactModels = (sfqModelsInp.value.trim() || mcDeriveCommaModelsFromFolderName(title)).split(",").map((s) => s.trim()).filter(Boolean);
-    const buyVal = Math.max(0, Number(sfqBuyInp.value) || 0);
-    const sellVal = Math.max(0, Number(sfqSellInp.value) || 0);
+    const buyVal = isEmptyMode ? 0 : Math.max(0, Number(sfqBuyInp.value) || 0);
+    const sellVal = isEmptyMode ? 0 : Math.max(0, Number(sfqSellInp.value) || 0);
     const parsedQty = parseInt(sfqQtyInp.value, 10);
-    const qtyVal = Number.isFinite(parsedQty) ? Math.max(0, parsedQty) : 0;
+    const qtyVal = isEmptyMode ? 0 : (Number.isFinite(parsedQty) ? Math.max(0, parsedQty) : 0);
     const alertVal = Math.max(0, Math.round(Number(sfqAlertInp.value)));
     const minLimit = Number.isFinite(alertVal) ? alertVal : 2;
     const activeQual = selectedQual || "Incell";
@@ -3606,16 +3710,17 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
             sfqBoxInp.value = "";
           }
         }
+        autoEmptyTitle = "";
         sfqTitleInp.value = "";
         sfqModelsInp.value = "";
         sfqModelsManual = false;
-        sfqQtyInp.value = qtyVal === 0 ? "0" : "1";
         sfqBuyInp.value = "";
         sfqSellInp.value = "";
+        lastPositiveQty = 1;
+        setEmptyMode(false);
         sfqSaveBtn.disabled = false;
         sfqSaveNextBtn.disabled = false;
         syncBoxSelectionUI();
-        syncEmptyBtnUI();
         setTimeout(() => sfqTitleInp.focus(), 60);
       } else {
         modal.remove();
