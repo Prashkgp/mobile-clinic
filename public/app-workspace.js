@@ -3071,7 +3071,7 @@ window.mcAddCustomFolderCard = function (defaultSupplier = "Pink Box") {
 };
 
 // Shop Folders Section: Quick Add Folder Card & Stock modal (Screenshot #2 interface — keeps Pink Box Finder untouched!)
-window.mcOpenShopFolderQuickAddModal = function () {
+window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
   const old = document.getElementById("mc-shop-folder-quick-modal");
   if (old) old.remove();
   const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
@@ -3084,38 +3084,64 @@ window.mcOpenShopFolderQuickAddModal = function () {
   const micSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
   const defaultQual = allQualities.find((q) => /^incell$/i.test(q)) || allQualities[0] || "Incell";
 
-  const existingBoxes = Array.from(
-    new Set(
-      (Array.isArray(window.inventory) ? window.inventory : [])
-        .filter((it) => it && typeof window.mcGetItemSectionBucket === "function" && window.mcGetItemSectionBucket(it) === "folders")
-        .map((it) => String(it.box_serial || "").trim())
-        .filter(Boolean)
-    )
-  ).sort((a, b) => {
+  const folderItems = (Array.isArray(window.inventory) ? window.inventory : []).filter(
+    (it) => it && typeof window.mcGetItemSectionBucket === "function" && window.mcGetItemSectionBucket(it) === "folders"
+  );
+  const boxCounts = new Map();
+  const boxItemsMap = new Map();
+  folderItems.forEach((it) => {
+    const b = String(it.box_serial || "").trim();
+    if (!b) return;
+    boxCounts.set(b, (boxCounts.get(b) || 0) + 1);
+    if (!boxItemsMap.has(b)) boxItemsMap.set(b, []);
+    boxItemsMap.get(b).push(String(it.name || "").trim());
+  });
+  const sortBoxes = (list) => list.sort((a, b) => {
     const na = parseFloat(a), nb = parseFloat(b);
     if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
     return a.localeCompare(b);
-  }).slice(0, 14);
+  });
+  let existingBoxes = sortBoxes(Array.from(boxCounts.keys()));
+  const getNextFreeBox = () => {
+    let maxNum = 0;
+    existingBoxes.forEach((b) => {
+      if (/^\d+$/.test(b)) {
+        const n = parseInt(b, 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+    return maxNum > 0 ? String(maxNum + 1) : "1";
+  };
+  const findExistingBoxKey = (val) => {
+    const low = String(val || "").trim().toLowerCase();
+    if (!low) return "";
+    return existingBoxes.find((b) => b.toLowerCase() === low) || "";
+  };
+  const initBox = String(prefillBox || "").trim();
+  const initMatchKey = findExistingBoxKey(initBox);
+  let boxMode = initMatchKey ? "existing" : "new";
+  let selectedExistingBox = initMatchKey || "";
 
   const modal = document.createElement("div");
   modal.id = "mc-shop-folder-quick-modal";
-  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:flex-end; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:10px;";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:flex-end; justify-content:center; background:rgba(15,23,42,0.68); backdrop-filter:blur(6px); padding:8px; overflow:hidden; overscroll-behavior:contain; box-sizing:border-box;";
   modal.innerHTML = `
-    <div style="max-width:440px; width:100%; max-height:92vh; overflow-y:auto; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; border-radius:20px; padding:14px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"}; margin:auto 0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+    <div style="max-width:460px; width:100%; min-width:0; max-height:90dvh; display:flex; flex-direction:column; overflow:hidden; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; border-radius:20px; border:1px solid ${dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)"}; box-sizing:border-box;">
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:13px 14px 10px; gap:8px; border-bottom:1px solid ${borderCol}; flex-shrink:0;">
         <h3 style="margin:0; font-size:16px; font-weight:800;">Add Folder &amp; Stock</h3>
         <div style="display:flex; align-items:center; gap:6px;">
           <button type="button" id="sfq-voice-all-btn" style="min-height:32px; padding:4px 10px; border-radius:999px; border:1px solid rgba(15,118,110,0.4); background:${dark ? "rgba(15,118,110,0.2)" : "#ecfdf5"}; color:${dark ? "#6ee7b7" : "#0f766e"}; font-weight:800; font-size:11.5px; display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap;">
             ${micSvg} <span>Voice Fill</span>
           </button>
-          <button type="button" onclick="document.getElementById('mc-shop-folder-quick-modal').remove()" style="border:1px solid ${borderCol}; width:30px; height:30px; border-radius:8px; background:${subBg}; color:${textCol}; font-weight:800; cursor:pointer;">✕</button>
+          <button type="button" onclick="document.getElementById('mc-shop-folder-quick-modal').remove()" style="border:1px solid ${borderCol}; width:32px; height:32px; border-radius:9px; background:${subBg}; color:${textCol}; font-weight:800; cursor:pointer;">✕</button>
         </div>
       </div>
 
-      <div class="mc-hide-scrollbar" style="display:flex; flex-wrap:nowrap; overflow-x:auto; gap:5px; padding-bottom:2px; margin-bottom:6px;">
-        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="sfq-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:5px 11px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">${mcEsc(b)}</button>`).join("")}
+      <div style="flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding:12px 14px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; box-sizing:border-box;">
+      <div style="display:flex; flex-wrap:wrap; gap:5px; padding-bottom:2px; margin-bottom:6px;">
+        ${MC_FIXED_BRAND_PRESETS.map((b) => `<button type="button" class="sfq-brand-chip" data-brand="${mcEsc(b)}" style="border:1px solid ${borderCol}; background:${subBg}; color:${dark ? "#e2e8f0" : "#0f172a"}; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;">${mcEsc(b)}</button>`).join("")}
       </div>
-      <input type="text" id="sfq-brand" list="sfq-brand-list" placeholder="Brand (or tap above)" style="width:100%; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-bottom:6px; font-weight:700; font-size:13px;" />
+      <input type="text" id="sfq-brand" list="sfq-brand-list" placeholder="Brand (or tap above)" style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; margin-bottom:6px; font-weight:700; font-size:13px;" />
       <datalist id="sfq-brand-list">${MC_FIXED_BRAND_PRESETS.map((b) => `<option value="${mcEsc(b)}"></option>`).join("")}</datalist>
 
       <div style="display:flex; gap:5px; align-items:stretch; margin-bottom:6px;">
@@ -3141,18 +3167,44 @@ window.mcOpenShopFolderQuickAddModal = function () {
         </div>
       </div>
 
-      <div style="padding:9px 10px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.14)" : "#f0fdfa"}; border:1px solid rgba(15,118,110,0.32); margin-bottom:10px;">
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:7px;">
+      <div style="padding:10px; border-radius:12px; background:${subBg}; border:1px solid ${borderCol}; margin-bottom:4px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px;">
+          <span style="font-size:12px; font-weight:800; color:${textCol};">Box &amp; Stock</span>
+          <button type="button" id="sfq-empty-card-btn" style="border:1px solid ${dark ? "rgba(245,158,11,0.5)" : "#f59e0b"}; background:${dark ? "rgba(245,158,11,0.14)" : "#fffbeb"}; color:${dark ? "#fcd34d" : "#92400e"}; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">Empty (0 pcs)</button>
+        </div>
+
+        <div id="sfq-box-mode-toggle" style="display:${existingBoxes.length ? "grid" : "none"}; grid-template-columns:1fr 1fr; gap:4px; padding:3px; border-radius:9px; background:${dark ? "#0f172a" : "#e2e8f0"}; margin-bottom:8px;">
+          <button type="button" id="sfq-mode-new-btn" style="min-height:32px; border:none; border-radius:7px; font-size:12px; font-weight:800; cursor:pointer;">New Box</button>
+          <button type="button" id="sfq-mode-existing-btn" style="min-height:32px; border:none; border-radius:7px; font-size:12px; font-weight:800; cursor:pointer;">Existing Box</button>
+        </div>
+
+        <div id="sfq-new-box-panel" style="margin-bottom:8px;">
+          <input type="text" id="sfq-box" value="${mcEsc(initMatchKey ? "" : initBox)}" placeholder="Box # (optional, next free: ${mcEsc(getNextFreeBox())})" style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+          <div id="sfq-box-dup-warn" style="display:none; margin-top:5px; padding:6px 8px; border-radius:8px; background:${dark ? "rgba(245,158,11,0.16)" : "#fffbeb"}; border:1px solid ${dark ? "rgba(245,158,11,0.45)" : "#fcd34d"}; font-size:11px; font-weight:700; color:${dark ? "#fcd34d" : "#92400e"}; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;"></div>
+        </div>
+
+        <div id="sfq-existing-box-panel" style="display:none; margin-bottom:8px;">
+          <select id="sfq-box-select" style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13px; font-weight:700;">
+            <option value="">Select existing box…</option>
+            ${existingBoxes.map((b) => {
+              const cnt = boxCounts.get(b) || 0;
+              return `<option value="${mcEsc(b)}"${selectedExistingBox === b ? " selected" : ""}>Box #${mcEsc(b)} (${cnt} card${cnt === 1 ? "" : "s"})</option>`;
+            }).join("")}
+          </select>
+          <div id="sfq-existing-preview" style="display:none; margin-top:5px; font-size:11px; font-weight:600; color:${mutedCol}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:6px;">
           <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
-            <span>Stock Qty</span>
+            <span>Qty (0 = Empty)</span>
             <div class="mc-sfq-stepper">
               <button type="button" id="sfq-qty-dec" aria-label="Decrease quantity">−</button>
-              <input type="number" id="sfq-qty" min="1" value="1" inputmode="numeric" />
+              <input type="number" id="sfq-qty" min="0" value="1" inputmode="numeric" />
               <button type="button" id="sfq-qty-inc" aria-label="Increase quantity">+</button>
             </div>
           </div>
           <div style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:3px;">
-            <span>Min Alert Limit</span>
+            <span>Min Alert</span>
             <div class="mc-sfq-stepper">
               <button type="button" id="sfq-alert-dec" aria-label="Decrease alert limit">−</button>
               <input type="number" id="sfq-alert" min="0" value="2" inputmode="numeric" />
@@ -3160,31 +3212,24 @@ window.mcOpenShopFolderQuickAddModal = function () {
             </div>
           </div>
         </div>
-        <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-bottom:7px;">
+        <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
           <span style="font-size:10px; font-weight:700; color:${mutedCol};">Alert:</span>
-          ${[1, 2, 3, 5, 10].map((n) => `<button type="button" class="sfq-alert-preset" data-val="${n}" style="border:1px solid ${n === 2 ? "#0f766e" : borderCol}; background:${n === 2 ? "#0f766e" : (dark ? "#0f172a" : "#fff")}; color:${n === 2 ? "#fff" : textCol}; padding:2.5px 8px; border-radius:999px; font-size:11px; font-weight:800; cursor:pointer;">${n}</button>`).join("")}
+          ${[1, 2, 3, 5, 10].map((n) => `<button type="button" class="sfq-alert-preset" data-val="${n}" style="border:1px solid ${n === 2 ? "#0f766e" : borderCol}; background:${n === 2 ? "#0f766e" : fieldBg}; color:${n === 2 ? "#fff" : textCol}; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; cursor:pointer;">${n}</button>`).join("")}
         </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:${existingBoxes.length ? "6px" : "7px"};">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
-            Buy Price (₹)
-            <input type="number" id="sfq-buy" min="0" placeholder="e.g. 520" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+            Buy (₹)
+            <input type="number" id="sfq-buy" min="0" placeholder="e.g. 520" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13.5px; font-weight:700; box-sizing:border-box; width:100%;" />
           </label>
           <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
-            Sell Price (₹)
-            <input type="number" id="sfq-sell" min="0" placeholder="e.g. 580" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
+            Sell (₹)
+            <input type="number" id="sfq-sell" min="0" placeholder="e.g. 580" inputmode="numeric" style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${fieldBg}; color:${textCol}; font-size:13.5px; font-weight:700; box-sizing:border-box; width:100%;" />
           </label>
         </div>
-        <label style="font-size:10.5px; font-weight:700; color:${mutedCol}; display:flex; flex-direction:column; gap:2px;">
-          Box #
-          <input type="text" id="sfq-box" placeholder="e.g. 1, 2, 3..." style="padding:8px 9px; border-radius:8px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:${textCol}; font-size:13.5px; font-weight:700;" />
-        </label>
-        ${existingBoxes.length ? `
-          <div class="mc-hide-scrollbar" style="display:flex; flex-wrap:nowrap; overflow-x:auto; gap:4px; margin-top:5px;">
-            ${existingBoxes.map((b) => `<button type="button" class="sfq-box-pick" data-box="${mcEsc(b)}" style="flex-shrink:0; border:1px solid #f59e0b; background:${dark ? "rgba(245,158,11,0.18)" : "#fef3c7"}; color:${dark ? "#fcd34d" : "#92400e"}; padding:2.5px 8px; border-radius:999px; font-size:10.5px; font-weight:800; cursor:pointer; white-space:nowrap;">#${mcEsc(b)}</button>`).join("")}
-          </div>` : ""}
+      </div>
       </div>
 
-      <div style="display:flex; gap:7px;">
+      <div style="display:flex; gap:7px; padding:10px 14px max(12px, env(safe-area-inset-bottom)); border-top:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; flex-shrink:0;">
         <button type="button" id="sfq-save-next-btn" style="flex:1; min-height:42px; padding:10px 8px; border-radius:10px; border:1.5px solid #0f766e; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; font-weight:800; font-size:12.5px; cursor:pointer; white-space:nowrap;">Save &amp; Add Next</button>
         <button type="button" id="sfq-save-btn" style="flex:1.4; min-height:42px; padding:10px; border-radius:10px; border:none; background:#0f766e; color:#fff; font-weight:800; font-size:13.5px; cursor:pointer;">Save Folder</button>
       </div>
@@ -3200,23 +3245,143 @@ window.mcOpenShopFolderQuickAddModal = function () {
   const sfqBuyInp = document.getElementById("sfq-buy");
   const sfqSellInp = document.getElementById("sfq-sell");
   const sfqBoxInp = document.getElementById("sfq-box");
+  const sfqBoxSelect = document.getElementById("sfq-box-select");
+  const sfqModeToggle = document.getElementById("sfq-box-mode-toggle");
+  const sfqModeNewBtn = document.getElementById("sfq-mode-new-btn");
+  const sfqModeExistingBtn = document.getElementById("sfq-mode-existing-btn");
+  const sfqNewBoxPanel = document.getElementById("sfq-new-box-panel");
+  const sfqExistingBoxPanel = document.getElementById("sfq-existing-box-panel");
+  const sfqBoxDupWarn = document.getElementById("sfq-box-dup-warn");
+  const sfqExistingPreview = document.getElementById("sfq-existing-preview");
   const sfqSaveBtn = document.getElementById("sfq-save-btn");
   const sfqSaveNextBtn = document.getElementById("sfq-save-next-btn");
+
+  const getActiveBoxVal = () => (boxMode === "existing" ? (sfqBoxSelect.value || "").trim() : sfqBoxInp.value.trim());
+
+  const rebuildBoxStateFromInventory = () => {
+    boxCounts.clear();
+    boxItemsMap.clear();
+    const freshFolders = (Array.isArray(window.inventory) ? window.inventory : []).filter(
+      (it) => it && typeof window.mcGetItemSectionBucket === "function" && window.mcGetItemSectionBucket(it) === "folders"
+    );
+    freshFolders.forEach((it) => {
+      const b = String(it.box_serial || "").trim();
+      if (!b) return;
+      boxCounts.set(b, (boxCounts.get(b) || 0) + 1);
+      if (!boxItemsMap.has(b)) boxItemsMap.set(b, []);
+      boxItemsMap.get(b).push(String(it.name || "").trim());
+    });
+    existingBoxes = sortBoxes(Array.from(boxCounts.keys()));
+    if (sfqModeToggle) sfqModeToggle.style.display = existingBoxes.length ? "grid" : "none";
+    const curSel = sfqBoxSelect.value || selectedExistingBox;
+    sfqBoxSelect.innerHTML = `<option value="">Select existing box…</option>` + existingBoxes.map((b) => {
+      const cnt = boxCounts.get(b) || 0;
+      return `<option value="${mcEsc(b)}"${curSel === b ? " selected" : ""}>Box #${mcEsc(b)} (${cnt} card${cnt === 1 ? "" : "s"})</option>`;
+    }).join("");
+    sfqBoxInp.placeholder = `Box # (optional, next free: ${getNextFreeBox()})`;
+  };
 
   const syncAlertPresetChips = () => {
     const val = Number(sfqAlertInp.value);
     modal.querySelectorAll(".sfq-alert-preset").forEach((b) => {
       const act = Number(b.dataset.val) === val;
-      b.style.background = act ? "#0f766e" : (dark ? "#0f172a" : "#fff");
+      b.style.background = act ? "#0f766e" : fieldBg;
       b.style.color = act ? "#fff" : textCol;
       b.style.borderColor = act ? "#0f766e" : borderCol;
     });
   };
+  const syncBoxSelectionUI = () => {
+    const isExisting = boxMode === "existing" && existingBoxes.length > 0;
+    if (sfqModeNewBtn && sfqModeExistingBtn) {
+      sfqModeNewBtn.style.background = !isExisting ? (dark ? "#1e293b" : "#fff") : "transparent";
+      sfqModeNewBtn.style.color = !isExisting ? textCol : mutedCol;
+      sfqModeNewBtn.style.boxShadow = !isExisting ? "0 1px 2px rgba(15,23,42,0.12)" : "none";
+      sfqModeExistingBtn.style.background = isExisting ? "#0f766e" : "transparent";
+      sfqModeExistingBtn.style.color = isExisting ? "#fff" : mutedCol;
+      sfqModeExistingBtn.style.boxShadow = isExisting ? "0 1px 2px rgba(15,118,110,0.28)" : "none";
+    }
+    sfqNewBoxPanel.style.display = isExisting ? "none" : "block";
+    sfqExistingBoxPanel.style.display = isExisting ? "block" : "none";
+
+    if (!isExisting) {
+      const typed = sfqBoxInp.value.trim();
+      const dupKey = findExistingBoxKey(typed);
+      if (dupKey) {
+        const cnt = boxCounts.get(dupKey) || 0;
+        sfqBoxDupWarn.style.display = "flex";
+        sfqBoxDupWarn.innerHTML = `<span>Box #${mcEsc(dupKey)} already exists (${cnt} card${cnt === 1 ? "" : "s"}).</span><button type="button" id="sfq-switch-dup-btn" style="border:none; border-radius:6px; background:#0f766e; color:#fff; padding:4px 8px; font-size:10.5px; font-weight:800; cursor:pointer; white-space:nowrap;">Use Box #${mcEsc(dupKey)}</button>`;
+        const swBtn = document.getElementById("sfq-switch-dup-btn");
+        if (swBtn) {
+          swBtn.onclick = () => {
+            boxMode = "existing";
+            selectedExistingBox = dupKey;
+            sfqBoxSelect.value = dupKey;
+            sfqBoxInp.value = "";
+            syncBoxSelectionUI();
+          };
+        }
+      } else {
+        sfqBoxDupWarn.style.display = "none";
+        sfqBoxDupWarn.innerHTML = "";
+      }
+    } else {
+      sfqBoxDupWarn.style.display = "none";
+      const sel = (sfqBoxSelect.value || "").trim();
+      selectedExistingBox = sel;
+      const items = sel ? (boxItemsMap.get(sel) || []).filter(Boolean) : [];
+      if (items.length) {
+        const preview = items.slice(0, 3).join(", ") + (items.length > 3 ? ` +${items.length - 3} more` : "");
+        sfqExistingPreview.textContent = `Inside #${sel}: ${preview}`;
+        sfqExistingPreview.title = items.join(", ");
+        sfqExistingPreview.style.display = "block";
+      } else {
+        sfqExistingPreview.style.display = "none";
+        sfqExistingPreview.textContent = "";
+      }
+    }
+  };
+  const syncEmptyBtnUI = () => {
+    const isZero = Math.max(0, parseInt(sfqQtyInp.value, 10) || 0) === 0;
+    const eb = document.getElementById("sfq-empty-card-btn");
+    if (eb) {
+      eb.style.background = isZero ? "#f59e0b" : (dark ? "rgba(245,158,11,0.14)" : "#fffbeb");
+      eb.style.color = isZero ? "#111827" : (dark ? "#fcd34d" : "#92400e");
+      eb.textContent = isZero ? "✓ Empty (0 pcs)" : "Empty (0 pcs)";
+    }
+    sfqSaveBtn.textContent = isZero ? "Save Empty Card" : "Save Folder";
+  };
+
+  if (sfqModeNewBtn) {
+    sfqModeNewBtn.onclick = () => {
+      boxMode = "new";
+      syncBoxSelectionUI();
+    };
+  }
+  if (sfqModeExistingBtn) {
+    sfqModeExistingBtn.onclick = () => {
+      boxMode = "existing";
+      syncBoxSelectionUI();
+    };
+  }
+  sfqBoxSelect.addEventListener("change", syncBoxSelectionUI);
+
   document.getElementById("sfq-qty-dec").onclick = () => {
-    sfqQtyInp.value = String(Math.max(1, (parseInt(sfqQtyInp.value, 10) || 1) - 1));
+    sfqQtyInp.value = String(Math.max(0, (parseInt(sfqQtyInp.value, 10) || 0) - 1));
+    syncEmptyBtnUI();
   };
   document.getElementById("sfq-qty-inc").onclick = () => {
     sfqQtyInp.value = String((parseInt(sfqQtyInp.value, 10) || 0) + 1);
+    syncEmptyBtnUI();
+  };
+  sfqQtyInp.addEventListener("input", syncEmptyBtnUI);
+  document.getElementById("sfq-empty-card-btn").onclick = () => {
+    sfqQtyInp.value = "0";
+    syncEmptyBtnUI();
+    const curBox = getActiveBoxVal();
+    if (!sfqTitleInp.value.trim() && curBox) {
+      sfqTitleInp.value = `Box #${curBox} Slot`;
+      if (!sfqModelsManual) sfqModelsInp.value = "";
+    }
   };
   document.getElementById("sfq-alert-dec").onclick = () => {
     sfqAlertInp.value = String(Math.max(0, (parseInt(sfqAlertInp.value, 10) || 0) - 1));
@@ -3230,9 +3395,9 @@ window.mcOpenShopFolderQuickAddModal = function () {
   modal.querySelectorAll(".sfq-alert-preset").forEach((b) => {
     b.onclick = () => { sfqAlertInp.value = b.dataset.val; syncAlertPresetChips(); };
   });
-  modal.querySelectorAll(".sfq-box-pick").forEach((b) => {
-    b.onclick = () => { sfqBoxInp.value = b.dataset.box || ""; };
-  });
+  sfqBoxInp.addEventListener("input", syncBoxSelectionUI);
+  syncBoxSelectionUI();
+  syncEmptyBtnUI();
 
   let selectedQual = defaultQual;
   const setActiveBrandChip = (name) => {
@@ -3286,7 +3451,7 @@ window.mcOpenShopFolderQuickAddModal = function () {
     rec.lang = localStorage.getItem("mc_voice_lang_v1") || "en-IN";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
-    window.mcShowToast?.('🎤 Say e.g. "Vivo Y20 Incell qty 5 box 12 buy 650 sell 950"');
+    window.mcShowToast?.('Say e.g. "Vivo Y20 Incell qty 5 box 12 buy 650 sell 950"');
     rec.onresult = (ev) => {
       const raw = String(ev.results?.[0]?.[0]?.transcript || "").trim();
       if (!raw) return;
@@ -3303,16 +3468,30 @@ window.mcOpenShopFolderQuickAddModal = function () {
         if (rx.test(rem)) { setActiveQualChip(q); rem = rem.replace(rx, " "); break; }
       }
       const qtyM = rem.match(/(?:qty|quantity|pcs|piece|pieces|stock)\s*(\d+)/i);
-      if (qtyM) { sfqQtyInp.value = qtyM[1]; rem = rem.replace(qtyM[0], " "); }
+      if (qtyM) { sfqQtyInp.value = qtyM[1]; rem = rem.replace(qtyM[0], " "); syncEmptyBtnUI(); }
       const boxM = rem.match(/(?:box|bin|rack|serial|no\.?|number)\s*([a-z0-9\-]+)/i);
-      if (boxM) { sfqBoxInp.value = boxM[1]; rem = rem.replace(boxM[0], " "); }
+      if (boxM) {
+        const spokeBox = boxM[1];
+        const matchKey = findExistingBoxKey(spokeBox);
+        if (matchKey) {
+          boxMode = "existing";
+          selectedExistingBox = matchKey;
+          sfqBoxSelect.value = matchKey;
+          sfqBoxInp.value = "";
+        } else {
+          boxMode = "new";
+          sfqBoxInp.value = spokeBox;
+        }
+        syncBoxSelectionUI();
+        rem = rem.replace(boxM[0], " ");
+      }
       const buyM = rem.match(/(?:buy|cost|purchase|rate)\s*(?:rs\.?|₹)?\s*(\d[\d,]*)/i);
       if (buyM) { sfqBuyInp.value = buyM[1].replace(/,/g, ""); rem = rem.replace(buyM[0], " "); }
       const sellM = rem.match(/(?:sell|sale|mrp|price)\s*(?:rs\.?|₹)?\s*(\d[\d,]*)/i);
       if (sellM) { sfqSellInp.value = sellM[1].replace(/,/g, ""); rem = rem.replace(sellM[0], " "); }
       const titleClean = rem.replace(/\b(folder|display|for|and|rs|rupees|with|in|at|of)\b/gi, " ").replace(/\s{2,}/g, " ").trim();
       if (titleClean) { sfqTitleInp.value = titleClean; if (!sfqModelsManual) sfqModelsInp.value = mcDeriveCommaModelsFromFolderName(titleClean); }
-      window.mcShowToast?.(`✅ Filled from voice: "${raw}"`);
+      window.mcShowToast?.(`Filled from voice: "${raw}"`);
     };
     rec.onerror = () => window.mcShowToast?.("Could not hear clearly. Please try again.", true);
     try { rec.start(); } catch {}
@@ -3341,6 +3520,21 @@ window.mcOpenShopFolderQuickAddModal = function () {
   const runSave = async (keepOpen) => {
     const title = sfqTitleInp.value.trim();
     if (!title) { window.mcShowToast?.("Enter Folder Name first.", true); sfqTitleInp.focus(); return; }
+    const boxVal = getActiveBoxVal();
+    if (boxMode === "new" && boxVal) {
+      const dupKey = findExistingBoxKey(boxVal);
+      if (dupKey) {
+        syncBoxSelectionUI();
+        window.mcShowToast?.(`Box #${dupKey} already exists. Switch to Existing Box to add inside it.`, true);
+        return;
+      }
+    }
+    if (boxMode === "existing" && existingBoxes.length && !boxVal) {
+      window.mcShowToast?.("Select an existing box or switch to New Box.", true);
+      sfqBoxSelect.focus();
+      return;
+    }
+
     sfqSaveBtn.disabled = true;
     sfqSaveNextBtn.disabled = true;
     sfqSaveBtn.textContent = "Saving...";
@@ -3348,10 +3542,10 @@ window.mcOpenShopFolderQuickAddModal = function () {
     const exactModels = (sfqModelsInp.value.trim() || mcDeriveCommaModelsFromFolderName(title)).split(",").map((s) => s.trim()).filter(Boolean);
     const buyVal = Math.max(0, Number(sfqBuyInp.value) || 0);
     const sellVal = Math.max(0, Number(sfqSellInp.value) || 0);
-    const qtyVal = Math.max(1, Math.round(Number(sfqQtyInp.value) || 1));
+    const parsedQty = parseInt(sfqQtyInp.value, 10);
+    const qtyVal = Number.isFinite(parsedQty) ? Math.max(0, parsedQty) : 0;
     const alertVal = Math.max(0, Math.round(Number(sfqAlertInp.value)));
     const minLimit = Number.isFinite(alertVal) ? alertVal : 2;
-    const boxVal = sfqBoxInp.value.trim();
     const activeQual = selectedQual || "Incell";
     const itemName = `${title} (${activeQual})`;
     const compatStr = exactModels.join(", ") || title;
@@ -3385,7 +3579,7 @@ window.mcOpenShopFolderQuickAddModal = function () {
           window.mcSaveItemMeta(existing?.id || null, itemName, { company: brand });
         }
         if (typeof window.loadInventory === "function") await window.loadInventory();
-        if (typeof window.mcAutoCreateBillFromExternal === "function") {
+        if (qtyVal > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
           await window.mcAutoCreateBillFromExternal({
             type: "purchase",
             partyName: "Shop Folder Entry",
@@ -3396,17 +3590,32 @@ window.mcOpenShopFolderQuickAddModal = function () {
           });
         }
       }
-      window.mcShowToast?.(`✅ Saved "${itemName}" (${qtyVal} pcs, alert ≤ ${minLimit})`);
+      window.mcShowToast?.(
+        qtyVal === 0
+          ? `Saved empty card "${itemName}"${boxVal ? ` in Box #${boxVal}` : ""}`
+          : `Saved "${itemName}" (${qtyVal} pcs${boxVal ? `, Box #${boxVal}` : ""})`
+      );
       if (keepOpen) {
+        rebuildBoxStateFromInventory();
+        if (boxMode === "new" && boxVal) {
+          const createdKey = findExistingBoxKey(boxVal);
+          if (createdKey) {
+            boxMode = "existing";
+            selectedExistingBox = createdKey;
+            sfqBoxSelect.value = createdKey;
+            sfqBoxInp.value = "";
+          }
+        }
         sfqTitleInp.value = "";
         sfqModelsInp.value = "";
         sfqModelsManual = false;
-        sfqQtyInp.value = "1";
+        sfqQtyInp.value = qtyVal === 0 ? "0" : "1";
         sfqBuyInp.value = "";
         sfqSellInp.value = "";
         sfqSaveBtn.disabled = false;
         sfqSaveNextBtn.disabled = false;
-        sfqSaveBtn.textContent = "Save Folder";
+        syncBoxSelectionUI();
+        syncEmptyBtnUI();
         setTimeout(() => sfqTitleInp.focus(), 60);
       } else {
         modal.remove();
@@ -3414,7 +3623,7 @@ window.mcOpenShopFolderQuickAddModal = function () {
     } catch (err) {
       sfqSaveBtn.disabled = false;
       sfqSaveNextBtn.disabled = false;
-      sfqSaveBtn.textContent = "Save Folder";
+      syncEmptyBtnUI();
       window.mcShowToast?.(err?.message || "Could not save folder", true);
     }
   };

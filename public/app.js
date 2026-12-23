@@ -560,12 +560,102 @@ function mcHighlightMatch(rawText, rawQuery) {
 }
 window.mcHighlightMatch = mcHighlightMatch;
 
+function mcOpenBoxPickerModal(sortedBoxes, scopedInventory) {
+  document.getElementById("mc-box-picker-modal")?.remove();
+  const dark = document.body.classList.contains("dark-mode");
+  const activeBox = String(window.mcActiveFolderBoxFilter || "").trim().toLowerCase();
+  const totalFolders = scopedInventory.length;
+  const cardBg = dark ? "#111827" : "#ffffff";
+  const fg = dark ? "#f8fafc" : "#0f172a";
+  const muted = dark ? "#94a3b8" : "#64748b";
+  const border = dark ? "#334155" : "#cbd5e1";
+
+  const overlay = document.createElement("div");
+  overlay.id = "mc-box-picker-modal";
+  overlay.className = "mc-rep-overlay";
+  overlay.innerHTML = `
+    <div class="mc-rep-sheet mc-rep-sheet-tall" role="dialog" aria-modal="true" style="height:min(78dvh, 560px); background:${cardBg}; color:${fg}; border-color:${border};">
+      <div class="mc-rep-list-header" style="border-bottom:1px solid ${border};">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h3 style="margin:0; font-size:17px; font-weight:800;">Select Box #</h3>
+            <div style="font-size:12px; color:${muted}; margin-top:2px;">Tap any box to view or add folders inside it</div>
+          </div>
+          <button type="button" class="mc-rep-x" data-close-bp="1" aria-label="Close" style="background:${dark ? "#1e293b" : "#f1f5f9"}; color:${fg}; border-color:${border};">✕</button>
+        </div>
+        <input id="mc-bp-search" type="text" placeholder="Type box number (e.g. 1, 2, 12)..."
+          style="width:100%; margin-top:10px; padding:9px 12px; border-radius:10px; border:1px solid ${border}; background:${dark ? "#0f172a" : "#f8fafc"}; color:${fg}; font-size:13.5px; box-sizing:border-box;" />
+      </div>
+      <div id="mc-bp-body" class="mc-rep-list-body">
+        <div class="mc-box-grid" id="mc-bp-grid"></div>
+      </div>
+      <div class="mc-rep-actions" style="background:${cardBg};">
+        <button type="button" id="mc-bp-add-new-box" class="mc-rep-btn-pri" style="background:#0f766e;">+ Add Folder / Empty Box Card</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay || e.target.closest("[data-close-bp]")) close();
+  });
+
+  const renderGrid = (q = "") => {
+    const grid = document.getElementById("mc-bp-grid");
+    if (!grid) return;
+    const ql = q.trim().toLowerCase().replace(/^box\s*#?\s*|#/i, "");
+    const list = ql ? sortedBoxes.filter(([name]) => name.toLowerCase().includes(ql)) : sortedBoxes;
+    const tiles = [];
+    if (!ql) {
+      tiles.push(`
+        <button type="button" class="mc-box-tile ${!activeBox ? "active" : ""}" data-pick-box="">
+          <strong>All Boxes</strong>
+          <span>${totalFolders} folder${totalFolders === 1 ? "" : "s"}</span>
+        </button>
+      `);
+    }
+    list.forEach(([boxName, info]) => {
+      const act = activeBox === boxName.toLowerCase();
+      const emptyTxt = info.empty > 0 ? ` · ${info.empty} empty` : "";
+      tiles.push(`
+        <button type="button" class="mc-box-tile ${act ? "active" : ""}" data-pick-box="${mcEscInv(boxName)}">
+          <strong>Box #${mcEscInv(boxName)}</strong>
+          <span>${info.count} card${info.count === 1 ? "" : "s"}${emptyTxt}</span>
+        </button>
+      `);
+    });
+    if (ql && tiles.length === 0) {
+      grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:24px 10px; color:${muted}; font-size:13px;">No Box #${mcEscInv(ql)} yet. Tap below to add it!</div>`;
+    } else {
+      grid.innerHTML = tiles.join("");
+    }
+    grid.querySelectorAll("[data-pick-box]").forEach((btn) => {
+      btn.onclick = () => {
+        window.mcActiveFolderBoxFilter = btn.dataset.pickBox || "";
+        close();
+        renderTable();
+      };
+    });
+  };
+
+  renderGrid("");
+  document.getElementById("mc-bp-search").addEventListener("input", (e) => renderGrid(e.target.value));
+  document.getElementById("mc-bp-add-new-box").onclick = () => {
+    const typed = (document.getElementById("mc-bp-search").value || "").trim().replace(/^box\s*#?\s*|#/i, "");
+    close();
+    if (typeof window.mcOpenShopFolderQuickAddModal === "function") {
+      window.mcOpenShopFolderQuickAddModal(typed || window.mcActiveFolderBoxFilter || "");
+    }
+  };
+}
+window.mcOpenBoxPickerModal = mcOpenBoxPickerModal;
+
 function mcRenderFolderBoxFilterBar(scopedInventory, sectionScope) {
   const controls = document.querySelector("#view-inventory .mc-inventory-card .table-controls");
   if (!controls || !controls.parentNode) return;
-  let bar = document.getElementById("mc-folder-box-bar");
+  let wrap = document.getElementById("mc-folder-box-bar-wrap");
   if (sectionScope !== "folders") {
-    if (bar) bar.style.display = "none";
+    if (wrap) wrap.style.display = "none";
     window.mcActiveFolderBoxFilter = "";
     return;
   }
@@ -573,37 +663,77 @@ function mcRenderFolderBoxFilterBar(scopedInventory, sectionScope) {
   scopedInventory.forEach((item) => {
     const b = String(item.box_serial || "").trim();
     if (!b) return;
-    counts.set(b, (counts.get(b) || 0) + 1);
+    const cur = counts.get(b) || { count: 0, empty: 0 };
+    cur.count += 1;
+    if (Number(item.stock || 0) === 0) cur.empty += 1;
+    counts.set(b, cur);
   });
   if (counts.size === 0) {
-    if (bar) bar.style.display = "none";
+    if (wrap) wrap.style.display = "none";
     return;
   }
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "mc-folder-box-bar";
-    bar.className = "mc-box-filter-bar";
-    controls.parentNode.insertBefore(bar, controls.nextSibling);
+  if (!wrap) {
+    wrap = document.createElement("div");
+    wrap.id = "mc-folder-box-bar-wrap";
+    controls.parentNode.insertBefore(wrap, controls.nextSibling);
   }
-  bar.style.display = "flex";
-  const activeBox = String(window.mcActiveFolderBoxFilter || "").trim().toLowerCase();
+  wrap.style.display = "block";
+  const activeBox = String(window.mcActiveFolderBoxFilter || "").trim();
+  const activeLow = activeBox.toLowerCase();
   const sorted = Array.from(counts.entries()).sort((a, b) => {
     const na = parseFloat(a[0]);
     const nb = parseFloat(b[0]);
     if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
     return a[0].localeCompare(b[0]);
   });
-  bar.innerHTML = [
-    `<button type="button" class="mc-box-chip ${!activeBox ? "active" : ""}" data-box="">All Boxes</button>`,
-    ...sorted.map(([boxName, cnt]) => {
-      const act = activeBox === boxName.toLowerCase();
-      return `<button type="button" class="mc-box-chip ${act ? "active" : ""}" data-box="${mcEscInv(boxName)}">Box #${mcEscInv(boxName)}<span class="mc-box-chip-count">(${cnt})</span></button>`;
-    })
-  ].join("");
-  bar.querySelectorAll(".mc-box-chip").forEach((btn) => {
+  const activeInfo = activeBox ? sorted.find(([n]) => n.toLowerCase() === activeLow)?.[1] : null;
+  const pickerLabel = activeBox
+    ? `Box #${mcEscInv(activeBox)}${activeInfo ? ` (${activeInfo.count})` : ""}`
+    : `All Boxes (${sorted.length})`;
+
+  wrap.innerHTML = `
+    <div class="mc-box-picker-row">
+      <button type="button" id="mc-box-picker-trigger" class="mc-box-picker-btn" style="flex:1; min-width:0;">
+        <span style="overflow:hidden; text-overflow:ellipsis;">${pickerLabel}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0;"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      ${
+        activeBox
+          ? `<button type="button" id="mc-box-add-in-cur" class="mc-box-add-in-btn">+ Add in #${mcEscInv(activeBox)}</button>
+             <button type="button" id="mc-box-clear-cur" class="mc-box-clear-btn" aria-label="Show all boxes">✕</button>`
+          : `<button type="button" id="mc-box-view-all-btn" class="mc-box-clear-btn" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700;">Grid</button>`
+      }
+    </div>
+    ${
+      sorted.length <= 8
+        ? `<div class="mc-box-filter-bar" id="mc-folder-box-bar">
+             <button type="button" class="mc-box-chip ${!activeLow ? "active" : ""}" data-box="">All</button>
+             ${sorted
+               .map(([boxName, info]) => {
+                 const act = activeLow === boxName.toLowerCase();
+                 return `<button type="button" class="mc-box-chip ${act ? "active" : ""}" data-box="${mcEscInv(boxName)}">#${mcEscInv(boxName)}<span class="mc-box-chip-count">(${info.count})</span></button>`;
+               })
+               .join("")}
+           </div>`
+        : ""
+    }
+  `;
+
+  document.getElementById("mc-box-picker-trigger").onclick = () => mcOpenBoxPickerModal(sorted, scopedInventory);
+  document.getElementById("mc-box-view-all-btn")?.addEventListener("click", () => mcOpenBoxPickerModal(sorted, scopedInventory));
+  document.getElementById("mc-box-clear-cur")?.addEventListener("click", () => {
+    window.mcActiveFolderBoxFilter = "";
+    renderTable();
+  });
+  document.getElementById("mc-box-add-in-cur")?.addEventListener("click", () => {
+    if (typeof window.mcOpenShopFolderQuickAddModal === "function") {
+      window.mcOpenShopFolderQuickAddModal(activeBox);
+    }
+  });
+  wrap.querySelectorAll(".mc-box-chip").forEach((btn) => {
     btn.onclick = () => {
       const picked = btn.dataset.box || "";
-      window.mcActiveFolderBoxFilter = picked && picked.toLowerCase() === activeBox ? "" : picked;
+      window.mcActiveFolderBoxFilter = picked && picked.toLowerCase() === activeLow ? "" : picked;
       renderTable();
     };
   });
@@ -798,7 +928,7 @@ function renderTable() {
     if (companyText) metaParts.push(`<strong>${mcEscInv(companyText)}</strong>`);
     if (boxText) metaParts.push(isFolderItem ? `<span class="mc-box-highlight mc-box-highlight-sm${isBoxHit ? " mc-box-hit" : ""}">${boxText}</span>` : boxText);
     if (showCategoryText) metaParts.push(mcEscInv(item.category));
-    if (isLow) metaParts.push(`<span class="mc-meta-low">Low stock</span>`);
+    if (isLow) metaParts.push(`<span class="mc-meta-low">${Number(item.stock || 0) === 0 ? "Empty · 0 pcs" : "Low stock"}</span>`);
     if (pendingRepQty > 0) metaParts.push(`<span class="mc-meta-rep">Rep: ${pendingRepQty}</span>`);
     const mobileMetaLine = metaParts.length
       ? `<div class="mc-mobile-meta">${metaParts.join(`<span class="mc-meta-sep"> · </span>`)}</div>`
@@ -856,7 +986,7 @@ function renderTable() {
       </td>
       <td class="mc-col-actions">
         <div class="action-group">
-          <button type="button" class="mc-rep-row-btn ${pendingRepQty > 0 ? "has-rep" : ""}" onclick="mcOpenMarkReplacementModal(${item.id})" title="${pendingRepQty > 0 ? `${pendingRepQty} marked for replacement` : "Mark damaged for Delhi replacement"}" aria-label="Mark ${mcEscInv(item.name)} for replacement">
+          <button type="button" class="mc-rep-row-btn ${pendingRepQty > 0 ? "has-rep" : ""}" onclick="event.stopPropagation(); mcOpenMarkReplacementModal(${item.id})" title="${pendingRepQty > 0 ? `${pendingRepQty} marked for replacement` : "Mark damaged for Delhi replacement"}" aria-label="Mark ${mcEscInv(item.name)} for replacement">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
           </button>
           <button type="button" class="edit-btn" onclick="editItem(${item.id})" title="Edit item" aria-label="Edit ${mcEscInv(item.name)}">${MC_ICON_EDIT}</button>

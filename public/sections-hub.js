@@ -501,6 +501,7 @@
   // 1. HARDWARE / BROWSER BACK BUTTON GUARD
   // =========================================================
   const MODAL_CLOSERS = [
+    "#mc-box-picker-modal",
     "#mc-rep-confirm-done",
     "#mc-mark-replace-modal",
     "#mc-replacement-list-modal",
@@ -1447,7 +1448,7 @@
     const curYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
     modal.innerHTML = `
-      <div class="mc-sheet-card" role="dialog" aria-modal="true" style="max-width:480px; max-height:92vh; overflow-y:auto;">
+      <div class="mc-sheet-card" role="dialog" aria-modal="true">
         <div class="mc-sheet-head">
           <div style="min-width:0;">
             <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:#0f766e; margin-bottom:2px;">
@@ -1459,7 +1460,7 @@
               ${defaultRate > 0 ? ` · Sell: <strong>${fmtInr(defaultRate)}</strong>` : ""}
               ${canSeeBuy && buyPrice > 0 ? ` · Buy: <strong>${fmtInr(buyPrice)}</strong>` : ""}
             </p>
-            ${item.compatible_models ? `<div style="font-size:14px; font-weight:700; color:var(--text); margin-top:4px;">Fits: ${esc(item.compatible_models)}</div>` : ""}
+            ${item.compatible_models ? `<div style="font-size:13px; font-weight:700; color:var(--text); margin-top:3px;">Fits: ${esc(item.compatible_models)}</div>` : ""}
           </div>
           <div style="display:flex; gap:6px; flex-shrink:0;">
             <button type="button" id="mc-qs-edit-item" title="Edit Item" style="border:1px solid var(--border-subtle); background:var(--input-bg); color:var(--text); padding:0 10px; height:34px; border-radius:9px; font-size:12.5px; font-weight:700; cursor:pointer;">Edit</button>
@@ -1468,6 +1469,7 @@
         </div>
 
         <form id="mc-quick-sell-form" class="mc-sheet-form">
+          <div class="mc-qs-scroll-body">
           <!-- BUYER TYPE TOGGLE: REGULAR CUSTOMER vs FIXED SALER -->
           <div>
             <div style="font-size:11.5px; font-weight:700; color:var(--muted); margin-bottom:5px;">Selling to:</div>
@@ -1599,6 +1601,7 @@
           <div id="mc-qs-summary" style="font-size:13px; padding:10px 12px; border-radius:11px; background:${dark ? "#0f172a" : "#f0fdfa"}; border:1px solid ${dark ? "#1e293b" : "#99f6e4"}; color:${dark ? "#e2e8f0" : "#115e59"}; font-weight:600;"></div>
 
           <div id="mc-qs-err" class="mc-sheet-err" style="display:none;"></div>
+          </div>
 
           <div class="mc-sheet-actions">
             <button type="button" class="mc-btn-secondary" id="mc-qs-cancel">Cancel</button>
@@ -1606,7 +1609,7 @@
           </div>
         </form>
 
-        <div id="mc-qs-done" style="display:none; flex-direction:column; gap:10px;"></div>
+        <div id="mc-qs-done" style="display:none; flex-direction:column; gap:10px; padding:16px; overflow-y:auto;"></div>
       </div>
     `;
 

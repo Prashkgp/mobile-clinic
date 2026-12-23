@@ -188,10 +188,10 @@
       reminder.style.display = "none";
     }
 
-    // 3) Inline subtle toolbar pill right beside search bar in Shop Inventory / Folders / Parts
+    // 3) Put compact Replace button in the header row (keeps search bar wide & untruncated on phones!)
     const invCard = document.querySelector("#view-inventory .mc-inventory-card");
-    const controls = invCard?.querySelector(".table-controls");
-    if (controls) {
+    const headRow = invCard?.querySelector(".mc-inv-head-row") || invCard?.querySelector(".section-header");
+    if (headRow) {
       let repBtn = document.getElementById("mc-inv-rep-quick-btn");
       if (!repBtn) {
         repBtn = document.createElement("button");
@@ -199,12 +199,20 @@
         repBtn.type = "button";
         repBtn.className = "mc-inv-rep-quick-btn";
         repBtn.onclick = () => openReplacementListModal();
-        controls.appendChild(repBtn);
+      }
+      const addFolderBtn = document.getElementById("mc-folders-quick-add-btn");
+      if (addFolderBtn && addFolderBtn.parentElement === headRow) {
+        headRow.insertBefore(repBtn, addFolderBtn);
+      } else if (repBtn.parentElement !== headRow) {
+        headRow.appendChild(repBtn);
       }
       repBtn.classList.toggle("has-pending", qty > 0);
+      repBtn.style.height = "36px";
+      repBtn.style.fontSize = "12px";
+      repBtn.style.padding = "0 10px";
       repBtn.title = "Open Delhi Replacement List";
       repBtn.innerHTML = `
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
         <span>Replace${qty > 0 ? ` (${qty})` : ""}</span>
       `;
     }
@@ -299,79 +307,81 @@
         </div>
 
         <form id="mc-mr-form" class="mc-rep-form">
-          <div class="mc-rep-field">
-            <label style="color:${muted};">Item / Folder Name *</label>
-            <input id="mc-mr-name" type="text" required placeholder="e.g. Vivo Y20 (Incell)" value="${esc(existingEntry?.itemName || stockItem?.name || "")}"
-              style="background:${inputBg}; color:${fg}; border-color:${border};" />
-          </div>
-
-          <div class="mc-rep-row-2">
+          <div class="mc-rep-scroll-body">
             <div class="mc-rep-field">
-              <label style="color:${muted};">Category</label>
-              <select id="mc-mr-cat" style="background:${inputBg}; color:${fg}; border-color:${border};">
-                ${["Folder", "Body Panel", "Battery", "Cables", "Headphones", "Mobile Phones", "Accessories"]
-                  .map((c) => {
-                    const sel = (existingEntry?.category || stockItem?.category || "Folder") === c ? "selected" : "";
-                    return `<option value="${esc(c)}" ${sel}>${esc(c)}</option>`;
-                  })
-                  .join("")}
-              </select>
-            </div>
-            <div class="mc-rep-field">
-              <label style="color:${muted};">Box #</label>
-              <input id="mc-mr-box" type="text" placeholder="Optional" value="${esc(existingEntry?.box || stockItem?.box_serial || "")}"
+              <label style="color:${muted};">Item / Folder Name *</label>
+              <input id="mc-mr-name" type="text" required placeholder="e.g. Vivo Y20 (Incell)" value="${esc(existingEntry?.itemName || stockItem?.name || "")}"
                 style="background:${inputBg}; color:${fg}; border-color:${border};" />
             </div>
-          </div>
 
-          <div class="mc-rep-field">
-            <label style="color:${muted};">Damaged Qty</label>
-            <div class="mc-sfq-stepper" style="max-width:160px;">
-              <button type="button" id="mc-mr-qty-minus" aria-label="Decrease">−</button>
-              <input id="mc-mr-qty" type="number" min="1" max="999" value="${Number(existingEntry?.qty || 1)}" inputmode="numeric" />
-              <button type="button" id="mc-mr-qty-plus" aria-label="Increase">+</button>
+            <div class="mc-rep-row-2">
+              <div class="mc-rep-field">
+                <label style="color:${muted};">Category</label>
+                <select id="mc-mr-cat" style="background:${inputBg}; color:${fg}; border-color:${border};">
+                  ${["Folder", "Body Panel", "Battery", "Cables", "Headphones", "Mobile Phones", "Accessories"]
+                    .map((c) => {
+                      const sel = (existingEntry?.category || stockItem?.category || "Folder") === c ? "selected" : "";
+                      return `<option value="${esc(c)}" ${sel}>${esc(c)}</option>`;
+                    })
+                    .join("")}
+                </select>
+              </div>
+              <div class="mc-rep-field">
+                <label style="color:${muted};">Box #</label>
+                <input id="mc-mr-box" type="text" placeholder="Optional" value="${esc(existingEntry?.box || stockItem?.box_serial || "")}"
+                  style="background:${inputBg}; color:${fg}; border-color:${border};" />
+              </div>
             </div>
-          </div>
 
-          <div class="mc-rep-field">
-            <label style="color:${muted};">Issue / Reason</label>
-            <div class="mc-rep-chips mc-hide-scrollbar" id="mc-mr-reason-chips">
-              ${REP_REASONS.map(
-                (r) => `<button type="button" class="mc-rep-chip ${selectedReason === r ? "active" : ""}" data-reason="${esc(r)}">${esc(r)}</button>`
-              ).join("")}
+            <div class="mc-rep-field">
+              <label style="color:${muted};">Damaged Qty</label>
+              <div class="mc-sfq-stepper" style="max-width:160px;">
+                <button type="button" id="mc-mr-qty-minus" aria-label="Decrease">−</button>
+                <input id="mc-mr-qty" type="number" min="1" max="999" value="${Number(existingEntry?.qty || 1)}" inputmode="numeric" />
+                <button type="button" id="mc-mr-qty-plus" aria-label="Increase">+</button>
+              </div>
             </div>
-          </div>
 
-          <div class="mc-rep-field">
-            <label style="color:${muted};">Delhi Shop / Supplier</label>
-            <div class="mc-rep-chips mc-hide-scrollbar" id="mc-mr-sup-chips" style="margin-bottom:6px;">
-              ${suppliers
-                .map(
-                  (s) => `<button type="button" class="mc-rep-chip ${selectedSupplier.toLowerCase() === s.toLowerCase() ? "active" : ""}" data-sup="${esc(s)}">${esc(s)}</button>`
-                )
-                .join("")}
+            <div class="mc-rep-field">
+              <label style="color:${muted};">Issue / Reason</label>
+              <div class="mc-rep-chips" id="mc-mr-reason-chips">
+                ${REP_REASONS.map(
+                  (r) => `<button type="button" class="mc-rep-chip ${selectedReason === r ? "active" : ""}" data-reason="${esc(r)}">${esc(r)}</button>`
+                ).join("")}
+              </div>
             </div>
-            <input id="mc-mr-sup" type="text" placeholder="Type or pick supplier (e.g. Pink Box, KLP)" value="${esc(selectedSupplier)}"
-              style="background:${inputBg}; color:${fg}; border-color:${border};" />
+
+            <div class="mc-rep-field">
+              <label style="color:${muted};">Delhi Shop / Supplier</label>
+              <div class="mc-rep-chips" id="mc-mr-sup-chips" style="margin-bottom:6px;">
+                ${suppliers
+                  .map(
+                    (s) => `<button type="button" class="mc-rep-chip ${selectedSupplier.toLowerCase() === s.toLowerCase() ? "active" : ""}" data-sup="${esc(s)}">${esc(s)}</button>`
+                  )
+                  .join("")}
+              </div>
+              <input id="mc-mr-sup" type="text" placeholder="Type or pick supplier (e.g. Pink Box, KLP)" value="${esc(selectedSupplier)}"
+                style="background:${inputBg}; color:${fg}; border-color:${border};" />
+            </div>
+
+            <div class="mc-rep-field">
+              <label style="color:${muted};">Note (Optional)</label>
+              <input id="mc-mr-note" type="text" placeholder="e.g. Green line on right side, sealed packed" value="${esc(existingEntry?.note || "")}"
+                style="background:${inputBg}; color:${fg}; border-color:${border};" />
+            </div>
+
+            ${
+              !isEditing && stockItem && curStock > 0
+                ? `
+              <label class="mc-rep-check-box" style="background:${dark ? "rgba(245,158,11,0.12)" : "#fffbeb"}; border-color:${dark ? "rgba(245,158,11,0.35)" : "#fde68a"}; color:${dark ? "#fcd34d" : "#92400e"};">
+                <input id="mc-mr-deduct" type="checkbox" checked />
+                <span>Subtract damaged qty from shop stock right now</span>
+              </label>`
+                : ""
+            }
           </div>
 
-          <div class="mc-rep-field">
-            <label style="color:${muted};">Note (Optional)</label>
-            <input id="mc-mr-note" type="text" placeholder="e.g. Green line on right side, sealed packed" value="${esc(existingEntry?.note || "")}"
-              style="background:${inputBg}; color:${fg}; border-color:${border};" />
-          </div>
-
-          ${
-            !isEditing && stockItem && curStock > 0
-              ? `
-            <label class="mc-rep-check-box" style="background:${dark ? "rgba(245,158,11,0.12)" : "#fffbeb"}; border-color:${dark ? "rgba(245,158,11,0.35)" : "#fde68a"}; color:${dark ? "#fcd34d" : "#92400e"};">
-              <input id="mc-mr-deduct" type="checkbox" checked />
-              <span>Subtract damaged qty from shop stock right now</span>
-            </label>`
-              : ""
-          }
-
-          <div class="mc-rep-actions">
+          <div class="mc-rep-actions" style="background:${cardBg};">
             <button type="button" class="mc-rep-btn-sec" data-close-mr="1" style="background:${chipBg}; color:${fg}; border-color:${border};">Cancel</button>
             <button type="submit" class="mc-rep-btn-pri">${isEditing ? "Save Changes" : "Add to Replacement List"}</button>
           </div>
