@@ -1084,6 +1084,7 @@ const ALLOWED_SHOP_LIST_KEYS = new Set([
   'deleted_subs',
   'item_salers',
   'custom_salers',
+  'replacement_list',
 ]);
 
 async function saveSecondHandPhone(item: Record<string, unknown>): Promise<string> {

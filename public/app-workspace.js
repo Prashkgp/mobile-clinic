@@ -1206,6 +1206,7 @@ function openMoreNavigationSheet() {
   const isAdmin = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
   const items = [
     { id: "delhi", title: "Delhi Purchase List", sub: "Low-stock items to buy & PDF", show: perms.delhi !== false },
+    { id: "replace_list", title: "Delhi Replacement List", sub: "Damaged folders & parts to replace", show: true },
     { id: "restock", title: "Add or Restock Item", sub: "Only when not buying from fixed suppliers", show: perms.restock !== false },
     { id: "secondhand", title: "2nd Hand Phones", sub: "Buy/sell records & seller IDs", show: perms.secondhand !== false },
     { id: "admin", title: "Admin Setup", sub: "Link 2 Gmails, staff & app lock", show: isAdmin }
@@ -1248,6 +1249,10 @@ function openMoreNavigationSheet() {
   modal.querySelectorAll(".mc-more-item-btn").forEach((b) => {
     b.onclick = () => {
       close();
+      if (b.dataset.tab === "replace_list") {
+        window.mcOpenReplacementListModal?.();
+        return;
+      }
       window.switchIsolatedWorkspace(b.dataset.tab);
     };
   });

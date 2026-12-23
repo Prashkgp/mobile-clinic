@@ -82,24 +82,264 @@ function buildSampleInventoryItems() {
   ];
 }
 
+// Track in-flight stock/limit updates so a background refresh never reverts a fresh tap
+const mcInFlightMutations = new Map();
+let mcLastInventorySig = "";
+let mcSyncInProgress = false;
+let mcProductsRealtimeChannel = null;
+
+function mcComputeInventorySig(list) {
+  if (!Array.isArray(list)) return "";
+  return list
+    .map(
+      (p) =>
+        `${p.id}|${p.name || ""}|${p.category || ""}|${p.box_serial || ""}|${p.compatible_models || ""}|${p.barcode || ""}|${Number(p.stock || 0)}|${Number(p.min_limit || 0)}|${Number(p.buy_price || 0)}|${Number(p.sell_price || 0)}`
+    )
+    .join(";;");
+}
+
+function mcMarkInFlight(id) {
+  if (id == null) return;
+  mcInFlightMutations.set(String(id), Date.now());
+}
+
+function mcIsRecentlyMutated(id) {
+  const ts = mcInFlightMutations.get(String(id));
+  if (!ts) return false;
+  if (Date.now() - ts > 6000) {
+    mcInFlightMutations.delete(String(id));
+    return false;
+  }
+  return true;
+}
+
+function mcShouldPauseAutoRender() {
+  // Never yank focus while user is actively editing an input inside an open modal
+  if (document.getElementById("mc-edit-item-overlay")) return true;
+  if (document.getElementById("mc-shop-folder-quick-modal")) return true;
+  if (document.getElementById("mc-finder-addstock-modal")) return true;
+  return false;
+}
+
+function mcApplyServerInventoryRows(data, { allowInPlaceOnly = false } = {}) {
+  const prevById = new Map(inventory.map((p) => [String(p.id), p]));
+  const merged = data.map((row) => {
+    const key = String(row.id);
+    if (mcIsRecentlyMutated(key) && prevById.has(key)) {
+      return prevById.get(key);
+    }
+    return row;
+  });
+
+  const nextSig = mcComputeInventorySig(merged);
+  if (nextSig === mcLastInventorySig) return false;
+
+  const sameIds =
+    merged.length === inventory.length &&
+    merged.every((item, idx) => inventory[idx] && String(inventory[idx].id) === String(item.id));
+
+  inventory = merged;
+  window.inventory = inventory;
+  mcLastInventorySig = nextSig;
+
+  if (sameIds && allowInPlaceOnly) {
+    let needsFullRender = false;
+    for (const item of merged) {
+      const prev = prevById.get(String(item.id));
+      if (!prev) {
+        needsFullRender = true;
+        break;
+      }
+      const structuralChanged =
+        prev.name !== item.name ||
+        prev.category !== item.category ||
+        (prev.box_serial || "") !== (item.box_serial || "") ||
+        (prev.compatible_models || "") !== (item.compatible_models || "") ||
+        Number(prev.buy_price || 0) !== Number(item.buy_price || 0) ||
+        Number(prev.sell_price || 0) !== Number(item.sell_price || 0);
+      if (structuralChanged) {
+        needsFullRender = true;
+        break;
+      }
+      if (Number(prev.stock) !== Number(item.stock) || Number(prev.min_limit) !== Number(item.min_limit)) {
+        const patched = document.querySelector(`#inventory-list tr.mc-inv-row[data-item-id="${item.id}"]`);
+        if (patched) mcPatchInventoryRowInPlace(item);
+        else if (currentFilter === "delhi") needsFullRender = true;
+      }
+    }
+    if (needsFullRender && !mcShouldPauseAutoRender()) {
+      renderTable();
+    } else if (!needsFullRender) {
+      updateSearchSuggestions();
+      if (typeof window.mcRefreshReplacementIndicators === "function") {
+        window.mcRefreshReplacementIndicators();
+      }
+    }
+  } else if (!mcShouldPauseAutoRender()) {
+    renderTable();
+  }
+  return true;
+}
+
 // 1. FETCH ALL ITEMS FROM SUPABASE CLOUD DATABASE (OR SAMPLE ITEMS WHEN EMPTY)
 async function loadInventory() {
-  inventoryList.innerHTML = `<tr><td colspan="7" style="text-align:center;">⏳ Loading live shop stock...</td></tr>`;
+  const hasRealItems = inventory.length > 0 && inventory.some((it) => !it._isSample && Number(it.id) >= 0);
+  if (!hasRealItems) {
+    inventoryList.innerHTML = `<tr><td colspan="7" style="text-align:center;">⏳ Loading live shop stock...</td></tr>`;
+  }
 
   const { data, error } = await db
     .from("products")
     .select("*")
     .order("id", { ascending: true });
 
-  if (error || !Array.isArray(data) || data.length === 0) {
-    if (error) console.warn("Using sample inventory items:", error.message || error);
+  if (error) {
+    console.warn("Stock sync warning:", error.message || error);
+    // Keep real loaded stock on transient offline/network blips instead of wiping with sample data
+    if (hasRealItems) {
+      renderTable();
+      return;
+    }
     inventory = buildSampleInventoryItems();
+    window.inventory = inventory;
+    mcLastInventorySig = mcComputeInventorySig(inventory);
+    renderTable();
+    return;
+  }
+
+  if (!Array.isArray(data) || data.length === 0) {
+    inventory = buildSampleInventoryItems();
+    window.inventory = inventory;
+    mcLastInventorySig = mcComputeInventorySig(inventory);
     renderTable();
     return;
   }
 
   inventory = data;
+  window.inventory = inventory;
+  mcLastInventorySig = mcComputeInventorySig(inventory);
   renderTable();
+}
+
+// Silent background sync across all phones (no spinner, no flicker, zero DOM work if unchanged)
+async function mcSilentSyncInventory() {
+  if (mcSyncInProgress) return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  if (!window.db) return false;
+  mcSyncInProgress = true;
+  try {
+    const { data, error } = await db
+      .from("products")
+      .select("*")
+      .order("id", { ascending: true });
+    if (error || !Array.isArray(data)) return false;
+    return mcApplyServerInventoryRows(data, { allowInPlaceOnly: true });
+  } catch {
+    return false;
+  } finally {
+    mcSyncInProgress = false;
+  }
+}
+
+// Subscribe to Supabase Realtime postgres_changes on `products` for instant (<500ms) updates
+function mcStartInventoryRealtimeSync() {
+  if (!window.db || typeof db.channel !== "function" || mcProductsRealtimeChannel) return;
+  try {
+    mcProductsRealtimeChannel = db
+      .channel("mc-products-live-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "products" },
+        (payload) => {
+          const ev = payload?.eventType;
+          const rowNew = payload?.new;
+          const rowOld = payload?.old;
+
+          if (ev === "INSERT" && rowNew && rowNew.id != null) {
+            const existsIdx = inventory.findIndex((p) => String(p.id) === String(rowNew.id));
+            if (existsIdx >= 0) inventory[existsIdx] = rowNew;
+            else {
+              // Remove sample placeholder items once a real DB item arrives
+              inventory = inventory.filter((p) => !p._isSample && Number(p.id) >= 0);
+              inventory.push(rowNew);
+            }
+            window.inventory = inventory;
+            mcLastInventorySig = mcComputeInventorySig(inventory);
+            if (!mcShouldPauseAutoRender()) renderTable();
+            return;
+          }
+
+          if (ev === "UPDATE" && rowNew && rowNew.id != null) {
+            const key = String(rowNew.id);
+            if (mcIsRecentlyMutated(key)) return;
+            const idx = inventory.findIndex((p) => String(p.id) === key);
+            if (idx < 0) {
+              void mcSilentSyncInventory();
+              return;
+            }
+            const prev = inventory[idx];
+            inventory[idx] = { ...prev, ...rowNew };
+            window.inventory = inventory;
+            mcLastInventorySig = mcComputeInventorySig(inventory);
+
+            const structuralChanged =
+              prev.name !== rowNew.name ||
+              prev.category !== rowNew.category ||
+              (prev.box_serial || "") !== (rowNew.box_serial || "") ||
+              (prev.compatible_models || "") !== (rowNew.compatible_models || "") ||
+              Number(prev.buy_price || 0) !== Number(rowNew.buy_price || 0) ||
+              Number(prev.sell_price || 0) !== Number(rowNew.sell_price || 0);
+            if (structuralChanged && !mcShouldPauseAutoRender()) {
+              renderTable();
+            } else {
+              const rowEl = document.querySelector(`#inventory-list tr.mc-inv-row[data-item-id="${rowNew.id}"]`);
+              if (rowEl) mcPatchInventoryRowInPlace(inventory[idx]);
+              else if (currentFilter === "delhi" && !mcShouldPauseAutoRender()) renderTable();
+            }
+            return;
+          }
+
+          if (ev === "DELETE" && rowOld && rowOld.id != null) {
+            const delKey = String(rowOld.id);
+            const before = inventory.length;
+            inventory = inventory.filter((p) => String(p.id) !== delKey);
+            if (inventory.length !== before) {
+              window.inventory = inventory;
+              mcLastInventorySig = mcComputeInventorySig(inventory);
+              if (!mcShouldPauseAutoRender()) renderTable();
+            }
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          void mcSilentSyncInventory();
+        }
+      });
+  } catch {
+    mcProductsRealtimeChannel = null;
+  }
+}
+
+// Bulletproof fallback sync: works on every phone even if Realtime publication is off in Supabase
+if (!window.__mcStockAutoSyncBound) {
+  window.__mcStockAutoSyncBound = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      void mcSilentSyncInventory();
+    }
+  });
+  window.addEventListener("focus", () => {
+    void mcSilentSyncInventory();
+  });
+  window.addEventListener("online", () => {
+    void mcSilentSyncInventory();
+  });
+  setInterval(() => {
+    if (document.visibilityState === "visible") {
+      void mcSilentSyncInventory();
+    }
+  }, 8000);
 }
 
 // 2. TOGGLE BETWEEN "NEW ITEM" AND "RESTOCK EXISTING"
@@ -550,11 +790,16 @@ function renderTable() {
       String(item.category).toLowerCase() !== "other" &&
       !(sectionScope === "folders" && isFolderItem);
 
+    const pendingRepQty =
+      typeof window.mcGetPendingReplacementCountForItem === "function"
+        ? window.mcGetPendingReplacementCountForItem(item)
+        : 0;
     const metaParts = [];
     if (companyText) metaParts.push(`<strong>${mcEscInv(companyText)}</strong>`);
     if (boxText) metaParts.push(isFolderItem ? `<span class="mc-box-highlight mc-box-highlight-sm${isBoxHit ? " mc-box-hit" : ""}">${boxText}</span>` : boxText);
     if (showCategoryText) metaParts.push(mcEscInv(item.category));
     if (isLow) metaParts.push(`<span class="mc-meta-low">Low stock</span>`);
+    if (pendingRepQty > 0) metaParts.push(`<span class="mc-meta-rep">Rep: ${pendingRepQty}</span>`);
     const mobileMetaLine = metaParts.length
       ? `<div class="mc-mobile-meta">${metaParts.join(`<span class="mc-meta-sep"> · </span>`)}</div>`
       : "";
@@ -611,6 +856,9 @@ function renderTable() {
       </td>
       <td class="mc-col-actions">
         <div class="action-group">
+          <button type="button" class="mc-rep-row-btn ${pendingRepQty > 0 ? "has-rep" : ""}" onclick="mcOpenMarkReplacementModal(${item.id})" title="${pendingRepQty > 0 ? `${pendingRepQty} marked for replacement` : "Mark damaged for Delhi replacement"}" aria-label="Mark ${mcEscInv(item.name)} for replacement">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </button>
           <button type="button" class="edit-btn" onclick="editItem(${item.id})" title="Edit item" aria-label="Edit ${mcEscInv(item.name)}">${MC_ICON_EDIT}</button>
           <button type="button" class="delete-btn" onclick="deleteItem(${item.id})" title="Remove item" aria-label="Remove ${mcEscInv(item.name)}">${MC_ICON_TRASH}</button>
         </div>
@@ -635,6 +883,11 @@ function renderTable() {
   }
 
   updateSearchSuggestions();
+  if (typeof window.mcRefreshReplacementIndicators === "function") {
+    try {
+      window.mcRefreshReplacementIndicators();
+    } catch {}
+  }
 }
 
 // 7. SAVE A BRAND NEW ITEM / FOLDER TO SUPABASE (Default limit 5, Optional prices)
@@ -909,7 +1162,7 @@ window.mcSyncSaleItemsToStock = async function (billItems) {
 
 // 9. ADJUST STOCK IN SUPABASE (+1, -1, OR BULK RESTOCK)
 async function changeStock(id, amount) {
-  const item = inventory.find((product) => product.id === id);
+  const item = inventory.find((product) => String(product.id) === String(id));
   if (!item) return;
 
   if (item.stock + amount < 0) {
@@ -922,6 +1175,9 @@ async function changeStock(id, amount) {
   const prevStock = Number(item.stock);
   const newStock = prevStock + amount;
   item.stock = newStock;
+  window.inventory = inventory;
+  mcLastInventorySig = mcComputeInventorySig(inventory);
+  mcMarkInFlight(id);
   mcPatchInventoryRowInPlace(item);
 
   if (item._isSample || Number(id) < 0) return;
@@ -932,12 +1188,16 @@ async function changeStock(id, amount) {
     .eq("id", id);
 
   if (error) {
+    mcInFlightMutations.delete(String(id));
     item.stock = prevStock;
+    mcLastInventorySig = mcComputeInventorySig(inventory);
     mcPatchInventoryRowInPlace(item);
     if (typeof window.mcShowToast === "function") {
       window.mcShowToast("Error updating stock: " + error.message, true);
     }
+    return;
   }
+  setTimeout(() => mcInFlightMutations.delete(String(id)), 1500);
 }
 
 // Helper: update a single inventory row in-place with zero table reload / flicker
@@ -1013,6 +1273,9 @@ async function changeLimit(id, amount) {
 
   const newLimit = prevLimit + amount;
   item.min_limit = newLimit;
+  window.inventory = inventory;
+  mcLastInventorySig = mcComputeInventorySig(inventory);
+  mcMarkInFlight(id);
   mcPatchInventoryRowInPlace(item);
 
   if (item._isSample || Number(id) < 0) return;
@@ -1023,12 +1286,16 @@ async function changeLimit(id, amount) {
     .eq("id", id);
 
   if (error) {
+    mcInFlightMutations.delete(String(id));
     item.min_limit = prevLimit;
+    mcLastInventorySig = mcComputeInventorySig(inventory);
     mcPatchInventoryRowInPlace(item);
     if (typeof window.mcShowToast === "function") {
       window.mcShowToast("Error updating alert limit: " + error.message, true);
     }
+    return;
   }
+  setTimeout(() => mcInFlightMutations.delete(String(id)), 1500);
 }
 
 // 11. DELETE AN ITEM FROM SUPABASE
@@ -1257,12 +1524,17 @@ function editItem(id) {
 
 window.editItem = editItem;
 window.editProduct = editItem;
+window.changeStock = changeStock;
+window.changeLimit = changeLimit;
 window.setCategoryFilter = setCategoryFilter;
 window.renderTable = renderTable;
 window.loadInventory = loadInventory;
+window.mcSilentSyncInventory = mcSilentSyncInventory;
+window.mcPatchInventoryRowInPlace = mcPatchInventoryRowInPlace;
 
 mcBindFolderCompatAutofill();
 toggleCategoryFields();
 
-// Start by loading live stock from Supabase!
+// Start by loading live stock from Supabase & subscribing for instant cross-phone sync!
 loadInventory();
+mcStartInventoryRealtimeSync();

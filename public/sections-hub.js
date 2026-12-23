@@ -501,6 +501,9 @@
   // 1. HARDWARE / BROWSER BACK BUTTON GUARD
   // =========================================================
   const MODAL_CLOSERS = [
+    "#mc-rep-confirm-done",
+    "#mc-mark-replace-modal",
+    "#mc-replacement-list-modal",
     "#mc-voice-overlay",
     "#mc-live-imei-scanner",
     "#scanner-modal:not(.hidden)",
@@ -923,6 +926,7 @@
 
       <div class="mc-hub-footer">
         ${p.delhi !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-delhi-btn">Delhi List</button>` : ""}
+        <button type="button" class="mc-hub-util-btn" id="mc-hub-replace-btn">Replace List</button>
         ${p.bills !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-bills-btn">Bills</button>` : ""}
         <button type="button" class="mc-hub-util-btn" id="mc-hub-salers-btn">Manage Salers</button>
         <button type="button" class="mc-hub-util-btn" id="mc-hub-daily-pdf-btn">Daily Party PDF</button>
@@ -945,6 +949,15 @@
       renderSectionDock();
       pushGuardState();
     });
+
+    document.getElementById("mc-hub-replace-btn")?.addEventListener("click", () => {
+      if (typeof window.mcOpenReplacementListModal === "function") {
+        window.mcOpenReplacementListModal();
+      }
+    });
+    if (typeof window.mcRefreshReplacementIndicators === "function") {
+      window.mcRefreshReplacementIndicators();
+    }
 
     document.getElementById("mc-hub-salers-btn")?.addEventListener("click", () => {
       window.mcOpenSalersManager("mobile");
