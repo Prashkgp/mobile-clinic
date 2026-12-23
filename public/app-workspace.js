@@ -2658,18 +2658,24 @@ window.mcAddFolderCardToStock = function (folderId) {
 
     if (typeof window.db !== "undefined" && window.db) {
       const invList = Array.isArray(window.inventory) ? window.inventory : [];
-      const existing = invList.find((it) => String(it.name || "").trim().toLowerCase() === itemName.toLowerCase());
+      const normBox = String(boxVal || "").trim().toLowerCase();
+      const existing = invList.find((it) => {
+        const sameName = String(it.name || "").trim().toLowerCase() === itemName.toLowerCase();
+        const sameBox = String(it.box_serial || "").trim().toLowerCase() === normBox;
+        return sameName && sameBox;
+      });
       if (existing) {
         const nextStock = Number(existing.stock || 0) + qty;
-        await window.db.from("products").update({
+        const { error: upErr } = await window.db.from("products").update({
           stock: nextStock,
           buy_price: buyVal || Number(existing.buy_price || 0),
           sell_price: sellVal || Number(existing.sell_price || 0),
           box_serial: boxVal || existing.box_serial || null,
           compatible_models: compatStr
         }).eq("id", existing.id);
+        if (upErr) throw upErr;
       } else {
-        await window.db.from("products").insert([{
+        const { error: insErr } = await window.db.from("products").insert([{
           name: itemName,
           category: "Folder",
           box_serial: boxVal || null,
@@ -2679,6 +2685,7 @@ window.mcAddFolderCardToStock = function (folderId) {
           buy_price: buyVal,
           sell_price: sellVal
         }]);
+        if (insErr) throw insErr;
       }
       if (typeof window.mcSaveItemMeta === "function") {
         window.mcSaveItemMeta(existing?.id || null, itemName, { company: card.brand || "" });
@@ -3657,9 +3664,15 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
     try {
       if (typeof window.db !== "undefined" && window.db) {
         const invList = Array.isArray(window.inventory) ? window.inventory : [];
-        const existing = invList.find((it) => String(it.name || "").trim().toLowerCase() === itemName.toLowerCase());
+        const normBox = String(boxVal || "").trim().toLowerCase();
+        // Match by BOTH name AND box_serial so empty cards (e.g. Box 12, 15, 17, 18) never overwrite each other
+        const existing = invList.find((it) => {
+          const sameName = String(it.name || "").trim().toLowerCase() === itemName.toLowerCase();
+          const sameBox = String(it.box_serial || "").trim().toLowerCase() === normBox;
+          return sameName && sameBox;
+        });
         if (existing) {
-          await window.db.from("products").update({
+          const { error: upErr } = await window.db.from("products").update({
             stock: Number(existing.stock || 0) + qtyVal,
             min_limit: minLimit,
             buy_price: buyVal || Number(existing.buy_price || 0),
@@ -3667,8 +3680,9 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
             box_serial: boxVal || existing.box_serial || null,
             compatible_models: compatStr
           }).eq("id", existing.id);
+          if (upErr) throw upErr;
         } else {
-          await window.db.from("products").insert([{
+          const { error: insErr } = await window.db.from("products").insert([{
             name: itemName,
             category: "Folder",
             box_serial: boxVal || null,
@@ -3678,6 +3692,7 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
             buy_price: buyVal,
             sell_price: sellVal
           }]);
+          if (insErr) throw insErr;
         }
         if (typeof window.mcSaveItemMeta === "function") {
           window.mcSaveItemMeta(existing?.id || null, itemName, { company: brand });

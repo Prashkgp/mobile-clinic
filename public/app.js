@@ -889,9 +889,13 @@ function renderTable() {
   }
 
   itemsToDisplay.forEach((item) => {
-    const isLow = Number(item.stock) <= Number(item.min_limit);
+    const stockNum = Number(item.stock || 0);
+    const isEmpty = stockNum === 0;
+    const isLow = stockNum <= Number(item.min_limit);
     const row = document.createElement("tr");
-    row.className = isLow
+    row.className = isEmpty
+      ? "mc-inv-row is-empty mc-clickable-stock-row"
+      : isLow
       ? "mc-inv-row low-stock mc-clickable-stock-row"
       : "mc-inv-row in-stock mc-clickable-stock-row";
     row.dataset.itemId = String(item.id);
@@ -928,7 +932,8 @@ function renderTable() {
     if (companyText) metaParts.push(`<strong>${mcEscInv(companyText)}</strong>`);
     if (boxText) metaParts.push(isFolderItem ? `<span class="mc-box-highlight mc-box-highlight-sm${isBoxHit ? " mc-box-hit" : ""}">${boxText}</span>` : boxText);
     if (showCategoryText) metaParts.push(mcEscInv(item.category));
-    if (isLow) metaParts.push(`<span class="mc-meta-low">${Number(item.stock || 0) === 0 ? "Empty · 0 pcs" : "Low stock"}</span>`);
+    if (isEmpty) metaParts.push(`<span class="mc-meta-empty">Empty</span>`);
+    else if (isLow) metaParts.push(`<span class="mc-meta-low">Low</span>`);
     if (pendingRepQty > 0) metaParts.push(`<span class="mc-meta-rep">Rep: ${pendingRepQty}</span>`);
     const mobileMetaLine = metaParts.length
       ? `<div class="mc-mobile-meta">${metaParts.join(`<span class="mc-meta-sep"> · </span>`)}</div>`
@@ -944,7 +949,7 @@ function renderTable() {
     const itemNameHtml = highlightQuery ? mcHighlightMatch(item.name, highlightQuery) : mcEscInv(item.name);
     const compatDisplay =
       isFolderItem && item.compatible_models
-        ? `<div class="compat-list">Fits: ${highlightQuery ? mcHighlightMatch(item.compatible_models, highlightQuery) : mcEscInv(item.compatible_models)}</div>`
+        ? `<div class="compat-list${highlightQuery ? " is-searching" : ""}">Fits: ${highlightQuery ? mcHighlightMatch(item.compatible_models, highlightQuery) : mcEscInv(item.compatible_models)}</div>`
         : "";
 
     // Show "—" cleanly when optional Buy/Sell prices were left blank
@@ -967,8 +972,8 @@ function renderTable() {
         ${compatDisplay}
       </td>
       <td class="mc-col-stock">
-        <span class="mc-stock-num ${isLow ? "is-low" : "is-ok"}">${Number(item.stock)}</span>
-        <span class="mc-stock-unit">pcs</span>
+        <span class="mc-stock-num ${isEmpty ? "is-empty" : isLow ? "is-low" : "is-ok"}">${stockNum}</span>
+        <span class="mc-stock-unit">${isEmpty ? "empty" : "pcs"}</span>
       </td>
       <td class="mc-col-limit">
         <div class="limit-control">
@@ -980,8 +985,8 @@ function renderTable() {
       </td>
       <td class="mc-col-price">${priceDisplay}</td>
       <td class="mc-col-status">
-        <span class="mc-status-text ${isLow ? "is-low" : "is-ok"}">
-          ${isLow ? "Buy in Delhi" : "In stock"}
+        <span class="mc-status-text ${isEmpty ? "is-empty" : isLow ? "is-low" : "is-ok"}">
+          ${isEmpty ? "Empty Box" : isLow ? "Buy in Delhi" : "In stock"}
         </span>
       </td>
       <td class="mc-col-actions">
@@ -1335,25 +1340,32 @@ function mcPatchInventoryRowInPlace(item) {
   if (!item) return;
   const row = document.querySelector(`#inventory-list tr.mc-inv-row[data-item-id="${item.id}"]`);
   if (!row) return;
-  const isLow = Number(item.stock) <= Number(item.min_limit);
-  row.classList.toggle("low-stock", isLow);
-  row.classList.toggle("in-stock", !isLow);
+  const stockNum = Number(item.stock || 0);
+  const isEmpty = stockNum === 0;
+  const isLow = stockNum <= Number(item.min_limit);
+  row.classList.toggle("is-empty", isEmpty);
+  row.classList.toggle("low-stock", !isEmpty && isLow);
+  row.classList.toggle("in-stock", !isEmpty && !isLow);
 
   const stockEl = row.querySelector(".mc-stock-num");
   if (stockEl) {
-    stockEl.textContent = String(Number(item.stock));
-    stockEl.classList.toggle("is-low", isLow);
-    stockEl.classList.toggle("is-ok", !isLow);
+    stockEl.textContent = String(stockNum);
+    stockEl.classList.toggle("is-empty", isEmpty);
+    stockEl.classList.toggle("is-low", !isEmpty && isLow);
+    stockEl.classList.toggle("is-ok", !isEmpty && !isLow);
   }
+  const unitEl = row.querySelector(".mc-stock-unit");
+  if (unitEl) unitEl.textContent = isEmpty ? "empty" : "pcs";
 
   const limitEl = row.querySelector(".mc-limit-val");
   if (limitEl) limitEl.textContent = String(Number(item.min_limit));
 
   const statusEl = row.querySelector(".mc-status-text");
   if (statusEl) {
-    statusEl.classList.toggle("is-low", isLow);
-    statusEl.classList.toggle("is-ok", !isLow);
-    statusEl.textContent = isLow ? "Buy in Delhi" : "In stock";
+    statusEl.classList.toggle("is-empty", isEmpty);
+    statusEl.classList.toggle("is-low", !isEmpty && isLow);
+    statusEl.classList.toggle("is-ok", !isEmpty && !isLow);
+    statusEl.textContent = isEmpty ? "Empty Box" : isLow ? "Buy in Delhi" : "In stock";
   }
 
   const itemCell = row.querySelector(".mc-col-item");

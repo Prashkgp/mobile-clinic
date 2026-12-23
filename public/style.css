@@ -2833,11 +2833,28 @@ body.dark-mode .mc-meta-low {
   color: #f87171;
 }
 
+.mc-meta-empty {
+  color: #b45309;
+  font-weight: 700;
+}
+
+body.dark-mode .mc-meta-empty {
+  color: #fcd34d;
+}
+
 .mc-stock-num {
   font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+
+.mc-stock-num.is-empty {
+  color: #d97706;
+}
+
+body.dark-mode .mc-stock-num.is-empty {
+  color: #fbbf24;
 }
 
 .mc-stock-num.is-low {
@@ -2940,7 +2957,7 @@ body.dark-mode .mc-status-text.is-low {
   #inventory-list {
     display: flex !important;
     flex-direction: column !important;
-    gap: 6px !important;
+    gap: 7px !important;
   }
 
   #inventory-list tr.mc-inv-row {
@@ -2951,33 +2968,50 @@ body.dark-mode .mc-status-text.is-low {
       "price limit limit" !important;
     align-items: center !important;
     column-gap: 8px !important;
-    row-gap: 4px !important;
+    row-gap: 5px !important;
     padding: 9px 11px !important;
     margin-bottom: 0 !important;
-    border-radius: 11px !important;
+    border-radius: 12px !important;
     border: 1px solid var(--border-subtle) !important;
+    border-left: 3.5px solid var(--border-subtle) !important;
     background: var(--card-solid) !important;
     box-shadow: none !important;
   }
 
   #inventory-list tr.mc-inv-row.low-stock {
-    background: #fef2f2 !important;
-    border-color: #fecaca !important;
+    background: var(--card-solid) !important;
+    border-color: var(--border-subtle) !important;
+    border-left-color: #ef4444 !important;
   }
 
   body.dark-mode #inventory-list tr.mc-inv-row.low-stock {
-    background: #231417 !important;
-    border-color: #7f1d1d !important;
+    background: var(--card-solid) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    border-left-color: #f87171 !important;
+  }
+
+  #inventory-list tr.mc-inv-row.is-empty {
+    background: var(--card-solid) !important;
+    border-color: var(--border-subtle) !important;
+    border-left-color: #f59e0b !important;
+  }
+
+  body.dark-mode #inventory-list tr.mc-inv-row.is-empty {
+    background: var(--card-solid) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    border-left-color: #fbbf24 !important;
   }
 
   #inventory-list tr.mc-inv-row.in-stock {
-    background: #f0fdf4 !important;
-    border-color: #bbf7d0 !important;
+    background: var(--card-solid) !important;
+    border-color: var(--border-subtle) !important;
+    border-left-color: #10b981 !important;
   }
 
   body.dark-mode #inventory-list tr.mc-inv-row.in-stock {
-    background: #0d1f18 !important;
-    border-color: #166534 !important;
+    background: var(--card-solid) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    border-left-color: #34d399 !important;
   }
 
   #inventory-list tr.mc-inv-row td {
@@ -3000,7 +3034,7 @@ body.dark-mode .mc-status-text.is-low {
   }
 
   #inventory-list .mc-item-name {
-    font-size: 14.5px !important;
+    font-size: 14px !important;
     font-weight: 700 !important;
     line-height: 1.25 !important;
     color: var(--text) !important;
@@ -3012,8 +3046,8 @@ body.dark-mode .mc-status-text.is-low {
 
   #inventory-list .mc-mobile-meta {
     display: block !important;
-    margin-top: 2px !important;
-    font-size: 12px !important;
+    margin-top: 3px !important;
+    font-size: 11.5px !important;
     font-weight: 500 !important;
     color: var(--muted) !important;
     line-height: 1.25 !important;
@@ -3024,30 +3058,40 @@ body.dark-mode .mc-status-text.is-low {
 
   #inventory-list .compat-list {
     margin-top: 3px !important;
-    font-size: 14px !important;
-    font-weight: 700 !important;
-    color: var(--text) !important;
-    line-height: 1.3 !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    color: var(--muted) !important;
+    line-height: 1.32 !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
     white-space: normal !important;
     word-break: break-word !important;
+  }
+
+  #inventory-list .compat-list.is-searching {
+    display: block !important;
+    -webkit-line-clamp: unset !important;
+    color: var(--text) !important;
   }
 
   #inventory-list td.mc-col-stock {
     grid-area: stock !important;
     text-align: right !important;
-    line-height: 1.1 !important;
+    line-height: 1.05 !important;
     padding-right: 2px !important;
   }
 
   #inventory-list .mc-stock-num {
     display: block !important;
     font-size: 16px !important;
-    font-weight: 700 !important;
+    font-weight: 800 !important;
   }
 
   #inventory-list .mc-stock-unit {
     display: block !important;
-    font-size: 10px !important;
+    font-size: 9.5px !important;
     font-weight: 600 !important;
     color: var(--muted) !important;
   }
@@ -3056,54 +3100,60 @@ body.dark-mode .mc-status-text.is-low {
     grid-area: actions !important;
   }
 
+  #inventory-list .action-group {
+    gap: 4px !important;
+  }
+
+  #inventory-list .mc-rep-row-btn,
   #inventory-list .edit-btn,
   #inventory-list .delete-btn {
-    width: 34px !important;
-    height: 34px !important;
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 8px !important;
   }
 
   #inventory-list td.mc-col-price {
     grid-area: price !important;
-    font-size: 13px !important;
+    font-size: 12px !important;
     font-weight: 600 !important;
-    color: var(--text) !important;
+    color: var(--muted) !important;
     white-space: nowrap !important;
-    padding-top: 6px !important;
-    border-top: 1px solid rgba(148, 163, 184, 0.18) !important;
+    padding-top: 5px !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.14) !important;
   }
 
   #inventory-list td.mc-col-limit {
     grid-area: limit !important;
     display: flex !important;
     justify-content: flex-end !important;
-    padding-top: 6px !important;
-    border-top: 1px solid rgba(148, 163, 184, 0.18) !important;
+    padding-top: 5px !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.14) !important;
   }
 
   #inventory-list .limit-control {
-    padding: 2px 4px 2px 8px !important;
-    gap: 5px !important;
-    border-radius: 8px !important;
+    padding: 1px 3px 1px 7px !important;
+    gap: 4px !important;
+    border-radius: 7px !important;
     background: var(--input-bg) !important;
-    border: 1px solid var(--border-subtle) !important;
+    border: 1px solid rgba(148, 163, 184, 0.22) !important;
   }
 
   #inventory-list .mc-limit-lbl {
     display: inline !important;
-    font-size: 11px !important;
+    font-size: 10.5px !important;
     font-weight: 600 !important;
     color: var(--muted) !important;
     margin-right: 1px !important;
   }
 
   #inventory-list .limit-btn {
-    width: 26px !important;
-    height: 26px !important;
-    font-size: 14px !important;
+    width: 24px !important;
+    height: 24px !important;
+    font-size: 13px !important;
     line-height: 1 !important;
     border-radius: 6px !important;
     background: var(--card-solid) !important;
-    border: 1px solid var(--border-subtle) !important;
+    border: 1px solid rgba(148, 163, 184, 0.22) !important;
   }
 
   #inventory-list tr.mc-inv-empty {
