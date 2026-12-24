@@ -982,6 +982,9 @@ function renderTable() {
     delhiSummary.classList.add("hidden");
   }
 
+  // Mobile Phones Stock Summary Strip (In Stock · Stock Value · Sold ↗ — matching 2nd Hand style)
+  mcRenderMobileSummaryBar(scopedInventory, sectionScope, currentFilter === "delhi");
+
   if (itemsToDisplay.length === 0) {
     const addLabel =
       sectionScope === "mobile"
@@ -1058,6 +1061,12 @@ function renderTable() {
       String(item.category).toLowerCase() !== "other" &&
       !(sectionScope === "folders" && isFolderItem);
 
+    const isMobileItem = mcGetItemSectionBucket(item) === "mobile";
+    const salerInfo = isMobileItem && typeof window.getItemSalerInfo === "function"
+      ? window.getItemSalerInfo(item.name)
+      : null;
+    const salerLabel = salerInfo && salerInfo.saler ? String(salerInfo.saler).trim() : "";
+
     const pendingRepQty =
       typeof window.mcGetPendingReplacementCountForItem === "function"
         ? window.mcGetPendingReplacementCountForItem(item)
@@ -1069,9 +1078,12 @@ function renderTable() {
     if (isEmpty) metaParts.push(`<span class="mc-meta-empty">Empty</span>`);
     else if (isLow) metaParts.push(`<span class="mc-meta-low">Low</span>`);
     if (pendingRepQty > 0) metaParts.push(`<span class="mc-meta-rep">Rep: ${pendingRepQty}</span>`);
-    const mobileMetaLine = metaParts.length
-      ? `<div class="mc-mobile-meta">${metaParts.join(`<span class="mc-meta-sep"> · </span>`)}</div>`
+    const salerLineHtml = isMobileItem
+      ? `<div class="mc-mobile-saler-line" style="font-size:11.5px; font-weight:700; color:${salerLabel ? "#0f766e" : "var(--muted)"}; margin-top:2px;">Saler: ${salerLabel ? mcEscInv(salerLabel) : "Not added"}</div>`
       : "";
+    const mobileMetaLine = (metaParts.length
+      ? `<div class="mc-mobile-meta">${metaParts.join(`<span class="mc-meta-sep"> · </span>`)}</div>`
+      : "") + salerLineHtml;
 
     const categoryDesktop = showCategoryText
       ? `<span class="cat-meta">${companyText ? `${mcEscInv(companyText)} · ` : ""}${mcEscInv(item.category)}</span>`
@@ -1134,24 +1146,11 @@ function renderTable() {
       </td>
     `;
 
-    row.addEventListener("click", async (ev) => {
+    row.addEventListener("click", (ev) => {
       if (ev.target.closest("button, a, input, select, .action-group, .limit-control")) return;
       const isMobileRow = mcGetItemSectionBucket(item) === "mobile";
       if (isMobileRow) {
-        const isAdminUser = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
-        if (!isAdminUser) return;
-        const confirmed =
-          typeof window.mcConfirmAction === "function"
-            ? await window.mcConfirmAction(
-                `Go to Khata / Kist for "${item.name}"?`,
-                "Yes, Open",
-                { title: "Open Khata / Kist", cancelLabel: "No", tone: "primary" }
-              )
-            : true;
-        if (!confirmed) return;
-        if (typeof window.mcOpenMobileKhataSaleForItem === "function") {
-          window.mcOpenMobileKhataSaleForItem(item);
-        }
+        mcOpenMobileDetailsModal(item);
         return;
       }
       if (typeof window.mcCanOpenSellPopup === "function" && !window.mcCanOpenSellPopup()) return;
@@ -1591,6 +1590,12 @@ function mcPatchInventoryRowInPlace(item) {
     const dc = document.getElementById("delhi-count");
     if (dc) dc.textContent = String(delhiItems.length);
   } catch (_) {}
+  try {
+    const scope = window.mcActiveStockSectionScope || "all";
+    if (scope === "mobile" && currentFilter !== "delhi") {
+      mcRenderMobileSummaryBar(inventory.filter((p) => mcGetItemSectionBucket(p) === "mobile"), "mobile", false);
+    }
+  } catch (_) {}
 }
 
 // 10. ADJUST MINIMUM ALERT LIMIT IN SUPABASE (in-place, no full reload)
@@ -1967,6 +1972,247 @@ window.renderTable = renderTable;
 window.loadInventory = loadInventory;
 window.mcSilentSyncInventory = mcSilentSyncInventory;
 window.mcPatchInventoryRowInPlace = mcPatchInventoryRowInPlace;
+
+// =========================================================
+// MOBILE PHONES STOCK SUMMARY BAR, SOLD HISTORY & DETAILS POPUP
+// =========================================================
+function mcGetSoldNewMobileEntries(mobileInventory) {
+  const mobileNames = new Set(
+    (Array.isArray(mobileInventory) ? mobileInventory : []).map((it) =>
+      String(it.name || "").trim().toLowerCase()
+    )
+  );
+  let txList = [];
+  try {
+    const fb = window.mcFirebase?.getState?.();
+    if (fb && Array.isArray(fb.transactions) && fb.transactions.length > 0) {
+      txList = fb.transactions;
+    }
+  } catch (_) {}
+  if (!txList.length) {
+    try {
+      const cached = JSON.parse(localStorage.getItem("mc_bills_transactions_cache_v1") || "[]");
+      if (Array.isArray(cached)) txList = cached;
+    } catch (_) {}
+  }
+
+  const entries = [];
+  txList.forEach((tx) => {
+    if (!tx || tx.type !== "sale") return;
+    const items = Array.isArray(tx.items) ? tx.items : [];
+    items.forEach((li) => {
+      const nm = String(li?.name || "").trim();
+      if (!nm || /\(2nd\s*hand\)/i.test(nm)) return;
+      const low = nm.toLowerCase();
+      const notesLow = String(tx.notes || "").toLowerCase();
+      const isMatch =
+        mobileNames.has(low) ||
+        /\bimei\b/.test(notesLow) ||
+        /\b(redmi|xiaomi|vivo|oppo|realme|samsung|oneplus|iphone|poco|iqoo|motorola|moto|infinix|tecno|nokia|pixel|nothing|narzo|nord)\b/i.test(nm) &&
+        !/\b(folder|display|lcd|incell|oled|amoled|tft|combo|glass|cover|charger|cable|battery|earphone|headphone|neckband|buds|panel|jack|ic|speaker|mic)\b/i.test(nm);
+      if (!isMatch) return;
+      const qty = Math.max(1, Number(li?.qty) || 1);
+      const rate = Number(li?.rate) || Number(tx.totalAmount) || 0;
+      entries.push({
+        id: `${tx.id || tx.billNumber}_${nm}`,
+        itemName: nm,
+        qty,
+        rate,
+        total: qty * rate,
+        partyName: String(tx.partyName || "Customer").trim(),
+        partyPhone: String(tx.partyPhone || "").trim(),
+        txDate: String(tx.txDate || "").trim(),
+        billNumber: String(tx.billNumber || "").trim(),
+        paymentMethod: String(tx.paymentMethod || "").trim()
+      });
+    });
+  });
+
+  // Sort newest date first (supports dd/mm/yyyy)
+  const toIso = (d) => {
+    const m = String(d || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(d || "");
+  };
+  entries.sort((a, b) => toIso(b.txDate).localeCompare(toIso(a.txDate)));
+  const totalSoldQty = entries.reduce((sum, e) => sum + e.qty, 0);
+  return { entries, totalSoldQty };
+}
+
+function mcOpenSoldMobilesModal() {
+  document.getElementById("mc-mob-sold-modal")?.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const borderCol = dark ? "#1f2937" : "#e2e8f0";
+  const subBg = dark ? "#0f172a" : "#f8fafc";
+  const mutedCol = dark ? "#94a3b8" : "#64748b";
+  const mobItems = inventory.filter((p) => mcGetItemSectionBucket(p) === "mobile");
+  const { entries, totalSoldQty } = mcGetSoldNewMobileEntries(mobItems);
+  const totalRev = entries.reduce((s, e) => s + Number(e.total || 0), 0);
+
+  const modal = document.createElement("div");
+  modal.id = "mc-mob-sold-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10110; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:12px;";
+  modal.innerHTML = `
+    <div style="max-width:520px; width:100%; max-height:86vh; display:flex; flex-direction:column; background:${dark ? "#111827" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${borderCol}; border-radius:20px; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
+      <div style="padding:15px 16px 12px; border-bottom:1px solid ${borderCol}; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <h3 style="margin:0; font-size:17px; font-weight:800;">Sold Mobile Phones</h3>
+          <div style="font-size:12px; color:${mutedCol}; margin-top:2px; font-variant-numeric:tabular-nums;">${totalSoldQty} sold · Total: <strong>${formatINR(totalRev)}</strong></div>
+        </div>
+        <button type="button" id="mc-mob-sold-close" style="border:1px solid ${borderCol}; width:34px; height:34px; border-radius:10px; background:${subBg}; color:inherit; font-weight:800; cursor:pointer;">✕</button>
+      </div>
+      <div style="padding:12px 16px 18px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px;">
+        ${
+          entries.length
+            ? entries.map((e) => `
+              <div style="padding:10px 12px; border-radius:12px; border:1px solid ${borderCol}; background:${subBg}; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+                <div style="min-width:0;">
+                  <div style="font-size:13.5px; font-weight:800; word-break:break-word;">${mcEscInv(e.itemName)}${e.qty > 1 ? ` × ${e.qty}` : ""}</div>
+                  <div style="font-size:11.5px; color:${mutedCol}; margin-top:2px;">${mcEscInv(e.partyName)}${e.partyPhone ? ` · ${mcEscInv(e.partyPhone)}` : ""}</div>
+                  <div style="font-size:10.5px; color:${mutedCol}; margin-top:2px;">${mcEscInv(e.txDate || "—")}${e.billNumber ? ` · ${mcEscInv(e.billNumber)}` : ""}${e.paymentMethod ? ` · ${mcEscInv(e.paymentMethod)}` : ""}</div>
+                </div>
+                <div style="font-size:13.5px; font-weight:800; color:#059669; flex-shrink:0; font-variant-numeric:tabular-nums;">${formatINR(e.total)}</div>
+              </div>`).join("")
+            : `<div style="text-align:center; padding:28px 12px; color:${mutedCol}; font-size:13px; font-weight:700;">No mobile phone sales recorded in Bills yet.</div>`
+        }
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (ev) => { if (ev.target === modal) modal.remove(); });
+  document.getElementById("mc-mob-sold-close")?.addEventListener("click", () => modal.remove());
+}
+window.mcOpenSoldMobilesModal = mcOpenSoldMobilesModal;
+
+function mcRenderMobileSummaryBar(mobileScopedInventory, sectionScope, isDelhiMode) {
+  let strip = document.getElementById("mc-mobile-stock-summary");
+  const shouldShow = sectionScope === "mobile" && !isDelhiMode;
+  if (!shouldShow) {
+    if (strip) strip.classList.add("hidden");
+    return;
+  }
+  const invCard = document.querySelector("#view-inventory .mc-inventory-card");
+  if (!invCard) return;
+  if (!strip) {
+    strip = document.createElement("div");
+    strip.id = "mc-mobile-stock-summary";
+    const controls = invCard.querySelector(".table-controls");
+    if (controls && controls.parentNode) controls.parentNode.insertBefore(strip, controls);
+    else invCard.prepend(strip);
+  }
+  strip.classList.remove("hidden");
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const borderCol = dark ? "#1f2937" : "#e2e8f0";
+  const subBg = dark ? "#0f172a" : "#f8fafc";
+  const totalQty = (Array.isArray(mobileScopedInventory) ? mobileScopedInventory : [])
+    .reduce((acc, it) => acc + Math.max(0, Number(it.stock) || 0), 0);
+  const totalVal = (Array.isArray(mobileScopedInventory) ? mobileScopedInventory : [])
+    .reduce((acc, it) => acc + Math.max(0, Number(it.stock) || 0) * Math.max(0, Number(it.buy_price) || 0), 0);
+  const { totalSoldQty } = mcGetSoldNewMobileEntries(mobileScopedInventory);
+
+  strip.style.cssText = "display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin:8px 0 10px; font-variant-numeric:tabular-nums;";
+  strip.innerHTML = `
+    <div style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
+      <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">In Stock</div>
+      <div style="font-size:14.5px; font-weight:800; color:#059669; margin-top:1px;">${totalQty} pcs</div>
+    </div>
+    <div class="mc-cost-sensitive" style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
+      <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">Stock Value</div>
+      <div style="font-size:14.5px; font-weight:800; color:${dark ? "#f8fafc" : "#0f172a"}; margin-top:1px;">${formatINR(totalVal)}</div>
+    </div>
+    <button type="button" id="mc-mob-open-sold-btn" title="View sold mobile phones"
+      style="padding:8px 9px; border-radius:11px; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; border:1.5px solid ${dark ? "rgba(245,158,11,0.5)" : "#fcd34d"}; text-align:center; cursor:pointer; color:inherit;">
+      <div style="font-size:10px; font-weight:800; color:${dark ? "#fcd34d" : "#92400e"}; text-transform:uppercase;">Sold ↗</div>
+      <div style="font-size:14.5px; font-weight:800; color:#d97706; margin-top:1px;">${totalSoldQty} pcs</div>
+    </button>
+  `;
+  strip.querySelector("#mc-mob-open-sold-btn")?.addEventListener("click", mcOpenSoldMobilesModal);
+}
+
+function mcOpenMobileDetailsModal(item) {
+  if (!item) return;
+  document.getElementById("mc-mobile-details-modal")?.remove();
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const borderCol = dark ? "#1f2937" : "#e2e8f0";
+  const subBg = dark ? "#0f172a" : "#f8fafc";
+  const mutedCol = dark ? "#94a3b8" : "#64748b";
+  const stockNum = Number(item.stock || 0);
+  const isLow = stockNum <= Number(item.min_limit);
+  const salerInfo = typeof window.getItemSalerInfo === "function" ? window.getItemSalerInfo(item.name) : null;
+  const salerName = salerInfo && salerInfo.saler ? String(salerInfo.saler).trim() : "";
+  const salerPhone = salerInfo && salerInfo.phone ? String(salerInfo.phone).trim() : "";
+  const isAdminUser = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
+
+  const modal = document.createElement("div");
+  modal.id = "mc-mobile-details-modal";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10120; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px;";
+  modal.innerHTML = `
+    <div style="max-width:420px; width:100%; background:${dark ? "#111827" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${borderCol}; border-radius:20px; padding:18px; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:14px;">
+        <div style="min-width:0;">
+          <h3 style="margin:0; font-size:18px; font-weight:800; word-break:break-word;">${mcEscInv(item.name)}</h3>
+          <div style="font-size:12px; color:${mutedCol}; margin-top:2px;">${mcEscInv(item.category || "Mobile Phones")}${stockNum === 0 ? " · Empty" : isLow ? " · Low Stock" : " · In Stock"}</div>
+        </div>
+        <button type="button" id="mc-md-close" style="border:1px solid ${borderCol}; width:32px; height:32px; border-radius:10px; background:${subBg}; color:inherit; font-weight:800; cursor:pointer; flex-shrink:0;">✕</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; font-variant-numeric:tabular-nums;">
+        <div style="padding:10px 8px; border-radius:12px; background:${subBg}; text-align:center;">
+          <div style="font-size:10px; font-weight:700; color:${mutedCol}; text-transform:uppercase;">Stock</div>
+          <div style="font-size:16px; font-weight:800; color:${stockNum === 0 ? "#dc2626" : isLow ? "#dc2626" : "#059669"}; margin-top:2px;">${stockNum} pcs</div>
+        </div>
+        <div class="mc-cost-sensitive" style="padding:10px 8px; border-radius:12px; background:${subBg}; text-align:center;">
+          <div style="font-size:10px; font-weight:700; color:${mutedCol}; text-transform:uppercase;">Buy</div>
+          <div style="font-size:15px; font-weight:800; margin-top:2px;">${item.buy_price > 0 ? formatINR(item.buy_price) : "—"}</div>
+        </div>
+        <div style="padding:10px 8px; border-radius:12px; background:${subBg}; text-align:center;">
+          <div style="font-size:10px; font-weight:700; color:${mutedCol}; text-transform:uppercase;">Sell</div>
+          <div style="font-size:15px; font-weight:800; color:#0f766e; margin-top:2px;">${item.sell_price > 0 ? formatINR(item.sell_price) : "—"}</div>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px; font-size:13px; padding:12px 0; border-top:1px solid ${borderCol}; border-bottom:1px solid ${borderCol}; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
+          <span style="color:${mutedCol}; font-weight:600;">Saler</span>
+          <span style="font-weight:800; color:${salerName ? "#0f766e" : mutedCol}; text-align:right;">
+            ${salerName ? mcEscInv(salerName) : "Not added"}
+            ${salerPhone ? ` · <a href="tel:${mcEscInv(salerPhone)}" style="color:#0284c7; text-decoration:none;">${mcEscInv(salerPhone)}</a>` : ""}
+          </span>
+        </div>
+        ${item.barcode ? `<div style="display:flex; justify-content:space-between; gap:8px;"><span style="color:${mutedCol}; font-weight:600;">IMEI / Barcode</span><span style="font-weight:700; font-variant-numeric:tabular-nums;">${mcEscInv(item.barcode)}</span></div>` : ""}
+        <div style="display:flex; justify-content:space-between; gap:8px;">
+          <span style="color:${mutedCol}; font-weight:600;">Min Alert Limit</span>
+          <span style="font-weight:700;">${Number(item.min_limit || 0)} pcs</span>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${isAdminUser ? `<button type="button" id="mc-md-sell-btn" style="width:100%; min-height:46px; border:none; border-radius:12px; background:linear-gradient(135deg,#0f766e,#0d9488); color:#fff; font-size:14.5px; font-weight:800; cursor:pointer; box-shadow:0 6px 16px rgba(15,118,110,0.28);">Sell (Go to Khata / Kist)</button>` : ""}
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" id="mc-md-edit-btn" style="min-height:40px; border:1px solid ${borderCol}; border-radius:11px; background:${subBg}; color:inherit; font-size:13px; font-weight:700; cursor:pointer;">Edit Details</button>
+          <button type="button" id="mc-md-replace-btn" style="min-height:40px; border:1px solid ${borderCol}; border-radius:11px; background:${subBg}; color:inherit; font-size:13px; font-weight:700; cursor:pointer;">Mark Replace</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (ev) => { if (ev.target === modal) modal.remove(); });
+  document.getElementById("mc-md-close")?.addEventListener("click", () => modal.remove());
+  document.getElementById("mc-md-sell-btn")?.addEventListener("click", () => {
+    modal.remove();
+    if (typeof window.mcOpenMobileKhataSaleForItem === "function") {
+      window.mcOpenMobileKhataSaleForItem(item);
+    }
+  });
+  document.getElementById("mc-md-edit-btn")?.addEventListener("click", () => {
+    modal.remove();
+    editItem(item.id);
+  });
+  document.getElementById("mc-md-replace-btn")?.addEventListener("click", () => {
+    modal.remove();
+    if (typeof window.mcOpenMarkReplacementModal === "function") {
+      window.mcOpenMarkReplacementModal(item.id);
+    }
+  });
+}
+window.mcOpenMobileDetailsModal = mcOpenMobileDetailsModal;
 
 mcBindFolderCompatAutofill();
 toggleCategoryFields();

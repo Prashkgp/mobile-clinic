@@ -193,7 +193,8 @@ service cloud.firestore {
         'deleted_subs',
         'item_salers',
         'custom_salers',
-        'replacement_list'
+        'replacement_list',
+        'repairing_jobs'
       ];
     }
 

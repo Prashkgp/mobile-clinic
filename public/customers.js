@@ -845,6 +845,70 @@ customerForm.addEventListener("submit", async function (event) {
   }
 });
 
+// Helper used by 2nd-Hand Phone Sell Modal when selling on Kist (same logic as new phones)
+window.mcCreateMobileKhataFrom2ndHand = async function (opts = {}) {
+  const custName = String(opts.customerName || "").trim();
+  if (!custName) return { ok: false, error: "Missing buyer name" };
+  const custPhone = String(opts.customerPhone || "").trim() || null;
+  const itemName = String(opts.itemName || "").trim();
+  const imei = String(opts.imei || "").trim() || null;
+  const cashPrice = Math.max(0, Number(opts.cashPrice) || 0);
+  const downPayment = Math.max(0, Number(opts.downPayment) || 0);
+  const interestRate = Math.max(0, Number(opts.interestRate) || 0);
+  const totalKists = Math.max(1, Math.round(Number(opts.totalKists) || 1));
+  const startMonth = opts.startMonth ? String(opts.startMonth).trim() : null;
+
+  const principal = Math.max(0, cashPrice - downPayment);
+  const interestAmount = Math.round((principal * interestRate) / 100);
+  const totalPayableWithInterest = cashPrice + interestAmount;
+  const remainingKist = principal + interestAmount;
+  const monthlyKistAmount = remainingKist > 0 ? Math.ceil(remainingKist / totalKists) : 0;
+
+  const newRecordPayload = {
+    customer_name: custName,
+    customer_phone: custPhone,
+    item_name: itemName,
+    imei: imei,
+    sold_price: totalPayableWithInterest,
+    kist_remaining: remainingKist,
+    interest_rate: interestRate,
+    total_kists: totalKists,
+    kists_paid: 0,
+    monthly_kist_amount: monthlyKistAmount,
+    start_month: startMonth
+  };
+
+  let insertedId = null;
+  const { data: insData, error } = await db.from("customer_sales").insert([newRecordPayload]).select();
+  if (error) {
+    insertedId = -Date.now();
+    customerRecords.unshift({
+      id: insertedId,
+      _isSample: true,
+      sale_date: new Date().toISOString(),
+      section: "mobile",
+      ...newRecordPayload
+    });
+    syncCustomerRecordsGlobal();
+    saveCustomerSectionTag(insertedId, custName, itemName, "mobile");
+  } else {
+    insertedId = Array.isArray(insData) && insData[0] ? insData[0].id : null;
+    saveCustomerSectionTag(insertedId, custName, itemName, "mobile");
+  }
+  try {
+    loadCustomerRecords();
+  } catch {}
+  return {
+    ok: true,
+    id: insertedId,
+    principal,
+    interestAmount,
+    totalPayableWithInterest,
+    remainingKist,
+    monthlyKistAmount
+  };
+};
+
 // Shared persistence helper used by both Smart Receive Kist modal and fallback prompt
 async function mcPersistKistPayment({
   recId = null,

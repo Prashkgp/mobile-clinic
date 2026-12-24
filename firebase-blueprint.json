@@ -156,7 +156,7 @@
     },
     "/shopLists/{listKey}": {
       "schema": { "$ref": "#/entities/ShopList" },
-      "description": "Shared shop lists and maps (Salers & Purchasers, folder boxes, overrides, categories, replacement list)."
+      "description": "Shared shop lists and maps (Salers & Purchasers, folder boxes, overrides, categories, replacement list, repairing jobs)."
     }
   }
 }

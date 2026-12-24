@@ -588,6 +588,7 @@
       mobile: p.sectionMobile !== false,
       parts: p.sectionParts !== false,
       folders: p.sectionFolders !== false,
+      repairing: true,
       khata_center: canAccessKhata()
     };
     if (!SECTION_META[snap.section] || !allowedMap[snap.section]) {
@@ -694,6 +695,7 @@
     mobile: { title: "Mobiles", sub: "New & 2nd Hand" },
     parts: { title: "Parts", sub: "Spares & Accessories" },
     folders: { title: "Folders", sub: "Displays & Models" },
+    repairing: { title: "Repairing", sub: "Damaged Phones Log" },
     khata_center: { title: "Khata / Kist", sub: "Admin Ledger" }
   };
 
@@ -808,6 +810,15 @@
         meta: "Own salers · No Kist",
         accent: "#b45309",
         icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`
+      },
+      {
+        id: "repairing",
+        show: true,
+        title: "Repairing",
+        desc: "Serial #, problems, ✓/✗ status & customer return date",
+        meta: "Drop-off & Return Log",
+        accent: "#7c3aed",
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
       },
       {
         id: "khata_center",
@@ -975,7 +986,7 @@
   }
 
   function hideAllWorkspaceViews() {
-    document.querySelectorAll("#mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view").forEach((el) => {
+    document.querySelectorAll("#mc-secondhand-view, #mc-repairing-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view").forEach((el) => {
       el.style.display = "none";
     });
     document.querySelectorAll("#view-inventory, #view-customers").forEach((el) => {
@@ -1049,6 +1060,13 @@
         { id: "fld_delhi", label: "Delhi List", show: p.sectionFolders !== false && p.delhi !== false, run: () => activateDelhiListView("folders") }
       ].filter((x) => x.show);
     }
+    if (sec === "repairing") {
+      return [
+        { id: "rpr_all", label: "Jobs", show: true, run: () => activateRepairingView("all") },
+        { id: "rpr_add", label: "Add Phone", show: true, run: () => activateRepairingView("add") },
+        { id: "rpr_returned", label: "Returned", show: true, run: () => activateRepairingView("returned") }
+      ];
+    }
     if (sec === "khata_center" && showKhata) {
       return [
         { id: "kc_mobile", label: "Mobile (Kist)", show: true, run: () => activateKhataSection("mobile") },
@@ -1080,6 +1098,12 @@
     }
     if (id.includes("2nd")) {
       return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`;
+    }
+    if (id === "rpr_returned") {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="20 6 9 17 4 12"/></svg>`;
+    }
+    if (id === "rpr_all") {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
     }
     return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`;
   }
@@ -1239,7 +1263,7 @@
       sectionScope === "folders"
         ? "Tap a folder to sell."
         : sectionScope === "mobile"
-        ? "Tap a phone to sell."
+        ? "Tap a phone for details & sell."
         : "Tap an item to sell.";
   }
 
@@ -1341,12 +1365,20 @@
     pushGuardState();
   };
 
+  function activateRepairingView(mode = "all") {
+    hideAllWorkspaceViews();
+    if (typeof window.mcOpenRepairingWorkspace === "function") {
+      window.mcOpenRepairingWorkspace(mode);
+    }
+  }
+
   function openSection(secId, pushHistory = true) {
     const p = getPerms();
     const allowedMap = {
       mobile: p.sectionMobile !== false,
       parts: p.sectionParts !== false,
       folders: p.sectionFolders !== false,
+      repairing: true,
       khata_center: canAccessKhata()
     };
     if (!SECTION_META[secId] || !allowedMap[secId]) {

@@ -1295,10 +1295,12 @@ window.switchIsolatedWorkspace = function (tabId, opts = {}) {
   const ffView = document.getElementById("mc-folder-finder-view");
   const billsView = document.getElementById("mc-bills-view");
   const adminView = document.getElementById("mc-admin-view");
+  const rprView = document.getElementById("mc-repairing-view");
   if (shView) shView.style.display = "none";
   if (ffView) ffView.style.display = "none";
   if (billsView) billsView.style.display = "none";
   if (adminView) adminView.style.display = "none";
+  if (rprView) rprView.style.display = "none";
 
   const topSwitchBtns = Array.from(document.querySelectorAll("button")).filter((b) => {
     const t = (b.textContent || "").trim();
@@ -1308,7 +1310,7 @@ window.switchIsolatedWorkspace = function (tabId, opts = {}) {
   const khataTopBtn = topSwitchBtns.find((b) => (b.textContent || "").includes("Customer Khata"));
 
   const nativeBlocks = Array.from(document.querySelectorAll("main > div, main > section, body > div.container > div, body > div.container > section")).filter(
-    (el) => el.id !== "mc-secondhand-view" && el.id !== "mc-folder-finder-view" && el.id !== "mc-bills-view" && el.id !== "mc-admin-view" && el.id !== "mc-app-dock" && !el.querySelector("#mc-app-dock")
+    (el) => el.id !== "mc-secondhand-view" && el.id !== "mc-repairing-view" && el.id !== "mc-folder-finder-view" && el.id !== "mc-bills-view" && el.id !== "mc-admin-view" && el.id !== "mc-app-dock" && !el.querySelector("#mc-app-dock")
   );
 
   if (tabId === "bills") {
@@ -1502,6 +1504,9 @@ function recordItemSaler(itemName, salerName, salerPhone = "") {
     map[itemKey] = { saler, phone, updatedAt: new Date().toISOString() };
   }
   localStorage.setItem(MC_ITEM_SALERS_KEY, JSON.stringify(map));
+  if (window.mcFirebase && typeof window.mcFirebase.saveShopList === "function" && window.mcFirebase.getState?.()?.user) {
+    void window.mcFirebase.saveShopList("item_salers", { mapData: map });
+  }
 }
 
 function getItemSalerInfo(itemName) {
@@ -6333,28 +6338,134 @@ window.mcOpen2ndHandSellModal = function (id) {
   const list = getSecondHandPhones(); const item = list.find((x) => x.id === id); if (!item) return;
   const old = document.getElementById("mc-sh-sell-modal"); if (old) old.remove();
   const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const borderCol = dark ? "#334155" : "#cbd5e1";
+  const subBg = dark ? "#0f172a" : "#f8fafc";
+  const mutedCol = dark ? "#94a3b8" : "#64748b";
+  const isAdminUser = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
+  const defaultSellPrice = Number(item.price || 0) + 2500;
+  const now = new Date();
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const defaultFirstMonth = `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, "0")}`;
+
+  let payMode = "cash"; // "cash" | "kist"
+
   const modal = document.createElement("div"); modal.id = "mc-sh-sell-modal";
-  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px;";
+  modal.style.cssText = "position:fixed; inset:0; z-index:10090; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px; overflow-y:auto;";
   modal.innerHTML = `
-    <div style="max-width:440px; width:100%; background:${dark ? "#111827" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; border-radius:16px; padding:20px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><h3 style="margin:0; font-size:17px; font-weight:800;">💰 Sell ${mcEscapeHtml(item.mobileName)}</h3><button type="button" onclick="document.getElementById('mc-sh-sell-modal').remove()" style="border:none; width:30px; height:30px; border-radius:8px; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800; cursor:pointer;">✕</button></div>
-      <div style="font-size:12px; color:${dark ? "#cbd5e1" : "#475569"}; margin-bottom:12px; padding:8px 10px; background:${dark ? "#0f172a" : "#f8fafc"}; border-radius:10px;"><strong>Bought From:</strong> ${mcEscapeHtml(item.sellerName)} <span class="mc-cost-sensitive">| <strong>Buy:</strong> ₹${item.price}</span></div>
-      <input type="text" id="ms-buyer-name" required placeholder="Buyer Name *" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
-      <input type="tel" id="ms-buyer-mobile" maxlength="10" placeholder="Buyer Mobile (10 digits)" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
-      <input type="text" id="ms-buyer-govt-id" placeholder="Buyer Govt ID # (Aadhaar / PAN / DL - Optional)" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; margin-bottom:8px; font-weight:600;" />
-      <input type="number" id="ms-sell-price" value="${Number(item.price || 0) + 2500}" placeholder="Selling Price ₹ *" style="width:100%; padding:10px; border-radius:10px; border:1.5px solid #0f766e; margin-bottom:8px; font-weight:700;" />
-      <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; margin-bottom:10px;">
+    <div style="max-width:440px; width:100%; max-height:92vh; overflow-y:auto; background:${dark ? "#111827" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${dark ? "#1f2937" : "#e2e8f0"}; border-radius:16px; padding:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h3 style="margin:0; font-size:17px; font-weight:800;">💰 Sell ${mcEscapeHtml(item.mobileName)}</h3>
+        <button type="button" onclick="document.getElementById('mc-sh-sell-modal').remove()" style="border:none; width:30px; height:30px; border-radius:8px; background:${dark ? "#1e293b" : "#f1f5f9"}; color:${dark ? "#f8fafc" : "#0f172a"}; font-weight:800; cursor:pointer;">✕</button>
+      </div>
+      <div style="font-size:12px; color:${mutedCol}; margin-bottom:10px; padding:8px 10px; background:${subBg}; border-radius:10px;">
+        <strong>Bought From:</strong> ${mcEscapeHtml(item.sellerName)} <span class="mc-cost-sensitive">| <strong>Buy:</strong> ₹${Number(item.price || 0).toLocaleString("en-IN")}</span>
+      </div>
+
+      ${isAdminUser ? `
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:4px; border-radius:11px; background:${subBg}; margin-bottom:10px;">
+        <button type="button" id="ms-mode-cash" style="border:none; border-radius:8px; padding:8px; font-size:12.5px; font-weight:800; cursor:pointer; background:#059669; color:#fff;">Cash / Full</button>
+        <button type="button" id="ms-mode-kist" style="border:none; border-radius:8px; padding:8px; font-size:12.5px; font-weight:800; cursor:pointer; background:transparent; color:${mutedCol};">Kist (EMI)</button>
+      </div>` : ""}
+
+      <input type="text" id="ms-buyer-name" required placeholder="Buyer Name *" style="width:100%; padding:10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; margin-bottom:8px; font-weight:600;" />
+      <input type="tel" id="ms-buyer-mobile" maxlength="10" placeholder="Buyer Mobile (10 digits)" style="width:100%; padding:10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; margin-bottom:8px; font-weight:600;" />
+      <input type="text" id="ms-buyer-govt-id" placeholder="Buyer Govt ID # (Aadhaar / PAN / DL - Optional)" style="width:100%; padding:10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; margin-bottom:8px; font-weight:600;" />
+      <input type="number" id="ms-sell-price" value="${defaultSellPrice}" placeholder="Selling Price ₹ *" style="width:100%; padding:10px; border-radius:10px; border:1.5px solid #0f766e; background:${subBg}; color:inherit; margin-bottom:8px; font-weight:700;" />
+
+      <div id="ms-kist-fields" style="display:none; padding:10px; border-radius:12px; background:${dark ? "rgba(15,118,110,0.12)" : "#f0fdfa"}; border:1px solid ${dark ? "rgba(20,184,166,0.35)" : "#99f6e4"}; margin-bottom:10px;">
+        <div style="font-size:11.5px; font-weight:800; color:#0f766e; margin-bottom:7px;">Kist Plan (Same as New Mobile Phones)</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+          <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${mutedCol};">
+            Down Payment ₹
+            <input type="number" id="ms-down-payment" value="0" min="0" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-weight:700;" />
+          </label>
+          <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${mutedCol};">
+            Interest Rate (%)
+            <input type="number" id="ms-interest-rate" value="0" min="0" step="0.1" inputmode="decimal" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-weight:700;" />
+          </label>
+          <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${mutedCol};">
+            Total Kists (Months)
+            <input type="number" id="ms-total-kists" value="3" min="1" max="60" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-weight:700;" />
+          </label>
+          <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${mutedCol};">
+            First Kist Month
+            <input type="month" id="ms-start-month" value="${defaultFirstMonth}" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-weight:700;" />
+          </label>
+        </div>
+        <div id="ms-kist-preview" style="font-size:12px; font-weight:700; line-height:1.45; color:${dark ? "#ccfbf1" : "#115e59"}; padding:8px 9px; border-radius:9px; background:${dark ? "rgba(15,23,42,0.55)" : "#ffffff"}; font-variant-numeric:tabular-nums;"></div>
+      </div>
+
+      <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${mutedCol}; margin-bottom:10px;">
         Sell Date
-        <input type="date" id="ms-sell-date" value="${shTodayIso()}" style="width:100%; padding:9px 10px; border-radius:10px; border:1px solid #cbd5e1; font-weight:700;" />
+        <input type="date" id="ms-sell-date" value="${shTodayIso()}" style="width:100%; padding:9px 10px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-weight:700;" />
       </label>
-      <button type="button" id="ms-confirm-sell-btn" style="width:100%; min-height:44px; padding:11px; border-radius:10px; border:none; background:#059669; color:#fff; font-weight:700; cursor:pointer;">✅ Confirm Sale & Attach Buyer Docs</button>
+      <button type="button" id="ms-confirm-sell-btn" style="width:100%; min-height:44px; padding:11px; border-radius:10px; border:none; background:#059669; color:#fff; font-weight:800; font-size:14px; cursor:pointer;">✅ Confirm Sale & Attach Buyer Docs</button>
     </div>`;
   document.body.appendChild(modal);
+
+  const calcKist = () => {
+    const cashPrice = Math.max(0, Number(document.getElementById("ms-sell-price")?.value) || 0);
+    const downPayment = Math.max(0, Number(document.getElementById("ms-down-payment")?.value) || 0);
+    const interestRate = Math.max(0, Number(document.getElementById("ms-interest-rate")?.value) || 0);
+    const totalKists = Math.max(1, Math.round(Number(document.getElementById("ms-total-kists")?.value) || 1));
+    const principal = Math.max(0, cashPrice - downPayment);
+    const interestAmount = Math.round((principal * interestRate) / 100);
+    const totalPayable = cashPrice + interestAmount;
+    const remainingKist = principal + interestAmount;
+    const monthlyKist = remainingKist > 0 ? Math.ceil(remainingKist / totalKists) : 0;
+    return { cashPrice, downPayment, interestRate, totalKists, principal, interestAmount, totalPayable, remainingKist, monthlyKist };
+  };
+
+  const updateKistPreviewBox = () => {
+    const box = document.getElementById("ms-kist-preview");
+    if (!box) return;
+    const k = calcKist();
+    box.innerHTML = `Total Payable: <strong>₹${k.totalPayable.toLocaleString("en-IN")}</strong>${k.interestAmount > 0 ? ` (incl. ₹${k.interestAmount.toLocaleString("en-IN")} interest)` : ""}<br/>Balance on Kist: <strong>₹${k.remainingKist.toLocaleString("en-IN")}</strong> · Monthly: <strong>₹${k.monthlyKist.toLocaleString("en-IN")}/mo</strong> × ${k.totalKists}`;
+  };
+
+  const setMode = (nextMode) => {
+    payMode = nextMode === "kist" && isAdminUser ? "kist" : "cash";
+    const cashBtn = document.getElementById("ms-mode-cash");
+    const kistBtn = document.getElementById("ms-mode-kist");
+    const kistWrap = document.getElementById("ms-kist-fields");
+    const okBtn = document.getElementById("ms-confirm-sell-btn");
+    if (cashBtn) {
+      cashBtn.style.background = payMode === "cash" ? "#059669" : "transparent";
+      cashBtn.style.color = payMode === "cash" ? "#fff" : mutedCol;
+    }
+    if (kistBtn) {
+      kistBtn.style.background = payMode === "kist" ? "#0f766e" : "transparent";
+      kistBtn.style.color = payMode === "kist" ? "#fff" : mutedCol;
+    }
+    if (kistWrap) kistWrap.style.display = payMode === "kist" ? "block" : "none";
+    if (okBtn) {
+      okBtn.textContent = payMode === "kist"
+        ? "✅ Sell on Kist & Save to Khata"
+        : "✅ Confirm Sale & Attach Buyer Docs";
+    }
+    updateKistPreviewBox();
+  };
+
+  document.getElementById("ms-mode-cash")?.addEventListener("click", () => setMode("cash"));
+  document.getElementById("ms-mode-kist")?.addEventListener("click", () => setMode("kist"));
+  ["ms-sell-price", "ms-down-payment", "ms-interest-rate", "ms-total-kists"].forEach((elId) => {
+    document.getElementById(elId)?.addEventListener("input", updateKistPreviewBox);
+  });
+  updateKistPreviewBox();
+
   document.getElementById("ms-confirm-sell-btn").onclick = async () => {
-    const buyerName = document.getElementById("ms-buyer-name").value.trim(); if (!buyerName) return alert("Enter Buyer Name.");
+    const buyerName = document.getElementById("ms-buyer-name").value.trim();
+    if (!buyerName) {
+      if (typeof window.mcShowToast === "function") window.mcShowToast("Please enter Buyer Name.", true);
+      return;
+    }
     const buyerMobile = document.getElementById("ms-buyer-mobile").value.replace(/\D/g, "").slice(0, 10);
-    const sellPrice = Number(document.getElementById("ms-sell-price").value || 0);
     const sellDateVal = document.getElementById("ms-sell-date")?.value || shTodayIso();
+    const k = calcKist();
+    const useKist = payMode === "kist" && isAdminUser;
+    const finalSellPrice = useKist ? k.totalPayable : k.cashPrice;
+    const startMonth = document.getElementById("ms-start-month")?.value || null;
+
     const idx = list.findIndex((x) => x.id === id);
     if (idx !== -1) {
       const norm = normalizeSecondHandItem(list[idx]);
@@ -6362,25 +6473,53 @@ window.mcOpen2ndHandSellModal = function (id) {
       norm.buyerName = buyerName;
       norm.buyerMobile = buyerMobile;
       norm.buyerGovtIdNo = (document.getElementById("ms-buyer-govt-id")?.value || "").trim();
-      norm.sellPrice = sellPrice;
+      norm.sellPrice = finalSellPrice;
       norm.soldDate = shIsoToDisplay(sellDateVal);
       list[idx] = norm;
       saveSecondHandPhones(list, norm);
     }
+
+    if (useKist && typeof window.mcCreateMobileKhataFrom2ndHand === "function") {
+      try {
+        await window.mcCreateMobileKhataFrom2ndHand({
+          customerName: buyerName,
+          customerPhone: buyerMobile,
+          itemName: `${item.mobileName} (2nd Hand)`,
+          imei: [item.imei, item.imei2].filter(Boolean).join(" / "),
+          cashPrice: k.cashPrice,
+          downPayment: k.downPayment,
+          interestRate: k.interestRate,
+          totalKists: k.totalKists,
+          startMonth
+        });
+      } catch {}
+    }
+
     if (typeof window.mcAutoCreateBillFromExternal === "function") {
       try {
+        const noteParts = [
+          "2nd Hand Phone Sale",
+          item.imei ? `IMEI: ${item.imei}` : "",
+          useKist
+            ? (k.remainingKist > 0 ? `Down: ₹${k.downPayment} · Kist Due: ₹${k.remainingKist} (${k.totalKists} mo)` : "Paid Full")
+            : ""
+        ].filter(Boolean);
         const savedTx = await window.mcAutoCreateBillFromExternal({
           type: "sale",
           partyName: buyerName,
           partyPhone: buyerMobile,
-          items: [{ name: `${item.mobileName} (2nd Hand)`, qty: 1, rate: sellPrice }],
-          totalAmount: sellPrice,
-          paymentMethod: "Cash",
+          items: [{ name: `${item.mobileName} (2nd Hand)`, qty: 1, rate: finalSellPrice }],
+          totalAmount: finalSellPrice,
+          paymentMethod: useKist && k.remainingKist > 0 ? "Kist / Khata" : "Cash",
           txDate: shIsoToDisplay(sellDateVal),
-          notes: `2nd Hand Phone Sale${item.imei ? ` · IMEI: ${item.imei}` : ""}`
+          notes: noteParts.join(" · ")
         });
         if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
-          window.mcShowToast(`Sold & Bill ${savedTx.billNumber} (${savedTx.txDate}) created`);
+          window.mcShowToast(
+            useKist
+              ? `Sold on Kist! Khata saved & Bill ${savedTx.billNumber} created`
+              : `Sold & Bill ${savedTx.billNumber} (${savedTx.txDate}) created`
+          );
         }
       } catch {}
     }
@@ -7043,7 +7182,7 @@ function initApp() {
 
     const onlyOwnNodes = mutations.every((m) => {
       const target = m.target instanceof Element ? m.target : m.target.parentElement;
-      return target && target.closest("#mc-app-dock, #mc-sections-hub, #mc-section-bar, #mc-quick-sell-modal, #mc-secondhand-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-toast-banner, [data-mc-indian-wrap]");
+      return target && target.closest("#mc-app-dock, #mc-sections-hub, #mc-section-bar, #mc-quick-sell-modal, #mc-secondhand-view, #mc-repairing-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-mobile-details-modal, #mc-mob-sold-modal, #mc-toast-banner, [data-mc-indian-wrap]");
     });
     if (onlyOwnNodes) return;
 
@@ -7083,12 +7222,20 @@ function initApp() {
         fb: sl.folder_boxes?.mapData || null,
         fo: sl.folder_overrides?.mapData || null,
         cf: sl.custom_folder_cards?.listData || null,
-        ds: sl.delhi_suppliers?.listData || null
+        ds: sl.delhi_suppliers?.listData || null,
+        is: sl.item_salers?.mapData || null
       });
       if (nextListsJson !== lastListsJson) {
         lastListsJson = nextListsJson;
         if (sl.section_salers?.mapData && typeof window.mcApplyCloudSectionSalers === "function") {
           window.mcApplyCloudSectionSalers(sl.section_salers.mapData);
+        }
+        if (sl.item_salers?.mapData && typeof sl.item_salers.mapData === "object") {
+          localStorage.setItem(MC_ITEM_SALERS_KEY, JSON.stringify(sl.item_salers.mapData));
+          if (typeof window.renderTable === "function") {
+            const invView = document.getElementById("view-inventory");
+            if (invView && !invView.classList.contains("hidden")) window.renderTable();
+          }
         }
         if (sl.folder_boxes?.mapData && typeof sl.folder_boxes.mapData === "object") {
           localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(sl.folder_boxes.mapData));
