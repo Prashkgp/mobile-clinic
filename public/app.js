@@ -507,6 +507,17 @@ function toggleCategoryFields() {
       if (sSel) sSel.value = "";
     }
   }
+  const barcodeInp = document.getElementById("barcode");
+  const barcode2Inp = document.getElementById("barcode-2");
+  if (barcodeInp) barcodeInp.placeholder = isMobile ? "IMEI 1 (15 digits)" : "IMEI / Barcode";
+  if (barcode2Inp) {
+    if (isMobile) {
+      barcode2Inp.classList.remove("hidden");
+    } else {
+      barcode2Inp.classList.add("hidden");
+      barcode2Inp.value = "";
+    }
+  }
   if (typeof updateSearchSuggestions === "function") updateSearchSuggestions();
 }
 
@@ -1228,12 +1239,18 @@ itemForm.addEventListener("submit", async function (event) {
     return;
   }
 
+  const rawBar1 = (document.getElementById("barcode")?.value || "").trim();
+  const rawBar2 = isMobileCat ? (document.getElementById("barcode-2")?.value || "").trim() : "";
+  const combinedBarcode = isMobileCat
+    ? ([rawBar1, rawBar2].filter(Boolean).join(" / ") || null)
+    : (rawBar1 || null);
+
   const newItem = {
     name: itemNameVal,
     category: selectedCategory,
     box_serial: document.getElementById("box-serial").value.trim() || null,
     compatible_models: isFolderCat ? (compatRaw || mcDeriveCompatibleModels(itemNameVal) || null) : null,
-    barcode: document.getElementById("barcode").value.trim() || null,
+    barcode: combinedBarcode,
     stock: Number(document.getElementById("stock-qty").value),
     min_limit: minLimitInput !== "" ? Number(minLimitInput) : 5,
     buy_price: buyPriceInput !== "" ? Number(buyPriceInput) : 0,
@@ -1784,9 +1801,17 @@ function editItem(id) {
         </div>
 
         <div class="mc-field">
-          <label for="mc-ei-barcode">Barcode / IMEI (optional)</label>
-          <input id="mc-ei-barcode" type="text" placeholder="Optional" value="${mcEscInv(item.barcode || "")}" />
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <label for="mc-ei-barcode" style="margin:0;">${isMobileInit ? "IMEI 1 (15 digits)" : "Barcode / IMEI (optional)"}</label>
+            ${isMobileInit ? `<button type="button" onclick="window.mcShScanImeiPrompt && window.mcShScanImeiPrompt('mobile_edit')" style="border:none; border-radius:8px; background:#1d4ed8; color:#fff; padding:4px 10px; font-size:11.5px; font-weight:800; cursor:pointer;">📷 Scan IMEIs</button>` : ""}
+          </div>
+          <input id="mc-ei-barcode" type="text" placeholder="${isMobileInit ? "IMEI 1" : "Optional"}" value="${mcEscInv(String(item.barcode || "").split("/")[0]?.trim() || "")}" />
         </div>
+        ${isMobileInit ? `
+        <div class="mc-field">
+          <label for="mc-ei-barcode-2">IMEI 2 (optional)</label>
+          <input id="mc-ei-barcode-2" type="text" maxlength="15" inputmode="numeric" placeholder="Auto-fills on scan / optional" value="${mcEscInv(String(item.barcode || "").split("/")[1]?.trim() || "")}" />
+        </div>` : ""}
 
         <div id="mc-ei-err" class="mc-sheet-err" style="display:none;"></div>
 
@@ -1903,7 +1928,11 @@ function editItem(id) {
       buy_price: Math.max(0, Number(document.getElementById("mc-ei-buy").value || 0)),
       sell_price: Math.max(0, Number(document.getElementById("mc-ei-sell").value || 0)),
       compatible_models: document.getElementById("mc-ei-compat").value.trim() || null,
-      barcode: document.getElementById("mc-ei-barcode").value.trim() || null
+      barcode: (() => {
+        const b1 = (document.getElementById("mc-ei-barcode")?.value || "").trim();
+        const b2 = (document.getElementById("mc-ei-barcode-2")?.value || "").trim();
+        return [b1, b2].filter(Boolean).join(" / ") || null;
+      })()
     };
 
     const nextCompany = /folder|display/i.test(nextCat)
@@ -2108,23 +2137,32 @@ function mcRenderMobileSummaryBar(mobileScopedInventory, sectionScope, isDelhiMo
     .reduce((acc, it) => acc + Math.max(0, Number(it.stock) || 0) * Math.max(0, Number(it.buy_price) || 0), 0);
   const { totalSoldQty } = mcGetSoldNewMobileEntries(mobileScopedInventory);
 
-  strip.style.cssText = "display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin:8px 0 10px; font-variant-numeric:tabular-nums;";
+  strip.style.cssText = "display:flex; flex-direction:column; gap:6px; margin:8px 0 10px; font-variant-numeric:tabular-nums;";
   strip.innerHTML = `
-    <div style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
-      <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">In Stock</div>
-      <div style="font-size:14.5px; font-weight:800; color:#059669; margin-top:1px;">${totalQty} pcs</div>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:7px;">
+      <div style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
+        <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">In Stock</div>
+        <div style="font-size:14.5px; font-weight:800; color:#059669; margin-top:1px;">${totalQty} pcs</div>
+      </div>
+      <div class="mc-cost-sensitive" style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
+        <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">Stock Value</div>
+        <div style="font-size:14.5px; font-weight:800; color:${dark ? "#f8fafc" : "#0f172a"}; margin-top:1px;">${formatINR(totalVal)}</div>
+      </div>
+      <button type="button" id="mc-mob-open-sold-btn" title="View sold mobile phones"
+        style="padding:8px 9px; border-radius:11px; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; border:1.5px solid ${dark ? "rgba(245,158,11,0.5)" : "#fcd34d"}; text-align:center; cursor:pointer; color:inherit;">
+        <div style="font-size:10px; font-weight:800; color:${dark ? "#fcd34d" : "#92400e"}; text-transform:uppercase;">Sold ↗</div>
+        <div style="font-size:14.5px; font-weight:800; color:#d97706; margin-top:1px;">${totalSoldQty} pcs</div>
+      </button>
     </div>
-    <div class="mc-cost-sensitive" style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
-      <div style="font-size:10px; font-weight:700; color:${dark ? "#94a3b8" : "#64748b"}; text-transform:uppercase;">Stock Value</div>
-      <div style="font-size:14.5px; font-weight:800; color:${dark ? "#f8fafc" : "#0f172a"}; margin-top:1px;">${formatINR(totalVal)}</div>
-    </div>
-    <button type="button" id="mc-mob-open-sold-btn" title="View sold mobile phones"
-      style="padding:8px 9px; border-radius:11px; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; border:1.5px solid ${dark ? "rgba(245,158,11,0.5)" : "#fcd34d"}; text-align:center; cursor:pointer; color:inherit;">
-      <div style="font-size:10px; font-weight:800; color:${dark ? "#fcd34d" : "#92400e"}; text-transform:uppercase;">Sold ↗</div>
-      <div style="font-size:14.5px; font-weight:800; color:#d97706; margin-top:1px;">${totalSoldQty} pcs</div>
+    <button type="button" id="mc-mob-open-earnings-btn"
+      style="align-self:flex-end; border:1px solid ${dark ? "rgba(16,185,129,0.4)" : "#a7f3d0"}; background:${dark ? "rgba(5,150,105,0.14)" : "#ecfdf5"}; color:${dark ? "#6ee7b7" : "#047857"}; border-radius:999px; padding:4px 11px; font-size:11.5px; font-weight:700; cursor:pointer;">
+      Past Days Earnings ↗
     </button>
   `;
   strip.querySelector("#mc-mob-open-sold-btn")?.addEventListener("click", mcOpenSoldMobilesModal);
+  strip.querySelector("#mc-mob-open-earnings-btn")?.addEventListener("click", () => {
+    window.mcOpenDailyEarningsModal?.("mobile");
+  });
 }
 
 function mcOpenMobileDetailsModal(item) {

@@ -221,9 +221,9 @@
         <input type="number" id="min-limit" placeholder="Alert limit" min="0" value="5" required />
         <input type="number" id="buy-price" placeholder="Buy ₹ (opt)" min="0" />
         <input type="number" id="sell-price" placeholder="Sell ₹ (opt)" min="0" />
-        <div class="barcode-input-group">
+        <div class="barcode-input-group" style="grid-column:1/-1;">
           <input type="text" id="barcode" placeholder="IMEI / Barcode" />
-          <button type="button" class="scan-mini-btn" onclick="openScanner('barcode')" title="Scan IMEI / Barcode">
+          <button type="button" class="scan-mini-btn" onclick="if(/mobile|phone/i.test(document.getElementById('item-category')?.value||'') && window.mcShScanImeiPrompt){window.mcShScanImeiPrompt('mobile_form');}else{openScanner('barcode');}" title="Scan IMEI 1 & 2 / Barcode">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 7V5a2 2 0 0 1 2-2h2" />
               <path d="M17 3h2a2 2 0 0 1 2 2v2" />
@@ -236,6 +236,7 @@
             </svg>
           </button>
         </div>
+        <input type="text" id="barcode-2" class="hidden" maxlength="15" inputmode="numeric" placeholder="IMEI 2 (auto-fills on scan · optional)" style="grid-column:1/-1;" />
         <button type="submit">Save New Item</button>
       </form>
 
@@ -548,6 +549,7 @@
   <script src="sections-hub.js"></script>
   <script src="replacement-list.js"></script>
   <script src="repairing.js"></script>
+  <script src="daily-earnings.js"></script>
   <script src="app-updater.js"></script>
 
     <!-- HINDI HARDBOOK AGREEMENT & DUAL-SIGNATURE FORM MODAL -->

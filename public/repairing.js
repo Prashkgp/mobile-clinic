@@ -6,6 +6,8 @@
 // =========================================================
 (function () {
   const MC_REPAIR_STORAGE_KEY = "mc_repairing_jobs_v1";
+  const REPAIR_DISCLAIMER_HINDI =
+    "नोट: इस बात की कोई गारंटी नहीं है कि आपका फोन ठीक हो जाएगा, या रिपेयरिंग के दौरान कोई अन्य नुकसान/डैमेज नहीं होगा।";
   const REPAIR_PROBLEMS = [
     "Display / Folder",
     "Touch Issue",
@@ -376,25 +378,27 @@
       `Status: ${statusLabel}${job.statusDate ? ` (${job.statusDate})` : ""}`,
       job.repairCharge > 0 ? `Charge: ₹${job.repairCharge.toLocaleString("en-IN")}` : "",
       job.statusNote ? `Note: ${job.statusNote}` : "",
-      job.returned ? `Returned to Customer: ${job.returnedDate}${job.returnNote ? ` (${job.returnNote})` : ""}` : `Returned: Not yet returned`
-    ].filter(Boolean).join("\n");
+      job.returned ? `Returned to Customer: ${job.returnedDate}${job.returnNote ? ` (${job.returnNote})` : ""}` : `Returned: Not yet returned`,
+      ``,
+      REPAIR_DISCLAIMER_HINDI
+    ].filter((line) => line !== undefined && line !== null).join("\n");
 
     const modal = document.createElement("div");
     modal.id = "mc-rpr-action-modal";
     modal.style.cssText =
-      "position:fixed; inset:0; z-index:10130; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px;";
+      "position:fixed; inset:0; z-index:10130; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:14px; overflow-y:auto;";
     modal.innerHTML = `
-      <div style="max-width:420px; width:100%; background:${dark ? "#111827" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${borderCol}; border-radius:20px; padding:18px; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
+      <div style="max-width:420px; width:100%; max-height:92vh; overflow-y:auto; background:${dark ? "#111827" : "#fff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border:1px solid ${borderCol}; border-radius:20px; padding:18px; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:12px;">
           <div>
-            <div style="font-size:11px; font-weight:800; color:#7c3aed; text-transform:uppercase;">Repair Record · ${esc(job.serialNo || "—")}</div>
+            <div style="font-size:11px; font-weight:800; color:#7c3aed; text-transform:uppercase;">Repair Record & Form · ${esc(job.serialNo || "—")}</div>
             <h3 style="margin:2px 0 0; font-size:18px; font-weight:800;">${esc(job.mobileName)}</h3>
             <div style="font-size:12.5px; color:${mutedCol}; margin-top:2px;">${esc(job.customerName)}${job.customerPhone ? ` · ${esc(job.customerPhone)}` : ""}</div>
           </div>
           <button type="button" id="mc-rpr-act-close" style="border:1px solid ${borderCol}; width:32px; height:32px; border-radius:10px; background:${subBg}; color:inherit; font-weight:800; cursor:pointer;">✕</button>
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:12px; background:${subBg}; margin-bottom:14px; font-size:13px;">
+        <div style="display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:12px; background:${subBg}; margin-bottom:10px; font-size:13px;">
           <div>
             <div style="font-size:10.5px; font-weight:800; color:${mutedCol}; text-transform:uppercase;">1. Came with Damaged Phone</div>
             <div style="font-weight:800; margin-top:1px;">${esc(job.receivedDate)}</div>
@@ -413,6 +417,10 @@
             </div>
             ${job.returnNote ? `<div style="font-size:12px; color:${mutedCol}; margin-top:2px;">${esc(job.returnNote)}</div>` : ""}
           </div>
+        </div>
+
+        <div style="padding:10px 12px; border-radius:12px; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; border:1.5px solid ${dark ? "rgba(245,158,11,0.45)" : "#fcd34d"}; color:${dark ? "#fde68a" : "#78350f"}; font-size:12.5px; font-weight:800; line-height:1.55; margin-bottom:13px;">
+          ${esc(REPAIR_DISCLAIMER_HINDI)}
         </div>
 
         <div style="display:flex; gap:8px;">
@@ -488,6 +496,10 @@
         ? `border:1.5px solid ${color}; background:${dark ? "rgba(124,58,237,0.16)" : "#f5f3ff"};`
         : `border:1px solid ${borderCol}; background:${subBg};`;
 
+    const todayDisp = todayIndian();
+    const todayRepaired = jobs.filter((j) => j.status === "repaired" && j.statusDate === todayDisp);
+    const todayValue = todayRepaired.reduce((s, j) => s + (Number(j.repairCharge) || 0), 0);
+
     view.innerHTML = `
       <div style="background:${dark ? "#111827" : "#fff"}; border:1px solid ${borderCol}; border-radius:18px; padding:14px; padding-bottom:28px; margin-bottom:88px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
@@ -499,6 +511,15 @@
             ${formOpen ? "Close" : "+ Add Phone"}
           </button>
         </div>
+
+        <button type="button" id="mc-rpr-today-earnings-btn" title="Tap to view past days repairing earnings"
+          style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; margin-bottom:10px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"}; color:inherit; cursor:pointer; text-align:left; font-variant-numeric:tabular-nums;">
+          <div>
+            <div style="font-size:10.5px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">Today Repaired (${todayRepaired.length} phone${todayRepaired.length === 1 ? "" : "s"})</div>
+            <div style="font-size:16px; font-weight:800; color:#059669; margin-top:1px;">₹${todayValue.toLocaleString("en-IN")}</div>
+          </div>
+          <span style="font-size:11.5px; font-weight:800; color:#059669;">Past Days ↗</span>
+        </button>
 
         <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-bottom:12px; font-variant-numeric:tabular-nums;">
           <button type="button" class="mc-rpr-filter-card" data-filter="pending" style="padding:7px 4px; border-radius:11px; text-align:center; cursor:pointer; color:inherit; ${cardActive("pending", "#d97706")}">
@@ -684,6 +705,7 @@
         return;
       }
       const list = loadJobs();
+      let newlyCreatedId = null;
       if (editingId) {
         const idx = list.findIndex((j) => j.id === editingId);
         if (idx !== -1) {
@@ -715,14 +737,24 @@
           returned: false,
           updatedAtMs: Date.now()
         });
+        newlyCreatedId = entry.id;
         list.unshift(entry);
         saveJobs(list);
-        toast(`Saved ${entry.serialNo} · ${entry.mobileName}`);
+        toast(`Saved ${entry.serialNo} · Hindi slip attached`);
       }
       formOpen = false;
       editingId = null;
       selectedProblems = new Set();
       renderRepairingWorkspace();
+      if (newlyCreatedId) {
+        setTimeout(() => openJobSlipModal(newlyCreatedId), 60);
+      }
+    });
+
+    document.getElementById("mc-rpr-today-earnings-btn")?.addEventListener("click", () => {
+      if (typeof window.mcOpenDailyEarningsModal === "function") {
+        window.mcOpenDailyEarningsModal("repairing");
+      }
     });
 
     const searchInp = document.getElementById("mc-rpr-search");

@@ -750,6 +750,7 @@
     const meta = SECTION_META[activeSection] || { title: "Mobile Clinic", sub: "" };
     const salerSec = ["mobile", "parts", "folders"].includes(activeSection) ? activeSection : "mobile";
     bar.classList.remove("hidden");
+    const earningsTab = ["mobile", "parts", "folders", "repairing"].includes(activeSection) ? activeSection : "all";
     bar.innerHTML = `
       <button type="button" class="mc-sec-back-btn" id="mc-sec-back-hub" aria-label="Back to sections">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -760,6 +761,9 @@
         ${meta.sub ? `<div class="mc-sec-sub">${esc(meta.sub)}</div>` : ""}
       </div>
       <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+        <button type="button" class="mc-sec-icon-btn" id="mc-sec-earnings-btn" title="Daily Earnings" aria-label="Daily Earnings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/></svg>
+        </button>
         <button type="button" class="mc-sec-icon-btn" id="mc-sec-salers-btn" title="Manage Salers" aria-label="Manage Salers">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </button>
@@ -773,6 +777,7 @@
     `;
 
     document.getElementById("mc-sec-back-hub").onclick = () => openSectionsHub(true);
+    document.getElementById("mc-sec-earnings-btn").onclick = () => window.mcOpenDailyEarningsModal?.(earningsTab);
     document.getElementById("mc-sec-salers-btn").onclick = () => window.mcOpenSalersManager(salerSec);
     document.getElementById("mc-sec-daily-pdf-btn").onclick = () => window.mcOpenDailyPartyPdfModal(activeSection);
     document.getElementById("mc-sec-logout-btn").onclick = () => lockWithPin();
@@ -895,6 +900,7 @@
         <button type="button" class="mc-hub-util-btn" id="mc-hub-replace-btn">Replace List</button>
         ${p.bills !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-bills-btn">Bills</button>` : ""}
         <button type="button" class="mc-hub-util-btn" id="mc-hub-salers-btn">Manage Salers</button>
+        <button type="button" class="mc-hub-util-btn" id="mc-hub-earnings-btn">Daily Earnings</button>
         <button type="button" class="mc-hub-util-btn" id="mc-hub-daily-pdf-btn">Daily Party PDF</button>
         ${showAdmin ? `<button type="button" class="mc-hub-util-btn mc-hub-admin-btn" id="mc-hub-admin-btn">Admin Setup</button>` : ""}
         <button type="button" class="mc-hub-util-btn mc-hub-logout-btn" id="mc-hub-logout-btn">Log Out (PIN)</button>
@@ -927,6 +933,10 @@
 
     document.getElementById("mc-hub-salers-btn")?.addEventListener("click", () => {
       window.mcOpenSalersManager("mobile");
+    });
+
+    document.getElementById("mc-hub-earnings-btn")?.addEventListener("click", () => {
+      window.mcOpenDailyEarningsModal?.("all");
     });
 
     document.getElementById("mc-hub-daily-pdf-btn")?.addEventListener("click", () => {

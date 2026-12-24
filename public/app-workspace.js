@@ -5332,10 +5332,11 @@ function renderSecondHandWorkspace() {
           <h2 style="margin:0; font-size:18px; font-weight:800;">2nd Hand Phones</h2>
           <div id="mc-sh-count-sub" style="font-size:12px; color:${dark ? "#94a3b8" : "#64748b"}; margin-top:1px;">${items.length} phone${items.length === 1 ? "" : "s"} · Tap row to sell</div>
         </div>
-        <div class="mc-sh-profit-box" style="padding:6px 11px; border-radius:12px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"}; text-align:right; flex-shrink:0; font-variant-numeric:tabular-nums;">
-          <div style="font-size:9.5px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">${profitLabel}</div>
+        <button type="button" id="mc-sh-profit-earnings-btn" class="mc-sh-profit-box" title="View past days earnings"
+          style="padding:6px 11px; border-radius:12px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"}; text-align:right; flex-shrink:0; font-variant-numeric:tabular-nums; cursor:pointer; color:inherit;">
+          <div style="font-size:9.5px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">${profitLabel} ↗</div>
           <div style="font-size:15px; font-weight:800; color:${activeProfit >= 0 ? "#059669" : "#dc2626"};">${activeProfit >= 0 ? "+" : ""}₹${activeProfit.toLocaleString("en-IN")}</div>
-        </div>
+        </button>
       </div>
       <!-- Total Stock Summary Strip -->
       <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-bottom:12px; font-variant-numeric:tabular-nums;">
@@ -5449,6 +5450,11 @@ function renderSecondHandWorkspace() {
   const soldModalBtn = document.getElementById("mc-sh-open-sold-modal-btn");
   if (soldModalBtn) {
     soldModalBtn.onclick = () => window.mcOpen2ndHandSoldHistoryModal();
+  }
+
+  const shEarningsBtn = document.getElementById("mc-sh-profit-earnings-btn");
+  if (shEarningsBtn) {
+    shEarningsBtn.onclick = () => window.mcOpenDailyEarningsModal?.("secondhand");
   }
 
   const toggleShBtn = document.getElementById("mc-sh-toggle-form-btn");
@@ -5976,8 +5982,22 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
       return;
     }
 
-    const id1 = isEditTarget ? "msh-ed-imei" : "sh-imei";
-    const id2 = isEditTarget ? "msh-ed-imei-2" : "sh-imei-2";
+    const id1 =
+      targetMode === "mobile_form"
+        ? "barcode"
+        : targetMode === "mobile_edit"
+        ? "mc-ei-barcode"
+        : isEditTarget
+        ? "msh-ed-imei"
+        : "sh-imei";
+    const id2 =
+      targetMode === "mobile_form"
+        ? "barcode-2"
+        : targetMode === "mobile_edit"
+        ? "mc-ei-barcode-2"
+        : isEditTarget
+        ? "msh-ed-imei-2"
+        : "sh-imei-2";
     const inp1 = document.getElementById(id1);
     const inp2 = document.getElementById(id2);
     if (im1 && inp1) { inp1.value = im1; highlightInput(inp1); }
@@ -7182,7 +7202,7 @@ function initApp() {
 
     const onlyOwnNodes = mutations.every((m) => {
       const target = m.target instanceof Element ? m.target : m.target.parentElement;
-      return target && target.closest("#mc-app-dock, #mc-sections-hub, #mc-section-bar, #mc-quick-sell-modal, #mc-secondhand-view, #mc-repairing-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-mobile-details-modal, #mc-mob-sold-modal, #mc-toast-banner, [data-mc-indian-wrap]");
+      return target && target.closest("#mc-app-dock, #mc-sections-hub, #mc-section-bar, #mc-quick-sell-modal, #mc-secondhand-view, #mc-repairing-view, #mc-folder-finder-view, #mc-bills-view, #mc-admin-view, #mc-tx-detail-modal, #mc-pay-import-modal, #mc-remote-lock-overlay, #mc-account-modal, #mc-worker-preview-banner, #mc-bg-pattern-bar, #mc-rajasthani-theme-css, #mc-fallback-passbook-modal, #mc-sh-docs-modal, #mc-wa-share-modal, #mc-edit-folder-modal, #mc-custom-folder-modal, #mc-quick-quality-modal, #mc-day-only-cal-modal, #mc-pay-date-cal-modal, #mc-saler-pills-wrapper, #mc-confirm-modal, #mc-mobile-details-modal, #mc-mob-sold-modal, #mc-daily-earnings-modal, #mc-toast-banner, [data-mc-indian-wrap]");
     });
     if (onlyOwnNodes) return;
 
