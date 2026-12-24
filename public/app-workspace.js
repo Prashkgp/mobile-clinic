@@ -545,9 +545,7 @@ function injectRajasthaniCardTheme() {
     #mc-secondhand-view > div,
     #mc-folder-finder-view > div,
     #mc-bills-view > div > div,
-    #mc-admin-view > div > div,
-    main > section > div,
-    main > div > section > div {
+    #mc-admin-view > div > div {
       background-color: ${cardSurface} !important;
       background-image: ${patternUrl === "none" ? "none" : patternUrl} !important;
       border: 1px solid ${borderCol} !important;
@@ -556,11 +554,6 @@ function injectRajasthaniCardTheme() {
       outline: none !important;
       position: relative !important;
       color: ${dark ? "#f8fafc" : "#0f172a"} !important;
-    }
-
-    main section div > div:first-child:not(:has(input)):not(:has(select)):not(:has(table)) {
-      border-color: ${borderCol} !important;
-      box-shadow: none !important;
     }
 
     input:focus,
@@ -649,28 +642,35 @@ window.mcShowToast = function (message, isError = false) {
   }, 3200);
 };
 
-window.mcConfirmAction = function (message, confirmLabel = "🗑️ Yes, Delete") {
+window.mcConfirmAction = function (message, confirmLabel = "🗑️ Yes, Delete", options = {}) {
   return new Promise((resolve) => {
     const old = document.getElementById("mc-confirm-modal");
     if (old) old.remove();
     const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+    const isPrimary = options && options.tone === "primary";
+    const title = (options && options.title) || (isPrimary ? "Confirm" : "⚠️ Confirm Delete");
+    const cancelLabel = (options && options.cancelLabel) || "Cancel";
+    const titleColor = isPrimary ? (dark ? "#fdba74" : "#0f172a") : (dark ? "#fca5a5" : "#dc2626");
+    const okBg = isPrimary
+      ? "linear-gradient(135deg,#0f766e,#0d9488)"
+      : "linear-gradient(135deg,#ef4444,#dc2626)";
 
     const modal = document.createElement("div");
     modal.id = "mc-confirm-modal";
     modal.style.cssText = "position:fixed; inset:0; z-index:10400; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); padding:16px;";
     modal.innerHTML = `
       <div style="max-width:390px; width:100%; background:${dark ? "#0f172a" : "#ffffff"}; color:${dark ? "#f8fafc" : "#0f172a"}; border-radius:22px; padding:20px; border:1px solid ${dark ? "rgba(148,163,184,0.24)" : "rgba(15,23,42,0.08)"}; box-shadow:0 24px 60px rgba(0,0,0,0.35);">
-        <div style="font-size:16px; font-weight:900; margin-bottom:8px; color:${dark ? "#fca5a5" : "#dc2626"};">⚠️ Confirm Delete</div>
-        <div style="font-size:13px; font-weight:700; line-height:1.45; margin-bottom:16px; color:${dark ? "#cbd5e1" : "#334155"};">
+        <div style="font-size:16px; font-weight:900; margin-bottom:8px; color:${titleColor};">${mcEsc(title)}</div>
+        <div style="font-size:13px; font-weight:700; line-height:1.45; margin-bottom:16px; white-space:pre-line; color:${dark ? "#cbd5e1" : "#334155"};">
           ${mcEsc(message)}
         </div>
         <div style="display:flex; gap:8px;">
           <button type="button" id="mc-confirm-cancel-btn"
             style="flex:1; padding:10px 12px; border-radius:12px; border:1px solid ${dark ? "#475569" : "#cbd5e1"}; background:${dark ? "#1e293b" : "#f8fafc"}; color:${dark ? "#e2e8f0" : "#334155"}; font-size:13px; font-weight:800; cursor:pointer;">
-            Cancel
+            ${mcEsc(cancelLabel)}
           </button>
           <button type="button" id="mc-confirm-ok-btn"
-            style="flex:1; padding:10px 12px; border-radius:12px; border:none; background:linear-gradient(135deg,#ef4444,#dc2626); color:#ffffff; font-size:13px; font-weight:900; cursor:pointer;">
+            style="flex:1; padding:10px 12px; border-radius:12px; border:none; background:${okBg}; color:#ffffff; font-size:13px; font-weight:900; cursor:pointer;">
             ${mcEsc(confirmLabel)}
           </button>
         </div>
@@ -927,7 +927,7 @@ function buildReorderedDock() {
   if (typeof window.mcApplyRolePermissions === "function") {
     window.mcApplyRolePermissions();
   }
-  switchIsolatedWorkspace(sessionStorage.getItem("mc_active_workspace_tab") || "khata");
+  switchIsolatedWorkspace(sessionStorage.getItem("mc_active_workspace_tab") || "stock", { silent: true });
 }
 
 function findAddRestockCard() {
@@ -1258,20 +1258,21 @@ function openMoreNavigationSheet() {
   });
 }
 
-window.switchIsolatedWorkspace = function (tabId) {
+window.switchIsolatedWorkspace = function (tabId, opts = {}) {
+  const silent = Boolean(opts && opts.silent);
   const perms = typeof window.mcGetEffectivePermissions === "function" ? window.mcGetEffectivePermissions() : null;
   const isAdmin = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
-  const khataAllowed = isAdmin || (perms && perms.sectionKhata === true);
+  const khataAllowed = isAdmin;
   if (tabId === "admin" && !isAdmin) {
     const fallbackTab = ["stock", "bills", "folders", "secondhand", "delhi", "restock", ...(khataAllowed ? ["khata"] : [])].find((t) => !perms || (t === "khata" ? khataAllowed : perms[t] !== false)) || "stock";
     tabId = fallbackTab;
   } else if (tabId === "khata" && !khataAllowed) {
     const fallbackTab = ["stock", "bills", "folders", "secondhand", "delhi", "restock"].find((t) => !perms || perms[t] !== false) || "stock";
-    window.mcShowToast("Khata / Kist is Admin-only unless enabled for your account.", true);
+    if (!silent) window.mcShowToast("Khata / Kist is available only on the Admin phone.", true);
     tabId = fallbackTab;
   } else if (tabId !== "admin" && perms && perms[tabId] === false) {
     const fallbackTab = ["stock", "bills", "folders", "secondhand", "delhi", "restock", ...(khataAllowed ? ["khata"] : [])].find((t) => t === "khata" ? khataAllowed : perms[t] !== false) || "stock";
-    window.mcShowToast("This section is restricted for your worker account.", true);
+    if (!silent) window.mcShowToast("This section is restricted for your worker account.", true);
     tabId = fallbackTab;
   }
 
@@ -1489,14 +1490,27 @@ function getItemSalersMap() {
   try { return JSON.parse(localStorage.getItem(MC_ITEM_SALERS_KEY) || "{}"); } catch (e) { return {}; }
 }
 
-function recordItemSaler(itemName, salerName) {
+function recordItemSaler(itemName, salerName, salerPhone = "") {
   const itemKey = String(itemName || "").trim().toLowerCase();
   const saler = String(salerName || "").trim();
-  if (!itemKey || !saler) return;
+  const phone = String(salerPhone || "").trim();
+  if (!itemKey) return;
   const map = getItemSalersMap();
-  map[itemKey] = { saler, updatedAt: new Date().toISOString() };
+  if (!saler) {
+    delete map[itemKey];
+  } else {
+    map[itemKey] = { saler, phone, updatedAt: new Date().toISOString() };
+  }
   localStorage.setItem(MC_ITEM_SALERS_KEY, JSON.stringify(map));
 }
+
+function getItemSalerInfo(itemName) {
+  const itemKey = String(itemName || "").trim().toLowerCase();
+  if (!itemKey) return null;
+  const map = getItemSalersMap();
+  return map[itemKey] || null;
+}
+window.getItemSalerInfo = getItemSalerInfo;
 
 function syncNativeCategorySelect(catLabel) {
   const sel = document.getElementById("item-category");
@@ -5632,7 +5646,11 @@ function renderSecondHandWorkspace() {
     const dupRecord = list.find((ex) => shPhoneMatchesKey(ex, newRecord));
     if (dupRecord) {
       const okEdit = typeof window.mcConfirmAction === "function"
-        ? await window.mcConfirmAction(`This phone/seller (${dupRecord.sellerName} · ${dupRecord.mobileName}) is already in 2nd Hand!\n\nOpen the existing record to edit instead of adding a duplicate?`)
+        ? await window.mcConfirmAction(
+            `This phone/seller (${dupRecord.sellerName} · ${dupRecord.mobileName}) is already in 2nd Hand!\n\nOpen the existing record to edit instead of adding a duplicate?`,
+            "Yes, Edit",
+            { title: "Already Exists", cancelLabel: "Cancel", tone: "primary" }
+          )
         : confirm(`This phone/seller (${dupRecord.sellerName} · ${dupRecord.mobileName}) already exists. Edit it instead?`);
       if (okEdit && typeof window.mcEditSecondHandRecord === "function") {
         mcShFormOpen = false;
@@ -5739,7 +5757,7 @@ function shIsValidImeiLuhn(digits) {
   return sum % 10 === 0;
 }
 
-function shExtractAllImeis(rawText) {
+function shExtractLabeledImeis(rawText) {
   const txt = String(rawText || "");
   const ocrFix = (s) =>
     s
@@ -5752,43 +5770,65 @@ function shExtractAllImeis(rawText) {
       .replace(/B/g, "8")
       .replace(/[qg]/g, "9");
 
-  const norm = txt.replace(/([0-9OoDdQIl|!ZzSsGTBqg])[ \-./:]+(?=[0-9OoDdQIl|!ZzSsGTBqg])/g, "$1");
-  const candidateSet = [];
-  const pushUnique = (val) => {
+  let labeled1 = "";
+  let labeled2 = "";
+  const ordered = [];
+  const pushUnique = (arr, val) => {
     const clean = String(val || "").replace(/\D/g, "");
-    if (clean.length === 15 && !candidateSet.includes(clean)) candidateSet.push(clean);
+    if (clean.length === 15 && !arr.includes(clean)) arr.push(clean);
   };
 
-  // 1) Explicit 15-digit plain numbers
-  (txt.match(/\b\d{15}\b/g) || []).forEach(pushUnique);
-  // 2) Spaced/OCR-noisy digit tokens per line
-  norm.split(/[\r\n]+/).forEach((line) => {
-    const tokens = line.match(/[0-9OoDdQIl|!ZzSsGTBqg]{15,18}/g) || [];
-    tokens.forEach((tok) => {
+  // Pass 1: Look for explicit IMEI 1 / SIM 1 and IMEI 2 / SIM 2 labels line-by-line
+  const lines = txt.split(/[\r\n]+/);
+  for (const rawLine of lines) {
+    const lineNorm = rawLine.replace(/([0-9OoDdQIl|!ZzSsGTBqg])[ \-./:]+(?=[0-9OoDdQIl|!ZzSsGTBqg])/g, "$1");
+    const isSlot1 = /\b(?:imei|sim)\s*[\(\[]?\s*1\b/i.test(rawLine) && !/\b(?:imei|sim)\s*[\(\[]?\s*2\b/i.test(rawLine);
+    const isSlot2 = /\b(?:imei|sim)\s*[\(\[]?\s*2\b/i.test(rawLine) && !/\b(?:imei|sim)\s*[\(\[]?\s*1\b/i.test(rawLine);
+    const hits = [];
+    (rawLine.match(/\b\d{15}\b/g) || []).forEach((x) => pushUnique(hits, x));
+    (lineNorm.match(/[0-9OoDdQIl|!ZzSsGTBqg]{15,18}/g) || []).forEach((tok) => {
       const fixed = ocrFix(tok).replace(/\D/g, "");
-      for (let i = 0; i <= fixed.length - 15; i++) pushUnique(fixed.slice(i, i + 15));
+      for (let i = 0; i <= fixed.length - 15; i++) pushUnique(hits, fixed.slice(i, i + 15));
     });
-  });
-  // 3) Check Luhn-valid IMEIs first
-  const validLuhn = candidateSet.filter(shIsValidImeiLuhn);
-  if (validLuhn.length > 0) {
-    // Also append any other candidate whose TAC prefix matches (e.g. second SIM slot where 1 OCR digit slipped)
-    const prefixes = new Set(validLuhn.map((v) => v.slice(0, 6)));
-    const extraSameTac = candidateSet.filter((v) => !validLuhn.includes(v) && prefixes.has(v.slice(0, 6)));
-    return [...validLuhn, ...extraSameTac].slice(0, 2);
+    const bestHit = hits.find(shIsValidImeiLuhn) || hits[0] || "";
+    if (isSlot1 && bestHit && !labeled1) labeled1 = bestHit;
+    if (isSlot2 && bestHit && !labeled2) labeled2 = bestHit;
+    hits.forEach((h) => pushUnique(ordered, h));
   }
-  // 4) Fallback sliding window over digits if no token boundary matched
-  if (candidateSet.length === 0) {
+
+  // Filter ordered list while preserving top-to-bottom order (never reorder IMEI 2 ahead of IMEI 1!)
+  const validLuhn = ordered.filter(shIsValidImeiLuhn);
+  let finalOrdered = ordered.slice(0, 2);
+  if (validLuhn.length > 0) {
+    const prefixes = new Set(validLuhn.map((v) => v.slice(0, 6)));
+    // Keep top-to-bottom order among candidates that are either Luhn-valid or match the same TAC prefix
+    finalOrdered = ordered
+      .filter((v) => validLuhn.includes(v) || prefixes.has(v.slice(0, 6)))
+      .slice(0, 2);
+  } else if (finalOrdered.length === 0) {
     const digits = ocrFix(txt).replace(/\D/g, "");
     const win = [];
     for (let i = 0; i <= digits.length - 15; i++) {
       const sub = digits.slice(i, i + 15);
       if (shIsValidImeiLuhn(sub) && !win.includes(sub)) win.push(sub);
     }
-    if (win.length > 0) return win.slice(0, 2);
-    if (digits.length >= 15) return [digits.slice(0, 15)];
+    finalOrdered = win.length > 0 ? win.slice(0, 2) : (digits.length >= 15 ? [digits.slice(0, 15)] : []);
   }
-  return candidateSet.slice(0, 2);
+
+  if (labeled1 && labeled2 && labeled1 === labeled2) labeled2 = "";
+  return {
+    imei1: labeled1 || (!labeled2 ? finalOrdered[0] || "" : finalOrdered.find((x) => x !== labeled2) || ""),
+    imei2: labeled2 || (labeled1 ? finalOrdered.find((x) => x !== labeled1) || "" : (finalOrdered[1] || "")),
+    hasExplicitLabels: Boolean(labeled1 || labeled2),
+    labeled1,
+    labeled2,
+    ordered: finalOrdered
+  };
+}
+
+function shExtractAllImeis(rawText) {
+  const res = shExtractLabeledImeis(rawText);
+  return [res.imei1, res.imei2].filter(Boolean);
 }
 
 function shExtractBestImei15(rawText) {
@@ -5893,7 +5933,7 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
   let ocrBusy = false;
   let detectTimer = null;
   let ocrTimer = null;
-  const detectedImeis = [];
+  const detectedSlots = { slot1: "", slot2: "" };
 
   const stopAll = async () => {
     scanning = false;
@@ -5914,19 +5954,20 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
     setTimeout(() => { el.style.borderColor = ""; el.style.boxShadow = ""; }, 1800);
   };
 
-  const applyImeisList = async (imeisArr) => {
-    const clean = (Array.isArray(imeisArr) ? imeisArr : [imeisArr])
-      .map((x) => String(x || "").replace(/\D/g, "").slice(0, 15))
-      .filter((x) => x.length >= 12);
-    const unique = Array.from(new Set(clean)).slice(0, 2);
-    if (!unique.length) return;
+  const applyImeisList = async (slot1Val, slot2Val = "") => {
+    const clean1 = String(slot1Val || "").replace(/\D/g, "").slice(0, 15);
+    const clean2Raw = String(slot2Val || "").replace(/\D/g, "").slice(0, 15);
+    const im1 = clean1.length >= 12 ? clean1 : "";
+    const im2 = clean2Raw.length >= 12 && clean2Raw !== im1 ? clean2Raw : "";
+    if (!im1 && !im2) return;
     await stopAll();
     modal.remove();
 
     if (isSearchTarget) {
+      const targetVal = im1 || im2;
       const sInp = document.getElementById("mc-sh-search");
-      if (sInp) { sInp.value = unique[0]; highlightInput(sInp); }
-      window.mcShowToast?.(`✅ Searching IMEI ${unique[0]}`);
+      if (sInp) { sInp.value = targetVal; highlightInput(sInp); }
+      window.mcShowToast?.(`✅ Searching IMEI ${targetVal}`);
       return;
     }
 
@@ -5934,38 +5975,59 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
     const id2 = isEditTarget ? "msh-ed-imei-2" : "sh-imei-2";
     const inp1 = document.getElementById(id1);
     const inp2 = document.getElementById(id2);
-    if (inp1) { inp1.value = unique[0]; highlightInput(inp1); }
-    if (unique[1] && inp2) { inp2.value = unique[1]; highlightInput(inp2); }
-    window.mcShowToast?.(
-      unique.length >= 2
-        ? `✅ Filled IMEI 1 (${unique[0]}) & IMEI 2 (${unique[1]})`
-        : `✅ Filled IMEI 1 (${unique[0]})`
-    );
+    if (im1 && inp1) { inp1.value = im1; highlightInput(inp1); }
+    if (im2 && inp2) { inp2.value = im2; highlightInput(inp2); }
+    const msg = im1 && im2
+      ? `✅ Filled IMEI 1 (${im1}) & IMEI 2 (${im2})`
+      : im1
+      ? `✅ Filled IMEI 1 (${im1})`
+      : `✅ Filled IMEI 2 (${im2})`;
+    window.mcShowToast?.(msg);
   };
 
-  const registerFoundImeis = async (foundArr) => {
-    let added = false;
-    for (const im of foundArr) {
-      if (im && im.length === 15 && !detectedImeis.includes(im) && detectedImeis.length < 2) {
-        detectedImeis.push(im);
-        added = true;
+  const registerFoundParsed = async (parsed) => {
+    if (!parsed) return;
+    let changed = false;
+    if (parsed.hasExplicitLabels) {
+      if (parsed.labeled1 && !detectedSlots.slot1 && parsed.labeled1 !== detectedSlots.slot2) {
+        detectedSlots.slot1 = parsed.labeled1;
+        changed = true;
+      }
+      if (parsed.labeled2 && !detectedSlots.slot2 && parsed.labeled2 !== detectedSlots.slot1) {
+        detectedSlots.slot2 = parsed.labeled2;
+        changed = true;
+      }
+    } else {
+      const list = Array.isArray(parsed.ordered) ? parsed.ordered : [];
+      if (list.length >= 2) {
+        // Both seen together in top-to-bottom order — strictly map top to IMEI 1, bottom to IMEI 2!
+        if (!detectedSlots.slot1) { detectedSlots.slot1 = list[0]; changed = true; }
+        if (!detectedSlots.slot2 && list[1] !== detectedSlots.slot1) { detectedSlots.slot2 = list[1]; changed = true; }
+      } else if (list.length === 1) {
+        const one = list[0];
+        if (!detectedSlots.slot1 && one !== detectedSlots.slot2) {
+          detectedSlots.slot1 = one;
+          changed = true;
+        } else if (!detectedSlots.slot2 && one !== detectedSlots.slot1) {
+          detectedSlots.slot2 = one;
+          changed = true;
+        }
       }
     }
-    if (!added) return;
-    // In search mode, close immediately on first IMEI
+    if (!changed) return;
+
     if (isSearchTarget) {
-      await applyImeisList(detectedImeis);
+      await applyImeisList(detectedSlots.slot1, detectedSlots.slot2);
       return;
     }
     const bar = document.getElementById("mc-detected-imeis-bar");
     const d1 = document.getElementById("mc-det-1");
     const d2 = document.getElementById("mc-det-2");
     if (bar) bar.style.display = "flex";
-    if (d1) d1.textContent = detectedImeis[0] ? `IMEI 1: ${detectedImeis[0]}${shIsValidImeiLuhn(detectedImeis[0]) ? " ✓" : " (verify)"}` : "";
-    if (d2) d2.textContent = detectedImeis[1] ? `IMEI 2: ${detectedImeis[1]}${shIsValidImeiLuhn(detectedImeis[1]) ? " ✓" : " (verify)"}` : "IMEI 2: scanning... (or tap Use Detected if only 1)";
-    // Auto-complete cleanly once BOTH IMEIs are captured
-    if (detectedImeis.length >= 2) {
-      await applyImeisList(detectedImeis);
+    if (d1) d1.textContent = detectedSlots.slot1 ? `IMEI 1: ${detectedSlots.slot1}${shIsValidImeiLuhn(detectedSlots.slot1) ? " ✓" : " (verify)"}` : "IMEI 1: scanning...";
+    if (d2) d2.textContent = detectedSlots.slot2 ? `IMEI 2: ${detectedSlots.slot2}${shIsValidImeiLuhn(detectedSlots.slot2) ? " ✓" : " (verify)"}` : "IMEI 2: scanning... (or tap Use Detected if only 1)";
+    if (detectedSlots.slot1 && detectedSlots.slot2) {
+      await applyImeisList(detectedSlots.slot1, detectedSlots.slot2);
     }
   };
 
@@ -5984,17 +6046,17 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
       for (const cv of passes) {
         if (!scanning) break;
         const { data } = await window.Tesseract.recognize(cv, "eng", {
-          tessedit_char_whitelist: "0123456789IMEI :-/"
+          tessedit_char_whitelist: "0123456789IMEIS :-/()"
         });
-        const found = shExtractAllImeis(data?.text || "");
-        if (found.length) {
-          await registerFoundImeis(found);
-          if (detectedImeis.length >= 2 || !scanning) return;
+        const parsed = shExtractLabeledImeis(data?.text || "");
+        if (parsed.imei1 || parsed.imei2) {
+          await registerFoundParsed(parsed);
+          if ((detectedSlots.slot1 && detectedSlots.slot2) || !scanning) return;
         }
       }
       if (isManual && statusEl && scanning) {
-        statusEl.textContent = detectedImeis.length === 1
-          ? "Found IMEI 1! Tap 'Use Detected IMEI(s)' or show IMEI 2 clearly."
+        statusEl.textContent = (detectedSlots.slot1 || detectedSlots.slot2)
+          ? "Found 1 IMEI! Tap 'Use Detected IMEI(s)' or show both clearly."
           : "Hold steady close to the 15-digit IMEI(s) and tap Read Now again.";
       }
     } catch (_) {
@@ -6007,9 +6069,10 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
   document.getElementById("mc-close-scanner").onclick = async () => { await stopAll(); modal.remove(); };
   document.getElementById("mc-scanner-apply").onclick = () => {
     const v = document.getElementById("mc-scanner-manual").value;
-    applyImeisList(shExtractAllImeis(v).length ? shExtractAllImeis(v) : [v]);
+    const p = shExtractLabeledImeis(v);
+    applyImeisList(p.imei1 || v, p.imei2 || "");
   };
-  document.getElementById("mc-use-detected-btn").onclick = () => applyImeisList(detectedImeis);
+  document.getElementById("mc-use-detected-btn").onclick = () => applyImeisList(detectedSlots.slot1, detectedSlots.slot2);
   document.getElementById("mc-sh-ocr-now-btn").onclick = () => {
     const video = document.getElementById("mc-scanner-video");
     if (video && video.readyState >= 2) void readNumbersFromSource(video, true);
@@ -6020,8 +6083,24 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
     if (!file) return;
     const statusEl = document.getElementById("mc-scanner-status");
     statusEl.textContent = "Reading IMEI 1 & 2 from photo...";
-    const foundPhoto = [];
-    const pushF = (arr) => arr.forEach((im) => { if (im && im.length === 15 && !foundPhoto.includes(im) && foundPhoto.length < 2) foundPhoto.push(im); });
+    let slot1 = "";
+    let slot2 = "";
+    const absorbParsed = (parsed) => {
+      if (!parsed) return;
+      if (parsed.hasExplicitLabels) {
+        if (parsed.labeled1 && !slot1 && parsed.labeled1 !== slot2) slot1 = parsed.labeled1;
+        if (parsed.labeled2 && !slot2 && parsed.labeled2 !== slot1) slot2 = parsed.labeled2;
+      } else {
+        const list = parsed.ordered || [];
+        if (list.length >= 2) {
+          if (!slot1) slot1 = list[0];
+          if (!slot2 && list[1] !== slot1) slot2 = list[1];
+        } else if (list.length === 1) {
+          if (!slot1 && list[0] !== slot2) slot1 = list[0];
+          else if (!slot2 && list[0] !== slot1) slot2 = list[0];
+        }
+      }
+    };
 
     const safeDetector = typeof window.mcGetSafeBarcodeDetector === "function"
       ? await window.mcGetSafeBarcodeDetector()
@@ -6030,32 +6109,37 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
       try {
         const bmp = await createImageBitmap(file);
         const codes = await safeDetector.detect(bmp);
-        for (const c of codes) pushF(shExtractAllImeis(c.rawValue));
+        const sortedCodes = Array.from(codes || []).sort((a, b) => ((a?.boundingBox?.y || 0) - (b?.boundingBox?.y || 0)));
+        const barImeis = [];
+        for (const c of sortedCodes) {
+          shExtractAllImeis(c.rawValue).forEach((im) => { if (im && !barImeis.includes(im)) barImeis.push(im); });
+        }
+        if (barImeis.length >= 2) { slot1 = barImeis[0]; slot2 = barImeis[1]; }
+        else if (barImeis.length === 1) slot1 = barImeis[0];
       } catch (_) {}
     }
-    if (foundPhoto.length < 2 && typeof window.mcDecodeFileWithHtml5Qrcode === "function") {
+    if ((!slot1 || !slot2) && typeof window.mcDecodeFileWithHtml5Qrcode === "function") {
       const decoded = await window.mcDecodeFileWithHtml5Qrcode(file);
-      if (decoded) pushF(shExtractAllImeis(decoded));
+      if (decoded) absorbParsed(shExtractLabeledImeis(decoded));
     }
-    if (foundPhoto.length < 2 && window.Tesseract) {
+    if ((!slot1 || !slot2) && window.Tesseract) {
       try {
         statusEl.textContent = "Reading screen / printed / handwritten digits...";
         const bmp = await createImageBitmap(file);
         const canvases = shBuildOcrCanvases(bmp);
         for (const cv of [canvases.standard, canvases.inverted, canvases.handwriting]) {
           const { data } = await window.Tesseract.recognize(cv, "eng");
-          pushF(shExtractAllImeis(data?.text || ""));
-          if (foundPhoto.length >= 2) break;
+          absorbParsed(shExtractLabeledImeis(data?.text || ""));
+          if (slot1 && slot2) break;
         }
-        // Raw file fallback
-        if (!foundPhoto.length) {
+        if (!slot1 && !slot2) {
           const { data } = await window.Tesseract.recognize(file, "eng");
-          pushF(shExtractAllImeis(data?.text || ""));
+          absorbParsed(shExtractLabeledImeis(data?.text || ""));
         }
       } catch (_) {}
     }
-    if (foundPhoto.length) {
-      await applyImeisList(foundPhoto);
+    if (slot1 || slot2) {
+      await applyImeisList(slot1, slot2);
       return;
     }
     statusEl.textContent = "Could not detect a 15-digit IMEI in that photo. Crop tightly to the number or type below.";
@@ -6081,9 +6165,19 @@ window.mcShScanImeiPrompt = async function (targetMode = "form") {
           try {
             if (video.readyState >= 2) {
               const codes = await safeLiveDetector.detect(video);
+              const sortedCodes = Array.from(codes || []).sort((a, b) => ((a?.boundingBox?.y || 0) - (b?.boundingBox?.y || 0)));
               const found = [];
-              for (const c of codes) shExtractAllImeis(c.rawValue).forEach((x) => { if (!found.includes(x)) found.push(x); });
-              if (found.length) await registerFoundImeis(found);
+              for (const c of sortedCodes) {
+                shExtractAllImeis(c.rawValue).forEach((x) => { if (!found.includes(x)) found.push(x); });
+              }
+              if (found.length) {
+                await registerFoundParsed({
+                  hasExplicitLabels: false,
+                  ordered: found.slice(0, 2),
+                  imei1: found[0] || "",
+                  imei2: found[1] || ""
+                });
+              }
             }
           } catch (_) {}
           if (scanning) detectTimer = setTimeout(tickBarcode, 220);

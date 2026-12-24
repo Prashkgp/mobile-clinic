@@ -21,13 +21,14 @@ window.mcSaveCustomerSectionTag = saveCustomerSectionTag;
 
 function inferCustomerSection(rec) {
   if (rec && ["mobile", "parts", "folders", "general"].includes(rec.section)) return rec.section;
+  const itemLow = String(rec?.item_name || "").toLowerCase();
+  // Always classify folders/displays/TFT before phone brands or stored maps so folder udhar never leaks into Mobile (Kist)
+  if (/\b(folder|display|lcd|incell|oled|amoled|super\s*amoled|tft|combo|screen|gx|dd|diamond|crown|touch)\b/.test(itemLow)) return "folders";
+  if (/\b(battery|charger|cable|headphone|neckband|airpod|panel|back panel|chrome|flex|jack|mic|speaker|ringer|camera|glass|cover|watch|earphone|power bank)\b/.test(itemLow)) return "parts";
   const map = getCustomerSectionMap();
   if (rec && rec.id !== undefined && map[`id:${rec.id}`]) return map[`id:${rec.id}`];
   const nk = `${String(rec?.customer_name || "").trim().toLowerCase()}|${String(rec?.item_name || "").trim().toLowerCase()}`;
   if (nk !== "|" && map[`nk:${nk}`]) return map[`nk:${nk}`];
-  const itemLow = String(rec?.item_name || "").toLowerCase();
-  if (/\b(folder|display|lcd|incell|oled|combo|screen|gx)\b/.test(itemLow)) return "folders";
-  if (/\b(battery|charger|cable|headphone|neckband|airpod|panel|back panel|chrome|flex|jack|mic|speaker|ringer|camera|glass|cover|watch|earphone|power bank)\b/.test(itemLow)) return "parts";
   if (Number(rec?.total_kists) > 1 || Number(rec?.interest_rate) > 0 || (rec?.imei && String(rec.imei).trim().length >= 8)) return "mobile";
   if (/\b(samsung|vivo|oppo|redmi|mi|poco|oneplus|iphone|realme|moto|motorola|nokia|infinix|tecno|nothing|iqoo|galaxy|note \d)\b/.test(itemLow)) return "mobile";
   return "general";
@@ -321,24 +322,168 @@ function setCustomerFilter(filterType) {
   renderCustomerTable();
 }
 
+let mcCustBuyerMode = "regular"; // "regular" | "purchaser"
+let mcCustBuyerBound = false;
+
+function mcGetMobilePurchasersList() {
+  return typeof window.mcGetSectionSalers === "function"
+    ? (window.mcGetSectionSalers("mobile", "purchaser") || [])
+    : [];
+}
+
+function mcPopulateCustPurchasers(preselectName = "") {
+  const sel = document.getElementById("cust-purchaser-select");
+  const chips = document.getElementById("cust-purchaser-chips");
+  if (!sel || !chips) return;
+  const list = mcGetMobilePurchasersList();
+  sel.innerHTML = [
+    `<option value="">${list.length ? "-- Choose Mobile Purchaser --" : "-- No Mobile Purchasers added yet --"}</option>`,
+    ...list.map((p) => {
+      const active = preselectName && String(p.name || "").trim().toLowerCase() === preselectName.trim().toLowerCase();
+      return `<option value="${escapeCustAttr(p.name || "")}" ${active ? "selected" : ""}>${escapeCustAttr(p.name || "")}${p.phone ? ` (${escapeCustAttr(p.phone)})` : ""}</option>`;
+    }),
+    `<option value="__new__">+ Add New Mobile Purchaser...</option>`
+  ].join("");
+
+  if (list.length === 0) {
+    sel.value = "__new__";
+    chips.innerHTML = `<div style="font-size:11.5px; color:var(--muted);">No fixed mobile purchasers yet — type below or tap <strong>Edit / Add Purchasers</strong>.</div>`;
+    return;
+  }
+
+  chips.innerHTML = list.slice(0, 6).map((p) => {
+    const active = preselectName && String(p.name || "").trim().toLowerCase() === preselectName.trim().toLowerCase();
+    return `<button type="button" class="mc-khata-purchaser-chip" data-name="${escapeCustAttr(p.name || "")}" style="border:1px solid ${active ? "#1d4ed8" : "var(--border-subtle)"}; background:${active ? "#1d4ed8" : "var(--input-bg)"}; color:${active ? "#fff" : "var(--text)"}; padding:4px 9px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;">${escapeCustAttr(p.name || "")}</button>`;
+  }).join("");
+
+  chips.querySelectorAll(".mc-khata-purchaser-chip").forEach((chip) => {
+    chip.onclick = () => {
+      const name = chip.dataset.name || "";
+      sel.value = name;
+      mcApplySelectedCustPurchaser(name);
+      chips.querySelectorAll(".mc-khata-purchaser-chip").forEach((c) => {
+        const on = c === chip;
+        c.style.background = on ? "#1d4ed8" : "var(--input-bg)";
+        c.style.color = on ? "#fff" : "var(--text)";
+        c.style.borderColor = on ? "#1d4ed8" : "var(--border-subtle)";
+      });
+    };
+  });
+}
+
+function mcApplySelectedCustPurchaser(name) {
+  const nameInp = document.getElementById("cust-name");
+  const phoneInp = document.getElementById("cust-phone");
+  if (!name || name === "__new__") {
+    if (nameInp) { nameInp.value = ""; nameInp.placeholder = "New Purchaser / Shop Name *"; if (name === "__new__") nameInp.focus(); }
+    if (phoneInp) { phoneInp.value = ""; phoneInp.placeholder = "Purchaser Mobile # (Optional)"; }
+    return;
+  }
+  const found = mcGetMobilePurchasersList().find(
+    (p) => String(p.name || "").trim().toLowerCase() === name.trim().toLowerCase()
+  );
+  if (nameInp) nameInp.value = found?.name || name;
+  if (phoneInp) phoneInp.value = found?.phone || "";
+}
+
+function mcSetCustBuyerMode(nextMode, resetInputs = false) {
+  mcCustBuyerMode = nextMode === "purchaser" ? "purchaser" : "regular";
+  const isPurchaser = mcCustBuyerMode === "purchaser";
+  const regBtn = document.getElementById("cust-mode-regular");
+  const purBtn = document.getElementById("cust-mode-purchaser");
+  const purWrap = document.getElementById("cust-fixed-purchaser-wrap");
+  const nameInp = document.getElementById("cust-name");
+  const phoneInp = document.getElementById("cust-phone");
+
+  if (regBtn) {
+    regBtn.style.background = !isPurchaser ? "#0f766e" : "transparent";
+    regBtn.style.color = !isPurchaser ? "#fff" : "var(--muted)";
+  }
+  if (purBtn) {
+    purBtn.style.background = isPurchaser ? "#1d4ed8" : "transparent";
+    purBtn.style.color = isPurchaser ? "#fff" : "var(--muted)";
+  }
+  if (purWrap) purWrap.style.display = isPurchaser ? "flex" : "none";
+
+  if (resetInputs) {
+    if (nameInp) nameInp.value = "";
+    if (phoneInp) phoneInp.value = "";
+  }
+  if (nameInp) nameInp.placeholder = isPurchaser ? "Purchaser / Shop Name *" : "Customer Name (e.g., Rahul Sharma)";
+  if (phoneInp) phoneInp.placeholder = isPurchaser ? "Purchaser Mobile # (auto-fills)" : "Customer Mobile # (Optional)";
+
+  const sec = window.mcActiveKhataSection || "mobile";
+  const showKistFields = sec === "mobile" && !isPurchaser;
+  ["cust-interest", "cust-total-kists", "kist-live-preview"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = showKistFields ? "" : "none";
+  });
+  const startMonthWrap = document.getElementById("cust-start-month")?.closest(".month-input-wrap");
+  if (startMonthWrap) startMonthWrap.style.display = showKistFields ? "" : "none";
+  const paidInput = document.getElementById("cust-paid-now");
+  if (paidInput) paidInput.placeholder = showKistFields ? "Down Payment Today (₹)" : "Amount Paid Today (₹)";
+
+  if (isPurchaser) {
+    const intInp = document.getElementById("cust-interest");
+    const tkInp = document.getElementById("cust-total-kists");
+    if (intInp) intInp.value = "0";
+    if (tkInp) tkInp.value = "1";
+    mcPopulateCustPurchasers(nameInp?.value || "");
+  }
+  updateKistPreview();
+}
+
+function mcBindCustBuyerControls() {
+  if (mcCustBuyerBound) return;
+  const regBtn = document.getElementById("cust-mode-regular");
+  const purBtn = document.getElementById("cust-mode-purchaser");
+  const purSel = document.getElementById("cust-purchaser-select");
+  const manageBtn = document.getElementById("cust-manage-purchasers-btn");
+  if (!regBtn || !purBtn) return;
+  mcCustBuyerBound = true;
+
+  regBtn.addEventListener("click", () => mcSetCustBuyerMode("regular", true));
+  purBtn.addEventListener("click", () => mcSetCustBuyerMode("purchaser", true));
+  purSel?.addEventListener("change", () => mcApplySelectedCustPurchaser(purSel.value));
+  manageBtn?.addEventListener("click", () => {
+    if (typeof window.mcOpenSalersManager === "function") {
+      window.mcOpenSalersManager("mobile", () => {
+        const curName = document.getElementById("cust-name")?.value || "";
+        mcPopulateCustPurchasers(curName);
+      }, "purchaser");
+    }
+  });
+}
+
 function mcApplyKhataSectionMode() {
+  mcBindCustBuyerControls();
   const sec = window.mcActiveKhataSection || "mobile";
   const isMobileSec = sec === "mobile";
   const form = document.getElementById("customer-form");
+
+  const buyerModeWrap = document.getElementById("cust-buyer-mode-wrap");
+  if (buyerModeWrap) buyerModeWrap.style.display = isMobileSec ? "flex" : "none";
+  if (!isMobileSec) {
+    mcCustBuyerMode = "regular";
+    const purWrap = document.getElementById("cust-fixed-purchaser-wrap");
+    if (purWrap) purWrap.style.display = "none";
+  }
+
+  const showKistFields = isMobileSec && mcCustBuyerMode !== "purchaser";
   const kistWrapIds = ["cust-interest", "cust-total-kists", "kist-live-preview"];
   kistWrapIds.forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.style.display = isMobileSec ? "" : "none";
+    if (el) el.style.display = showKistFields ? "" : "none";
   });
   const startMonthWrap = document.getElementById("cust-start-month")?.closest(".month-input-wrap");
-  if (startMonthWrap) startMonthWrap.style.display = isMobileSec ? "" : "none";
+  if (startMonthWrap) startMonthWrap.style.display = showKistFields ? "" : "none";
 
   const imeiInput = document.getElementById("cust-imei");
   const imeiWrap = imeiInput?.closest(".barcode-input-group");
   if (imeiWrap) imeiWrap.style.display = isMobileSec ? "" : "none";
 
   const paidInput = document.getElementById("cust-paid-now");
-  if (paidInput) paidInput.placeholder = isMobileSec ? "Down Payment Today (₹)" : "Amount Paid Today (₹)";
+  if (paidInput) paidInput.placeholder = showKistFields ? "Down Payment Today (₹)" : "Amount Paid Today (₹)";
 
   const heading = document.querySelector("#view-customers section.card h2");
   if (heading) {
@@ -368,11 +513,14 @@ function mcApplyKhataSectionMode() {
   if (monthlyBtn) monthlyBtn.style.display = isMobileSec ? "" : "none";
   if (!isMobileSec && customerFilter === "monthly") customerFilter = "all";
 
-  if (!isMobileSec && form) {
+  if ((!isMobileSec || mcCustBuyerMode === "purchaser") && form) {
     const intInp = document.getElementById("cust-interest");
     const tkInp = document.getElementById("cust-total-kists");
     if (intInp) intInp.value = "0";
     if (tkInp) tkInp.value = "1";
+  }
+  if (isMobileSec && mcCustBuyerMode === "purchaser") {
+    mcPopulateCustPurchasers(document.getElementById("cust-name")?.value || "");
   }
 
   const dueTh = document.querySelector("#view-customers thead th:nth-child(5)");
@@ -383,6 +531,39 @@ function mcApplyKhataSectionMode() {
   document.body.classList.toggle("mc-non-mobile-khata", !isMobileSec);
 }
 window.mcApplyKhataSectionMode = mcApplyKhataSectionMode;
+
+window.mcPrefillKhataNewSale = function (item) {
+  if (!item) return;
+  window.mcActiveKhataSection = "mobile";
+  mcBindCustBuyerControls();
+  toggleCustomerForm(true);
+  mcSetCustBuyerMode("regular", false);
+
+  const nameEl = document.getElementById("cust-name");
+  const phoneEl = document.getElementById("cust-phone");
+  const itemEl = document.getElementById("cust-item");
+  const imeiEl = document.getElementById("cust-imei");
+  const priceEl = document.getElementById("cust-sold-price");
+  const paidEl = document.getElementById("cust-paid-now");
+  const intEl = document.getElementById("cust-interest");
+  const tkEl = document.getElementById("cust-total-kists");
+  const deductEl = document.getElementById("deduct-stock-check");
+
+  if (nameEl) nameEl.value = "";
+  if (phoneEl) phoneEl.value = "";
+  if (itemEl) itemEl.value = item.name || "";
+  if (imeiEl) imeiEl.value = item.barcode || "";
+  if (priceEl) priceEl.value = Number(item.sell_price) > 0 ? String(item.sell_price) : "";
+  if (paidEl) paidEl.value = "";
+  if (intEl) intEl.value = "0";
+  if (tkEl) tkEl.value = "1";
+  if (deductEl) deductEl.checked = true;
+
+  mcApplyKhataSectionMode();
+  updateKistPreview();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  setTimeout(() => nameEl?.focus(), 120);
+};
 
 // 4. RENDER CUSTOMER & IMEI TABLE
 function renderCustomerTable() {
@@ -543,9 +724,22 @@ customerForm.addEventListener("submit", async function (event) {
 
   const activeSec = window.mcActiveKhataSection === "all" ? "mobile" : (window.mcActiveKhataSection || "mobile");
   const isMobileSec = activeSec === "mobile";
-  const effectiveInterest = isMobileSec ? interestRate : 0;
-  const effectiveKists = isMobileSec ? totalKists : 1;
-  const effectiveStartMonth = isMobileSec ? startMonth : null;
+  const isFixedPurchaser = isMobileSec && mcCustBuyerMode === "purchaser";
+  const effectiveInterest = isMobileSec && !isFixedPurchaser ? interestRate : 0;
+  const effectiveKists = isMobileSec && !isFixedPurchaser ? totalKists : 1;
+  const effectiveStartMonth = isMobileSec && !isFixedPurchaser ? startMonth : null;
+
+  if (isFixedPurchaser && custName && typeof window.mcAddSectionSaler === "function") {
+    const existingList = mcGetMobilePurchasersList();
+    const matched = existingList.find(
+      (p) => String(p.name || "").trim().toLowerCase() === custName.toLowerCase()
+    );
+    if (!matched) {
+      window.mcAddSectionSaler("mobile", { name: custName, phone: custPhone || "", role: "purchaser" });
+    } else if (custPhone && !matched.phone) {
+      window.mcAddSectionSaler("mobile", { name: matched.name, phone: custPhone, role: matched.role || "purchaser" });
+    }
+  }
 
   const principal = Math.max(0, cashPrice - downPayment);
   const interestAmount = Math.round((principal * effectiveInterest) / 100);
@@ -568,23 +762,26 @@ customerForm.addEventListener("submit", async function (event) {
   };
 
   let insertedId = null;
-  const { data: insData, error } = await db.from("customer_sales").insert([newRecordPayload]).select();
+  // Fixed Mobile Purchaser sales are Udhar/Account — keep ONLY in Bills (do NOT create a Khata/Kist entry)
+  if (!isFixedPurchaser) {
+    const { data: insData, error } = await db.from("customer_sales").insert([newRecordPayload]).select();
 
-  if (error) {
-    // Graceful local fallback if Supabase isn't configured or offline
-    insertedId = -Date.now();
-    customerRecords.unshift({
-      id: insertedId,
-      _isSample: true,
-      sale_date: new Date().toISOString(),
-      section: activeSec,
-      ...newRecordPayload
-    });
-    syncCustomerRecordsGlobal();
-    saveCustomerSectionTag(insertedId, custName, itemName, activeSec);
-  } else {
-    insertedId = Array.isArray(insData) && insData[0] ? insData[0].id : null;
-    saveCustomerSectionTag(insertedId, custName, itemName, activeSec);
+    if (error) {
+      // Graceful local fallback if Supabase isn't configured or offline
+      insertedId = -Date.now();
+      customerRecords.unshift({
+        id: insertedId,
+        _isSample: true,
+        sale_date: new Date().toISOString(),
+        section: activeSec,
+        ...newRecordPayload
+      });
+      syncCustomerRecordsGlobal();
+      saveCustomerSectionTag(insertedId, custName, itemName, activeSec);
+    } else {
+      insertedId = Array.isArray(insData) && insData[0] ? insData[0].id : null;
+      saveCustomerSectionTag(insertedId, custName, itemName, activeSec);
+    }
   }
 
   if (shouldDeductStock && typeof inventory !== "undefined") {
@@ -600,8 +797,13 @@ customerForm.addEventListener("submit", async function (event) {
   if (typeof window.mcAutoCreateBillFromExternal === "function") {
     try {
       const noteParts = [
+        isFixedPurchaser ? "Fixed Mobile Purchaser" : "",
         imei ? `IMEI: ${imei}` : "",
-        remainingKist > 0 ? `Down: ₹${downPayment} · Kist Due: ₹${remainingKist}` : "Paid Full"
+        remainingKist > 0
+          ? isFixedPurchaser
+            ? `Paid: ₹${downPayment} · Udhar Due: ₹${remainingKist}`
+            : `Down: ₹${downPayment} · Kist Due: ₹${remainingKist}`
+          : "Paid Full"
       ].filter(Boolean);
       const savedTx = await window.mcAutoCreateBillFromExternal({
         type: "sale",
@@ -609,7 +811,7 @@ customerForm.addEventListener("submit", async function (event) {
         partyPhone: custPhone || "",
         items: [{ name: itemName, qty: 1, rate: totalPayableWithInterest }],
         totalAmount: totalPayableWithInterest,
-        paymentMethod: remainingKist > 0 ? "Kist / Khata" : "Cash",
+        paymentMethod: remainingKist > 0 ? (isFixedPurchaser ? "Udhar / Account" : "Kist / Khata") : "Cash",
         notes: noteParts.join(" · ")
       });
       autoBillNo = savedTx?.billNumber || "";
@@ -617,6 +819,7 @@ customerForm.addEventListener("submit", async function (event) {
   }
 
   customerForm.reset();
+  mcSetCustBuyerMode("regular", false);
   document.getElementById("cust-interest").value = "0";
   document.getElementById("cust-total-kists").value = "1";
   document.getElementById("deduct-stock-check").checked = true;
@@ -626,11 +829,19 @@ customerForm.addEventListener("submit", async function (event) {
   toggleCustomerForm(false);
   loadCustomerRecords();
   if (typeof window.mcShowToast === "function") {
-    window.mcShowToast(
-      autoBillNo
-        ? `✅ Khata saved & Sale Bill ${autoBillNo} created`
-        : `✅ Khata record saved for ${custName}`
-    );
+    if (isFixedPurchaser) {
+      window.mcShowToast(
+        autoBillNo
+          ? `✅ Saved to Bills (${autoBillNo}) — settle Udhar in Bills`
+          : `✅ Saved sale for ${custName} in Bills`
+      );
+    } else {
+      window.mcShowToast(
+        autoBillNo
+          ? `✅ Khata saved & Sale Bill ${autoBillNo} created`
+          : `✅ Khata record saved for ${custName}`
+      );
+    }
   }
 });
 

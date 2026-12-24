@@ -203,6 +203,19 @@
           <option value="Universal"></option>
         </datalist>
         <input type="text" id="box-serial" class="hidden" placeholder="Box # (optional)" />
+        <div id="mobile-saler-wrap" class="hidden" style="grid-column:1/-1; display:none; flex-direction:column; gap:8px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span style="font-size:12px; font-weight:800; color:var(--muted);">Saler (Bought From · Optional)</span>
+            <div style="display:inline-flex; gap:4px; background:var(--toggle-bg, #e2e8f0); padding:3px; border-radius:9px;">
+              <button type="button" id="mobile-saler-mode-saved" style="border:none; border-radius:7px; padding:4px 10px; font-size:11.5px; font-weight:800; cursor:pointer; background:#0f766e; color:#fff;">Choose</button>
+              <button type="button" id="mobile-saler-mode-new" style="border:none; border-radius:7px; padding:4px 10px; font-size:11.5px; font-weight:800; cursor:pointer; background:transparent; color:var(--muted);">+ New</button>
+            </div>
+          </div>
+          <select id="mobile-saler-select"></select>
+          <input type="text" id="mobile-saler" class="hidden" list="mobile-saler-list" placeholder="Saler name (optional)" autocomplete="off" />
+          <datalist id="mobile-saler-list"></datalist>
+          <input type="tel" id="mobile-saler-phone" placeholder="Saler mobile # (auto-fills)" autocomplete="off" />
+        </div>
         <input type="text" id="compatible-models" class="hidden" placeholder="Fits models (e.g., Y20, Y20i, Y12s)" />
         <input type="number" id="stock-qty" placeholder="Stock qty" min="0" required />
         <input type="number" id="min-limit" placeholder="Alert limit" min="0" value="5" required />
@@ -327,6 +340,20 @@
       </div>
 
       <form id="customer-form" class="hidden">
+        <div id="cust-buyer-mode-wrap" style="grid-column:1/-1; display:flex; flex-direction:column; gap:8px;">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:4px; border-radius:11px; background:var(--toggle-bg, #f1f5f9);">
+            <button type="button" id="cust-mode-regular" style="border:none; border-radius:8px; padding:9px 8px; font-size:12.5px; font-weight:800; cursor:pointer; background:#0f766e; color:#fff;">Regular Customer</button>
+            <button type="button" id="cust-mode-purchaser" style="border:none; border-radius:8px; padding:9px 8px; font-size:12.5px; font-weight:800; cursor:pointer; background:transparent; color:var(--muted);">Fixed Mobile Purchaser</button>
+          </div>
+          <div id="cust-fixed-purchaser-wrap" style="display:none; flex-direction:column; gap:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <label for="cust-purchaser-select" style="font-size:12px; font-weight:800; color:var(--muted); margin:0;">Select Mobile Purchaser *</label>
+              <button type="button" id="cust-manage-purchasers-btn" style="border:none; background:transparent; color:#1d4ed8; font-size:12px; font-weight:800; cursor:pointer; padding:2px 4px;">Edit / Add Purchasers</button>
+            </div>
+            <select id="cust-purchaser-select"></select>
+            <div id="cust-purchaser-chips" style="display:flex; flex-wrap:wrap; gap:5px;"></div>
+          </div>
+        </div>
         <input type="text" id="cust-name" placeholder="Customer Name (e.g., Rahul Sharma)" required />
         <input type="tel" id="cust-phone" placeholder="Customer Mobile # (Optional)" />
         <input

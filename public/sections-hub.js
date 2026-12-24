@@ -71,11 +71,9 @@
     return typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
   }
 
-  // Khata & Kist is strictly Admin-only unless Admin explicitly checks sectionKhata for a staff worker
+  // Khata & Kist is strictly Admin-only (never opens on staff phones)
   function canAccessKhata() {
-    if (isAdmin()) return true;
-    const p = getPerms();
-    return p.sectionKhata === true;
+    return isAdmin();
   }
   window.mcCanAccessKhata = canAccessKhata;
 
@@ -248,12 +246,11 @@
   window.mcUpdateSectionSaler = updateSectionSaler;
   window.mcDeleteSectionSaler = deleteSectionSaler;
 
-  // Clean Manage Salers & Purchasers modal (tab toggle across Mobile / Folders / Parts + Saler/Purchaser/Both, NO KYC!)
-  window.mcOpenSalersManager = function (initialSection = "mobile", onChanged = null) {
+  // Clean Manage Salers & Purchasers modal (separate Salers vs Purchasers tabs, NO confusing nested toggle!)
+  window.mcOpenSalersManager = function (initialSection = "mobile", onChanged = null, initialRole = "saler") {
     document.getElementById("mc-salers-manager-modal")?.remove();
     let curSec = normalizeSalerSection(initialSection);
-    let curRoleFilter = "all"; // "all" | "saler" | "purchaser"
-    let formRole = "saler"; // "saler" | "purchaser" | "both"
+    let activeRole = initialRole === "purchaser" ? "purchaser" : "saler";
     let editingId = null;
 
     const secLabels = {
@@ -263,9 +260,9 @@
     };
 
     const roleMeta = {
-      saler: { label: "Saler", bg: "rgba(15,118,110,0.14)", color: "#0f766e" },
-      purchaser: { label: "Purchaser", bg: "rgba(29,78,216,0.14)", color: "#1d4ed8" },
-      both: { label: "Both", bg: "rgba(217,119,6,0.16)", color: "#b45309" }
+      saler: { label: "Saler", plural: "Salers", accent: "#0f766e", bg: "rgba(15,118,110,0.14)", color: "#0f766e" },
+      purchaser: { label: "Purchaser", plural: "Purchasers", accent: "#1d4ed8", bg: "rgba(29,78,216,0.14)", color: "#1d4ed8" },
+      both: { label: "Both", plural: "Both", accent: "#b45309", bg: "rgba(217,119,6,0.16)", color: "#b45309" }
     };
 
     const modal = document.createElement("div");
@@ -283,36 +280,28 @@
       const allSecList = getSectionSalers(curSec, "all");
       const salerCount = allSecList.filter((s) => s.role === "saler" || s.role === "both").length;
       const purchaserCount = allSecList.filter((s) => s.role === "purchaser" || s.role === "both").length;
-      const list = getSectionSalers(curSec, curRoleFilter);
+      const list = getSectionSalers(curSec, activeRole);
       const editingItem = editingId ? allSecList.find((s) => String(s.id) === String(editingId)) : null;
-      const nameLabel =
-        formRole === "purchaser"
-          ? "Purchaser / Buyer Name *"
-          : formRole === "both"
-          ? "Party / Shop Name *"
-          : "Saler / Shop Name *";
+      const rmActive = roleMeta[activeRole];
+      const nameLabel = activeRole === "purchaser" ? "Purchaser / Buyer Name *" : "Saler / Shop Name *";
+      const namePlaceholder = activeRole === "purchaser" ? "e.g., Rahul Mobile Shop" : "e.g., Sharma Display House";
       const formTitle = editingItem
-        ? `Edit ${roleMeta[formRole].label} (${esc(secLabels[curSec])})`
-        : `+ Add New ${esc(secLabels[curSec])} ${roleMeta[formRole].label}`;
-      const listHeading =
-        curRoleFilter === "purchaser"
-          ? `${esc(secLabels[curSec])} Purchasers (${list.length})`
-          : curRoleFilter === "saler"
-          ? `${esc(secLabels[curSec])} Salers (${list.length})`
-          : `${esc(secLabels[curSec])} Salers & Purchasers (${list.length})`;
+        ? `Edit ${rmActive.label}`
+        : `Add ${rmActive.label}`;
+      const listHeading = `${esc(secLabels[curSec])} ${rmActive.plural} (${list.length})`;
 
       modal.innerHTML = `
-        <div class="mc-sheet-card" role="dialog" aria-modal="true" style="max-width:500px; max-height:92vh; overflow-y:auto;">
+        <div class="mc-sheet-card" role="dialog" aria-modal="true" style="max-width:480px; max-height:92vh; overflow-y:auto;">
           <div class="mc-sheet-head">
             <div>
               <h3 class="mc-sheet-title">Salers &amp; Purchasers</h3>
-              <p class="mc-sheet-sub">Manage Salers (buy from) and Purchasers (sell to) per section.</p>
+              <p class="mc-sheet-sub">${activeRole === "saler" ? "People you buy stock from." : "Regular buyers you sell stock to."}</p>
             </div>
             <button type="button" class="mc-sheet-close" id="mc-sm-close" aria-label="Close">✕</button>
           </div>
 
           <!-- Section toggle -->
-          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:4px; border-radius:11px; background:${dark ? "#0f172a" : "#f1f5f9"}; border:1px solid var(--border-subtle); margin-bottom:8px;">
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:4px; border-radius:11px; background:${dark ? "#0f172a" : "#f1f5f9"}; margin-bottom:10px;">
             ${["mobile", "folders", "parts"]
               .map(
                 (s) => `
@@ -323,16 +312,15 @@
               .join("")}
           </div>
 
-          <!-- Role filter toggle -->
-          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:12px;">
+          <!-- Role toggle: Salers vs Purchasers only -->
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:12px;">
             ${[
-              { key: "all", label: `All (${allSecList.length})` },
-              { key: "saler", label: `Salers (${salerCount})` },
-              { key: "purchaser", label: `Purchasers (${purchaserCount})` }
+              { key: "saler", label: `Salers · Buy From (${salerCount})` },
+              { key: "purchaser", label: `Purchasers · Sell To (${purchaserCount})` }
             ]
               .map(
                 (rf) => `
-              <button type="button" class="mc-sm-role-filter" data-role="${rf.key}" style="border:1px solid ${curRoleFilter === rf.key ? (rf.key === "purchaser" ? "#1d4ed8" : "#0f766e") : "var(--border-subtle)"}; border-radius:999px; padding:6px 8px; font-size:11.5px; font-weight:800; cursor:pointer; background:${curRoleFilter === rf.key ? (rf.key === "purchaser" ? "#1d4ed8" : "#0f766e") : "transparent"}; color:${curRoleFilter === rf.key ? "#fff" : "var(--muted)"};">
+              <button type="button" class="mc-sm-role-filter" data-role="${rf.key}" style="border:1px solid ${activeRole === rf.key ? roleMeta[rf.key].accent : "var(--border-subtle)"}; border-radius:10px; padding:9px 8px; font-size:12px; font-weight:800; cursor:pointer; background:${activeRole === rf.key ? roleMeta[rf.key].accent : "transparent"}; color:${activeRole === rf.key ? "#fff" : "var(--muted)"};">
                 ${rf.label}
               </button>`
               )
@@ -340,28 +328,14 @@
           </div>
 
           <!-- Add / Edit Form -->
-          <form id="mc-sm-form" style="display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:12px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid var(--border-subtle); margin-bottom:12px;">
-            <div style="font-size:12px; font-weight:800; color:${formRole === "purchaser" ? "#1d4ed8" : "#0f766e"};">
+          <form id="mc-sm-form" style="display:flex; flex-direction:column; gap:8px; padding:12px; border-radius:12px; background:${dark ? "#0f172a" : "#f8fafc"}; border:none; margin-bottom:14px;">
+            <div style="font-size:12.5px; font-weight:800; color:${rmActive.accent};">
               ${formTitle}
-            </div>
-            <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
-              ${[
-                { key: "saler", label: "Saler" },
-                { key: "purchaser", label: "Purchaser" },
-                { key: "both", label: "Both" }
-              ]
-                .map(
-                  (r) => `
-                <button type="button" class="mc-sm-form-role" data-role="${r.key}" style="border:1px solid ${formRole === r.key ? roleMeta[r.key].color : "var(--border-subtle)"}; border-radius:8px; padding:6px 4px; font-size:11.5px; font-weight:800; cursor:pointer; background:${formRole === r.key ? roleMeta[r.key].bg : "transparent"}; color:${formRole === r.key ? roleMeta[r.key].color : "var(--muted)"};">
-                  ${r.label}
-                </button>`
-                )
-                .join("")}
             </div>
             <div class="mc-field-row">
               <div class="mc-field">
                 <label for="mc-sm-name">${nameLabel}</label>
-                <input id="mc-sm-name" type="text" required placeholder="e.g., Sharma Display House" value="${esc(editingItem?.name || "")}" />
+                <input id="mc-sm-name" type="text" required placeholder="${namePlaceholder}" value="${esc(editingItem?.name || "")}" />
               </div>
               <div class="mc-field">
                 <label for="mc-sm-phone">Phone # (optional)</label>
@@ -374,7 +348,7 @@
             </div>
             <div style="display:flex; gap:8px; justify-content:flex-end;">
               ${editingItem ? `<button type="button" id="mc-sm-cancel-edit" class="mc-btn-secondary" style="padding:8px 14px;">Cancel</button>` : ""}
-              <button type="submit" class="mc-btn-primary" style="padding:8px 16px;">${editingItem ? "Save Changes" : `Add ${roleMeta[formRole].label}`}</button>
+              <button type="submit" class="mc-btn-primary" style="padding:8px 16px; background:${rmActive.accent};">${editingItem ? "Save Changes" : `Add ${rmActive.label}`}</button>
             </div>
           </form>
 
@@ -385,18 +359,18 @@
           <div style="display:flex; flex-direction:column; gap:7px; max-height:260px; overflow-y:auto;">
             ${
               list.length === 0
-                ? `<div style="padding:18px 12px; text-align:center; border:1px dashed var(--border-subtle); border-radius:12px; color:var(--muted); font-size:12.5px;">
-                    No ${curRoleFilter === "purchaser" ? "purchasers" : curRoleFilter === "saler" ? "salers" : "entries"} added for ${esc(secLabels[curSec])} yet.<br/>Use the form above to add one.
+                ? `<div style="padding:18px 12px; text-align:center; border-radius:12px; background:${dark ? "#0f172a" : "#f8fafc"}; color:var(--muted); font-size:12.5px;">
+                    No ${rmActive.plural.toLowerCase()} added for ${esc(secLabels[curSec])} yet.<br/>Use the form above to add one.
                   </div>`
                 : list
                     .map((s) => {
-                      const rm = roleMeta[normalizeSalerRole(s.role)];
+                      const isBoth = normalizeSalerRole(s.role) === "both";
                       return `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 12px; border-radius:11px; border:1px solid var(--border-subtle); background:${dark ? "#111827" : "#fff"};">
                   <div style="min-width:0;">
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                       <span style="font-size:13.5px; font-weight:800; overflow:hidden; text-overflow:ellipsis;">${esc(s.name)}</span>
-                      <span style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:${rm.bg}; color:${rm.color};">${rm.label}</span>
+                      ${isBoth ? `<span style="font-size:10px; font-weight:800; padding:2px 7px; border-radius:999px; background:${roleMeta.both.bg}; color:${roleMeta.both.color};">Both</span>` : ""}
                     </div>
                     ${s.phone || s.note ? `<div style="font-size:11.5px; color:var(--muted);">${[s.phone, s.note].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
                   </div>
@@ -417,37 +391,18 @@
         b.onclick = () => {
           curSec = b.dataset.sec;
           editingId = null;
-          formRole = curRoleFilter === "purchaser" ? "purchaser" : "saler";
           render();
         };
       });
       modal.querySelectorAll(".mc-sm-role-filter").forEach((b) => {
         b.onclick = () => {
-          curRoleFilter = b.dataset.role || "all";
-          if (!editingId) {
-            formRole = curRoleFilter === "purchaser" ? "purchaser" : "saler";
-          }
+          activeRole = b.dataset.role === "purchaser" ? "purchaser" : "saler";
+          editingId = null;
           render();
-        };
-      });
-      modal.querySelectorAll(".mc-sm-form-role").forEach((b) => {
-        b.onclick = () => {
-          const draftName = modal.querySelector("#mc-sm-name")?.value || "";
-          const draftPhone = modal.querySelector("#mc-sm-phone")?.value || "";
-          const draftNote = modal.querySelector("#mc-sm-note")?.value || "";
-          formRole = normalizeSalerRole(b.dataset.role);
-          render();
-          const nEl = modal.querySelector("#mc-sm-name");
-          const pEl = modal.querySelector("#mc-sm-phone");
-          const ntEl = modal.querySelector("#mc-sm-note");
-          if (nEl) nEl.value = draftName;
-          if (pEl) pEl.value = draftPhone;
-          if (ntEl) ntEl.value = draftNote;
         };
       });
       modal.querySelector("#mc-sm-cancel-edit")?.addEventListener("click", () => {
         editingId = null;
-        formRole = curRoleFilter === "purchaser" ? "purchaser" : "saler";
         render();
       });
       modal.querySelector("#mc-sm-form").onsubmit = (e) => {
@@ -457,13 +412,14 @@
         const note = modal.querySelector("#mc-sm-note").value.trim();
         if (!name) return;
         if (editingId) {
-          updateSectionSaler(curSec, editingId, { name, phone, note, role: formRole });
-          toast(`Updated ${roleMeta[formRole].label.toLowerCase()} "${name}"`);
+          const existing = getSectionSalers(curSec, "all").find((s) => String(s.id) === String(editingId));
+          const preservedRole = existing?.role === "both" ? "both" : activeRole;
+          updateSectionSaler(curSec, editingId, { name, phone, note, role: preservedRole });
+          toast(`Updated ${rmActive.label.toLowerCase()} "${name}"`);
           editingId = null;
-          formRole = curRoleFilter === "purchaser" ? "purchaser" : "saler";
         } else {
-          addSectionSaler(curSec, { name, phone, note, role: formRole });
-          toast(`Added "${name}" as ${roleMeta[formRole].label}`);
+          addSectionSaler(curSec, { name, phone, note, role: activeRole });
+          toast(`Added "${name}" as ${rmActive.label}`);
         }
         if (typeof onChanged === "function") onChanged();
         render();
@@ -471,8 +427,6 @@
       modal.querySelectorAll(".mc-sm-edit").forEach((btn) => {
         btn.onclick = () => {
           editingId = btn.dataset.id;
-          const target = getSectionSalers(curSec, "all").find((s) => String(s.id) === String(editingId));
-          formRole = normalizeSalerRole(target?.role);
           render();
           setTimeout(() => modal.querySelector("#mc-sm-name")?.focus(), 40);
         };
@@ -1347,9 +1301,9 @@
     pushGuardState();
   };
 
-  function activateKhataSection(khataSec) {
+  function activateKhataSection(khataSec, onReady = null) {
     if (!canAccessKhata()) {
-      toast("Khata / Kist is Admin-only unless enabled for your account.", true);
+      toast("Khata / Kist is available only on the Admin phone.", true);
       return;
     }
     window.mcActiveKhataSection = khataSec;
@@ -1361,8 +1315,31 @@
     setTimeout(() => {
       if (typeof window.mcApplyKhataSectionMode === "function") window.mcApplyKhataSectionMode();
       if (typeof window.renderCustomerTable === "function") window.renderCustomerTable();
+      if (typeof onReady === "function") onReady();
     }, 100);
   }
+
+  window.mcOpenMobileKhataSaleForItem = function (item) {
+    if (!canAccessKhata()) {
+      toast("Khata / Kist is available only on the Admin phone.", true);
+      return;
+    }
+    if (!item) return;
+    if (activeSection !== "mobile") {
+      activeSection = "mobile";
+      localStorage.setItem(MC_SECTION_KEY, "mobile");
+      hideHubOverlay();
+      renderSectionBar();
+    }
+    activeSectionDockId = "mob_khata";
+    renderSectionDock();
+    activateKhataSection("mobile", () => {
+      if (typeof window.mcPrefillKhataNewSale === "function") {
+        window.mcPrefillKhataNewSale(item);
+      }
+    });
+    pushGuardState();
+  };
 
   function openSection(secId, pushHistory = true) {
     const p = getPerms();
@@ -1430,7 +1407,7 @@
         ? "Folders & Displays"
         : "Parts & Accessories";
     const salerSectionLabel =
-      section === "mobile" ? "Mobile Saler" : section === "folders" ? "Folder Saler" : "Parts Saler";
+      section === "mobile" ? "Mobile Purchaser" : section === "folders" ? "Folder Purchaser" : "Parts Purchaser";
 
     const currentStock = Number(item.stock || 0);
     const defaultRate = Number(item.sell_price || 0);
@@ -1515,17 +1492,17 @@
             }
           </div>
 
-          <!-- FIXED SALER FIELDS (SCOPED TO THIS SECTION, NO KYC) -->
+          <!-- FIXED PURCHASER FIELDS (SCOPED TO THIS SECTION, NO KYC) -->
           <div id="mc-qs-saler-wrap" style="display:none;">
             <div class="mc-field">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
                 <label for="mc-qs-saler-select" style="margin:0;">Select ${esc(salerSectionLabel)} *</label>
-                <button type="button" id="mc-qs-manage-salers-btn" style="border:none; background:transparent; color:#0f766e; font-size:12px; font-weight:800; cursor:pointer; padding:2px 4px;">Edit / Add Salers</button>
+                <button type="button" id="mc-qs-manage-salers-btn" style="border:none; background:transparent; color:#0f766e; font-size:12px; font-weight:800; cursor:pointer; padding:2px 4px;">Edit / Add Purchasers</button>
               </div>
               <select id="mc-qs-saler-select"></select>
               <div id="mc-qs-saler-chips" style="display:flex; flex-wrap:wrap; gap:5px; margin-top:7px;"></div>
               <div id="mc-qs-new-saler-box" style="display:none; flex-direction:column; gap:6px; margin-top:8px; padding:10px; border-radius:10px; background:${dark ? "#0f172a" : "#f8fafc"}; border:1px solid var(--border-subtle);">
-                <input id="mc-qs-new-saler-name" type="text" placeholder="New saler / shop name *" />
+                <input id="mc-qs-new-saler-name" type="text" placeholder="New purchaser / buyer name *" />
                 <input id="mc-qs-new-saler-phone" type="tel" placeholder="Phone # (optional)" />
               </div>
             </div>
@@ -1643,7 +1620,7 @@
     const newSalerPhone = document.getElementById("mc-qs-new-saler-phone");
 
     function populateSectionSalers(preselectName = "") {
-      const salers = getSectionSalers(section);
+      const salers = getSectionSalers(section, "purchaser");
       const opts = [
         `<option value="">${salers.length ? `-- Choose ${esc(salerSectionLabel)} --` : `-- No ${esc(salerSectionLabel)} added yet --`}</option>`,
         ...salers.map((s) => `<option value="${esc(s.name)}" ${preselectName && preselectName === s.name ? "selected" : ""}>${esc(s.name)}${s.phone ? ` (${esc(s.phone)})` : ""}</option>`),
@@ -1654,7 +1631,7 @@
       if (salers.length === 0) {
         salerSel.value = "__new__";
         newSalerBox.style.display = "flex";
-        salerChips.innerHTML = `<div style="font-size:11.5px; color:var(--muted);">No fixed ${esc(salerSectionLabel.toLowerCase())}s yet — enter one below or tap <strong>Edit / Add Salers</strong>.</div>`;
+        salerChips.innerHTML = `<div style="font-size:11.5px; color:var(--muted);">No fixed ${esc(salerSectionLabel.toLowerCase())}s yet — enter one below or tap <strong>Edit / Add Purchasers</strong>.</div>`;
       } else {
         newSalerBox.style.display = salerSel.value === "__new__" ? "flex" : "none";
         salerChips.innerHTML = salers
@@ -1685,7 +1662,7 @@
     });
 
     document.getElementById("mc-qs-manage-salers-btn").onclick = () => {
-      window.mcOpenSalersManager(section, () => populateSectionSalers(salerSel.value !== "__new__" ? salerSel.value : ""));
+      window.mcOpenSalersManager(section, () => populateSectionSalers(salerSel.value !== "__new__" ? salerSel.value : ""), "purchaser");
     };
 
     const qtyEl = document.getElementById("mc-qs-qty");
@@ -1790,7 +1767,7 @@
             errEl.style.display = "block";
             return;
           }
-          addSectionSaler(section, { name: partyName, phone: partyPhone });
+          addSectionSaler(section, { name: partyName, phone: partyPhone, role: "purchaser" });
         } else {
           partyName = salerSel.value.trim();
           if (!partyName) {
@@ -1798,7 +1775,7 @@
             errEl.style.display = "block";
             return;
           }
-          const matched = getSectionSalers(section).find((s) => s.name === partyName);
+          const matched = getSectionSalers(section, "purchaser").find((s) => s.name === partyName);
           partyPhone = matched?.phone || "";
         }
       } else {
@@ -1848,9 +1825,9 @@
         if (typeof window.renderTable === "function") window.renderTable();
       }
 
-      // 2. Save Khata record ONLY when Khata is allowed (Admin or enabled staff)
+      // 2. Save Khata/Kist record ONLY for actual Mobile Kist plans — Udhar goes strictly to Bills!
       let savedCust = null;
-      if (showKhata && typeof window.mcPersistNewDirectSaleRecord === "function") {
+      if (useKist && showKhata && typeof window.mcPersistNewDirectSaleRecord === "function") {
         savedCust = await window.mcPersistNewDirectSaleRecord(
           {
             customer_name: partyName,
@@ -1906,16 +1883,16 @@
       const billNo = savedTx?.billNumber || "";
       const _nowS = new Date();
       const todayStr = `${String(_nowS.getDate()).padStart(2, "0")}/${String(_nowS.getMonth() + 1).padStart(2, "0")}/${_nowS.getFullYear()}`;
-      const showKycDocs = buyerType === "customer" && isMobile && showKhata;
+      const showKycDocs = buyerType === "customer" && isMobile && showKhata && useKist;
 
       form.style.display = "none";
       doneEl.style.display = "flex";
       doneEl.innerHTML = `
         <div style="padding:12px 14px; border-radius:12px; background:${dark ? "rgba(16,185,129,0.14)" : "#ecfdf5"}; border:1px solid #6ee7b7; font-size:13.5px; line-height:1.45;">
-          <strong>Sale saved${showKhata ? ` to ${esc(sectionTitle)} Khata` : ""}!</strong><br/>
+          <strong>Sale saved${useKist && showKhata ? ` to ${esc(sectionTitle)} Khata` : " to Bills"}!</strong><br/>
           ${esc(partyName)} (${buyerType === "saler" ? esc(salerSectionLabel) : "Customer"}) · ${esc(labelName)} · <strong>${fmtInr(totalWithInterest)}</strong>
           ${billNo ? `<br/><span style="font-size:12px; opacity:0.85;">Bill #: ${esc(billNo)}</span>` : ""}
-          ${remainingDue > 0 && !useKist ? `<br/><span style="font-size:12px; font-weight:700; color:#b45309;">Udhar Due: ${fmtInr(remainingDue)} — track &amp; settle in Bills → Udhar / Due</span>` : ""}
+          ${remainingDue > 0 && !useKist ? `<br/><span style="font-size:12px; font-weight:700; color:#b45309;">Udhar Due: ${fmtInr(remainingDue)} — tap Paid Udhar in Bills when received</span>` : ""}
         </div>
 
         ${

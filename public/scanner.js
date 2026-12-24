@@ -257,7 +257,8 @@ async function openScanner(targetMode = "barcode", options = null) {
           if (video.readyState >= 2) {
             const hits = await detector.detect(video);
             if (hits && hits.length > 0) {
-              const vals = [...new Set(hits.map((h) => String(h.rawValue || "").trim()).filter(Boolean))];
+              const sortedHits = Array.from(hits).sort((a, b) => ((a?.boundingBox?.y || 0) - (b?.boundingBox?.y || 0)));
+              const vals = [...new Set(sortedHits.map((h) => String(h.rawValue || "").trim()).filter(Boolean))];
               if (isImeiMode) {
                 const luhnImeis = vals.map(extractCleanImeiFromRaw).filter((v) => v && isValidImeiLuhn(v));
                 const anyImeis = luhnImeis.length ? luhnImeis : vals.map(extractCleanImeiFromRaw).filter(Boolean);
@@ -866,7 +867,8 @@ async function scanCroppedRegion() {
     try {
       const hits = await detector.detect(guideBoxCanvas);
       if (hits && hits.length > 0) {
-        const vals = [...new Set(hits.map((h) => String(h.rawValue || "").trim()).filter(Boolean))];
+        const sortedHits = Array.from(hits).sort((a, b) => ((a?.boundingBox?.y || 0) - (b?.boundingBox?.y || 0)));
+        const vals = [...new Set(sortedHits.map((h) => String(h.rawValue || "").trim()).filter(Boolean))];
         if (isImeiMode) {
           const validImeis = vals.map(extractCleanImeiFromRaw).filter((v) => v && isValidImeiLuhn(v));
           if (validImeis.length > 0) {

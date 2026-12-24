@@ -205,7 +205,7 @@
     const showAdminUi = isAdminActual && !isPreviewingWorker;
 
     document.body.classList.toggle("mc-hide-cost-prices", !perms.viewCostPrice);
-    const khataAllowed = showAdminUi || perms.sectionKhata === true;
+    const khataAllowed = showAdminUi;
     document.body.classList.toggle("mc-block-delete", !perms.canDelete);
     document.body.classList.toggle("mc-hide-restock", !perms.restock);
     document.body.classList.toggle("mc-is-admin", showAdminUi);
@@ -293,15 +293,15 @@
         );
         if (currentTab === "admin" && !showAdminUi) {
           if (allAllowed.length > 0 && typeof window.switchIsolatedWorkspace === "function") {
-            window.switchIsolatedWorkspace(allAllowed[0]);
+            window.switchIsolatedWorkspace(allAllowed[0], { silent: true });
           }
         } else if (currentTab === "khata" && !khataAllowed) {
           if (allAllowed.length > 0 && typeof window.switchIsolatedWorkspace === "function") {
-            window.switchIsolatedWorkspace(allAllowed[0]);
+            window.switchIsolatedWorkspace(allAllowed[0], { silent: true });
           }
         } else if (currentTab !== "admin" && perms[currentTab] === false) {
           if (allAllowed.length > 0 && typeof window.switchIsolatedWorkspace === "function") {
-            window.switchIsolatedWorkspace(allAllowed[0]);
+            window.switchIsolatedWorkspace(allAllowed[0], { silent: true });
           }
         }
         renderNoAccessOverlay(fb, showAdminUi, hasAnySection && allAllowed.length > 0);
@@ -621,7 +621,6 @@
     { key: "sectionMobile", label: "Mobile Phones Section" },
     { key: "sectionParts", label: "Parts & Accessories" },
     { key: "sectionFolders", label: "Folders & Displays" },
-    { key: "sectionKhata", label: "Khata / Kist (Admin only by default)" },
     { key: "allowSellPopup", label: "Item Sell Popup (Admin only by default)" },
     { key: "restock", label: "Add & Restock Stock" },
     { key: "bills", label: "Purchase & Sale Bills" },

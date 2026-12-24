@@ -488,7 +488,132 @@ function toggleCategoryFields() {
     boxInput.classList.add("hidden");
     boxInput.value = "";
   }
+
+  // Optional Saler Name toggle (Choose / + New) + auto-fill mobile # for Mobile Phones only
+  const mobileSalerWrap = document.getElementById("mobile-saler-wrap");
+  if (mobileSalerWrap) {
+    if (isMobile) {
+      mobileSalerWrap.classList.remove("hidden");
+      mobileSalerWrap.style.display = "flex";
+      mcSetupMobileSalerField();
+    } else {
+      mobileSalerWrap.classList.add("hidden");
+      mobileSalerWrap.style.display = "none";
+      const sInp = document.getElementById("mobile-saler");
+      const sPhone = document.getElementById("mobile-saler-phone");
+      const sSel = document.getElementById("mobile-saler-select");
+      if (sInp) sInp.value = "";
+      if (sPhone) sPhone.value = "";
+      if (sSel) sSel.value = "";
+    }
+  }
   if (typeof updateSearchSuggestions === "function") updateSearchSuggestions();
+}
+
+let mcMobileSalerMode = "saved"; // "saved" | "new"
+let mcMobileSalerBound = false;
+
+function mcGetMobileSalersList() {
+  return typeof window.mcGetSectionSalers === "function"
+    ? (window.mcGetSectionSalers("mobile", "saler") || [])
+    : [];
+}
+
+function mcRefreshMobileSalerOptions(preselectName = "") {
+  const salerSel = document.getElementById("mobile-saler-select");
+  const salerList = document.getElementById("mobile-saler-list");
+  const salers = mcGetMobileSalersList();
+  if (salerList) {
+    salerList.innerHTML = salers
+      .map((s) => `<option value="${mcEscInv(s.name || "")}"></option>`)
+      .join("");
+  }
+  if (salerSel) {
+    salerSel.innerHTML = [
+      `<option value="">${salers.length ? "-- Select Saler (optional) --" : "-- No salers added yet --"}</option>`,
+      ...salers.map((s) => {
+        const selected = preselectName && String(s.name || "").trim().toLowerCase() === preselectName.trim().toLowerCase();
+        return `<option value="${mcEscInv(s.name || "")}" data-phone="${mcEscInv(s.phone || "")}" ${selected ? "selected" : ""}>${mcEscInv(s.name || "")}${s.phone ? ` (${mcEscInv(s.phone)})` : ""}</option>`;
+      }),
+      `<option value="__new__">+ Add New Saler...</option>`
+    ].join("");
+  }
+}
+
+function mcSetMobileSalerMode(nextMode, clearPhone = false) {
+  mcMobileSalerMode = nextMode === "new" ? "new" : "saved";
+  const savedBtn = document.getElementById("mobile-saler-mode-saved");
+  const newBtn = document.getElementById("mobile-saler-mode-new");
+  const salerSel = document.getElementById("mobile-saler-select");
+  const salerInp = document.getElementById("mobile-saler");
+  const phoneInp = document.getElementById("mobile-saler-phone");
+
+  const isNew = mcMobileSalerMode === "new";
+  if (savedBtn) {
+    savedBtn.style.background = !isNew ? "#0f766e" : "transparent";
+    savedBtn.style.color = !isNew ? "#fff" : "var(--muted)";
+  }
+  if (newBtn) {
+    newBtn.style.background = isNew ? "#0f766e" : "transparent";
+    newBtn.style.color = isNew ? "#fff" : "var(--muted)";
+  }
+  if (salerSel) salerSel.classList.toggle("hidden", isNew);
+  if (salerInp) {
+    salerInp.classList.toggle("hidden", !isNew);
+    if (!isNew) salerInp.value = "";
+  }
+  if (clearPhone && phoneInp) phoneInp.value = "";
+}
+
+function mcSetupMobileSalerField() {
+  const salerSel = document.getElementById("mobile-saler-select");
+  const salerInp = document.getElementById("mobile-saler");
+  const phoneInp = document.getElementById("mobile-saler-phone");
+  const savedBtn = document.getElementById("mobile-saler-mode-saved");
+  const newBtn = document.getElementById("mobile-saler-mode-new");
+
+  mcRefreshMobileSalerOptions(salerSel && salerSel.value !== "__new__" ? salerSel.value : "");
+  const hasSalers = mcGetMobileSalersList().length > 0;
+  mcSetMobileSalerMode(hasSalers ? mcMobileSalerMode : "new", false);
+
+  if (mcMobileSalerBound) return;
+  mcMobileSalerBound = true;
+
+  savedBtn?.addEventListener("click", () => {
+    mcRefreshMobileSalerOptions("");
+    mcSetMobileSalerMode("saved", true);
+    if (salerSel) salerSel.value = "";
+  });
+  newBtn?.addEventListener("click", () => {
+    mcSetMobileSalerMode("new", true);
+    salerInp?.focus();
+  });
+
+  salerSel?.addEventListener("change", () => {
+    if (salerSel.value === "__new__") {
+      mcSetMobileSalerMode("new", true);
+      salerInp?.focus();
+      return;
+    }
+    const chosen = mcGetMobileSalersList().find(
+      (s) => String(s.name || "").trim().toLowerCase() === salerSel.value.trim().toLowerCase()
+    );
+    if (phoneInp) phoneInp.value = chosen?.phone || "";
+  });
+
+  salerInp?.addEventListener("input", () => {
+    const typed = salerInp.value.trim().toLowerCase();
+    if (!typed) {
+      if (phoneInp) phoneInp.value = "";
+      return;
+    }
+    const matched = mcGetMobileSalersList().find(
+      (s) => String(s.name || "").trim().toLowerCase() === typed
+    );
+    if (matched && phoneInp) {
+      phoneInp.value = matched.phone || "";
+    }
+  });
 }
 window.toggleCategoryFields = toggleCategoryFields;
 
@@ -762,7 +887,16 @@ function renderTable() {
   mcRenderFolderBoxFilterBar(scopedInventory, sectionScope);
   const activeBoxChip = sectionScope === "folders" ? String(window.mcActiveFolderBoxFilter || "").trim().toLowerCase() : "";
 
-  const lowStockItems = scopedInventory.filter((item) => item.stock <= item.min_limit);
+  function mcIsEmptyBoxPlaceholder(it) {
+    if (Number(it?.stock || 0) > 0) return false;
+    const isFolder = mcGetItemSectionBucket(it) === "folders";
+    const hasEmptyName = /\bempty\s*box\b/i.test(String(it?.name || ""));
+    return isFolder || hasEmptyName;
+  }
+
+  const lowStockItems = scopedInventory.filter(
+    (item) => Number(item.stock) <= Number(item.min_limit) && !mcIsEmptyBoxPlaceholder(item)
+  );
   let itemsToDisplay = currentFilter === "delhi" ? lowStockItems : scopedInventory;
 
   if (ringCat && ringCat !== "ALL" && ringCat !== "all") {
@@ -1000,8 +1134,26 @@ function renderTable() {
       </td>
     `;
 
-    row.addEventListener("click", (ev) => {
+    row.addEventListener("click", async (ev) => {
       if (ev.target.closest("button, a, input, select, .action-group, .limit-control")) return;
+      const isMobileRow = mcGetItemSectionBucket(item) === "mobile";
+      if (isMobileRow) {
+        const isAdminUser = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
+        if (!isAdminUser) return;
+        const confirmed =
+          typeof window.mcConfirmAction === "function"
+            ? await window.mcConfirmAction(
+                `Go to Khata / Kist for "${item.name}"?`,
+                "Yes, Open",
+                { title: "Open Khata / Kist", cancelLabel: "No", tone: "primary" }
+              )
+            : true;
+        if (!confirmed) return;
+        if (typeof window.mcOpenMobileKhataSaleForItem === "function") {
+          window.mcOpenMobileKhataSaleForItem(item);
+        }
+        return;
+      }
       if (typeof window.mcCanOpenSellPopup === "function" && !window.mcCanOpenSellPopup()) return;
       if (typeof window.mcOpenItemSellSheet === "function") {
         window.mcOpenItemSellSheet(item.id);
@@ -1034,7 +1186,16 @@ itemForm.addEventListener("submit", async function (event) {
   const nativeCat = document.getElementById("item-category").value;
   const selectedCategory = pillCat || nativeCat;
   const isFolderCat = /folder|display/i.test(selectedCategory);
+  const isMobileCat = /mobile|phone/i.test(selectedCategory);
   const isPartsScope = window.mcActiveStockSectionScope === "parts";
+  const mobileSalerSelVal = (document.getElementById("mobile-saler-select")?.value || "").trim();
+  const mobileSalerTxtVal = (document.getElementById("mobile-saler")?.value || "").trim();
+  const mobileSalerVal = isMobileCat
+    ? (mcMobileSalerMode === "new" ? mobileSalerTxtVal : (mobileSalerSelVal !== "__new__" ? mobileSalerSelVal : mobileSalerTxtVal))
+    : "";
+  const mobileSalerPhoneVal = isMobileCat
+    ? (document.getElementById("mobile-saler-phone")?.value || "").trim()
+    : "";
   const minLimitInput = document.getElementById("min-limit").value;
   const buyPriceInput = document.getElementById("buy-price").value;
   const sellPriceInput = document.getElementById("sell-price").value;
@@ -1092,6 +1253,23 @@ itemForm.addEventListener("submit", async function (event) {
     mcSaveItemMeta(insertedId, newItem.name, { company: companyVal });
   }
 
+  if (mobileSalerVal) {
+    if (typeof window.recordItemSaler === "function") {
+      window.recordItemSaler(newItem.name, mobileSalerVal, mobileSalerPhoneVal);
+    }
+    if (typeof window.mcGetSectionSalers === "function" && typeof window.mcAddSectionSaler === "function") {
+      const existingSalers = window.mcGetSectionSalers("mobile", "saler") || [];
+      const existingMatch = existingSalers.find(
+        (s) => String(s.name || "").trim().toLowerCase() === mobileSalerVal.toLowerCase()
+      );
+      if (!existingMatch) {
+        window.mcAddSectionSaler("mobile", { name: mobileSalerVal, phone: mobileSalerPhoneVal, role: "saler" });
+      } else if (mobileSalerPhoneVal && !existingMatch.phone) {
+        window.mcAddSectionSaler("mobile", { name: existingMatch.name, phone: mobileSalerPhoneVal, role: existingMatch.role || "saler" });
+      }
+    }
+  }
+
   let autoBillNo = "";
   if (newItem.stock > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
     try {
@@ -1101,7 +1279,8 @@ itemForm.addEventListener("submit", async function (event) {
           : newItem.name;
       const savedTx = await window.mcAutoCreateBillFromExternal({
         type: "purchase",
-        partyName: "Shop Stock Entry",
+        partyName: mobileSalerVal || "Shop Stock Entry",
+        partyPhone: mobileSalerPhoneVal || "",
         items: [{ name: billName, qty: newItem.stock, rate: newItem.buy_price }],
         totalAmount: newItem.stock * newItem.buy_price,
         paymentMethod: "Cash",
@@ -1113,6 +1292,7 @@ itemForm.addEventListener("submit", async function (event) {
 
   itemForm.reset();
   mcCompatManuallyEdited = false;
+  mcMobileSalerMode = mcGetMobileSalersList().length > 0 ? "saved" : "new";
   document.getElementById("min-limit").value = "5";
   toggleCategoryFields();
   loadInventory();
@@ -1400,7 +1580,14 @@ function mcPatchInventoryRowInPlace(item) {
 
   if (typeof updateDelhiSummaryOnly === "function") updateDelhiSummaryOnly();
   try {
-    const delhiItems = inventory.filter((p) => Number(p.stock) <= Number(p.min_limit));
+    const delhiItems = inventory.filter((p) => {
+      const stockNum = Number(p.stock);
+      if (stockNum > Number(p.min_limit)) return false;
+      if (stockNum <= 0 && (mcGetItemSectionBucket(p) === "folders" || /\bempty\s*box\b/i.test(String(p.name || "")))) {
+        return false;
+      }
+      return true;
+    });
     const dc = document.getElementById("delhi-count");
     if (dc) dc.textContent = String(delhiItems.length);
   } catch (_) {}
@@ -1496,6 +1683,16 @@ function editItem(id) {
   const catOptions = Array.from(new Set([safeItemCat, ...defaultCats]));
   const existingMeta = mcGetItemMeta(item);
   const isFolderInit = /folder|display/i.test(safeItemCat);
+  const isMobileInit = /mobile|phone/i.test(safeItemCat);
+  const mobileSalers = mcGetMobileSalersList();
+  const savedSalerInfo = typeof window.getItemSalerInfo === "function" ? window.getItemSalerInfo(item.name) : null;
+  const savedSalerName = savedSalerInfo?.saler || "";
+  const matchedSavedSaler = savedSalerName
+    ? mobileSalers.find((s) => String(s.name || "").trim().toLowerCase() === savedSalerName.trim().toLowerCase())
+    : null;
+  const savedSalerPhone = savedSalerInfo?.phone || matchedSavedSaler?.phone || "";
+  const isSavedInList = Boolean(matchedSavedSaler);
+  const eiStartNewMode = Boolean((savedSalerName && !isSavedInList) || mobileSalers.length === 0);
 
   const overlay = document.createElement("div");
   overlay.id = "mc-edit-item-overlay";
@@ -1505,7 +1702,7 @@ function editItem(id) {
       <div class="mc-sheet-head">
         <div>
           <h3 id="mc-edit-item-title" class="mc-sheet-title">Edit item</h3>
-          <p class="mc-sheet-sub">Update stock count, prices, or box number.</p>
+          <p class="mc-sheet-sub">${isMobileInit ? "Update phone details, saler, or prices." : "Update stock count, prices, or box number."}</p>
         </div>
         <button type="button" class="mc-sheet-close" data-edit-close="1" aria-label="Close">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -1529,6 +1726,24 @@ function editItem(id) {
             <label for="mc-ei-box">Box #</label>
             <input id="mc-ei-box" type="text" placeholder="Optional" value="${mcEscInv(item.box_serial || "")}" />
           </div>
+        </div>
+
+        <div class="mc-field" id="mc-ei-saler-wrap" style="display:${isMobileInit ? "flex" : "none"}; flex-direction:column; gap:7px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <label for="mc-ei-saler-select" style="margin:0;">Saler (Bought From · Optional)</label>
+            <div style="display:inline-flex; gap:4px; background:var(--toggle-bg, #e2e8f0); padding:3px; border-radius:9px;">
+              <button type="button" id="mc-ei-saler-mode-saved" style="border:none; border-radius:7px; padding:3px 9px; font-size:11px; font-weight:800; cursor:pointer; background:${!eiStartNewMode ? "#0f766e" : "transparent"}; color:${!eiStartNewMode ? "#fff" : "var(--muted)"};">Choose</button>
+              <button type="button" id="mc-ei-saler-mode-new" style="border:none; border-radius:7px; padding:3px 9px; font-size:11px; font-weight:800; cursor:pointer; background:${eiStartNewMode ? "#0f766e" : "transparent"}; color:${eiStartNewMode ? "#fff" : "var(--muted)"};">+ New</button>
+            </div>
+          </div>
+          <select id="mc-ei-saler-select" class="${eiStartNewMode ? "hidden" : ""}">
+            <option value="">${mobileSalers.length ? "-- Select Saler (optional) --" : "-- No salers added yet --"}</option>
+            ${mobileSalers.map((s) => `<option value="${mcEscInv(s.name || "")}" ${isSavedInList && String(s.name || "").trim().toLowerCase() === savedSalerName.trim().toLowerCase() ? "selected" : ""}>${mcEscInv(s.name || "")}${s.phone ? ` (${mcEscInv(s.phone)})` : ""}</option>`).join("")}
+            <option value="__new__">+ Add New Saler...</option>
+          </select>
+          <input id="mc-ei-saler-name" class="${eiStartNewMode ? "" : "hidden"}" type="text" list="mc-ei-saler-list" placeholder="Saler name (optional)" value="${mcEscInv(savedSalerName)}" autocomplete="off" />
+          <datalist id="mc-ei-saler-list">${mobileSalers.map((s) => `<option value="${mcEscInv(s.name || "")}"></option>`).join("")}</datalist>
+          <input id="mc-ei-saler-phone" type="tel" placeholder="Saler mobile # (auto-fills)" value="${mcEscInv(savedSalerPhone)}" autocomplete="off" />
         </div>
 
         <div class="mc-field" id="mc-ei-company-wrap" style="display:${isFolderInit ? "" : "none"};">
@@ -1585,6 +1800,61 @@ function editItem(id) {
   const saveBtn = document.getElementById("mc-ei-save");
   setTimeout(() => nameInput?.focus(), 40);
 
+  let eiSalerMode = eiStartNewMode ? "new" : "saved";
+  const eiSalerSel = document.getElementById("mc-ei-saler-select");
+  const eiSalerInp = document.getElementById("mc-ei-saler-name");
+  const eiSalerPhone = document.getElementById("mc-ei-saler-phone");
+  const eiModeSavedBtn = document.getElementById("mc-ei-saler-mode-saved");
+  const eiModeNewBtn = document.getElementById("mc-ei-saler-mode-new");
+
+  function setEiSalerMode(nextMode, clearVals = false) {
+    eiSalerMode = nextMode === "new" ? "new" : "saved";
+    const isNew = eiSalerMode === "new";
+    if (eiModeSavedBtn) {
+      eiModeSavedBtn.style.background = !isNew ? "#0f766e" : "transparent";
+      eiModeSavedBtn.style.color = !isNew ? "#fff" : "var(--muted)";
+    }
+    if (eiModeNewBtn) {
+      eiModeNewBtn.style.background = isNew ? "#0f766e" : "transparent";
+      eiModeNewBtn.style.color = isNew ? "#fff" : "var(--muted)";
+    }
+    eiSalerSel?.classList.toggle("hidden", isNew);
+    eiSalerInp?.classList.toggle("hidden", !isNew);
+    if (clearVals) {
+      if (eiSalerSel) eiSalerSel.value = "";
+      if (eiSalerInp) eiSalerInp.value = "";
+      if (eiSalerPhone) eiSalerPhone.value = "";
+    }
+  }
+
+  eiModeSavedBtn?.addEventListener("click", () => setEiSalerMode("saved", true));
+  eiModeNewBtn?.addEventListener("click", () => {
+    setEiSalerMode("new", true);
+    eiSalerInp?.focus();
+  });
+  eiSalerSel?.addEventListener("change", () => {
+    if (eiSalerSel.value === "__new__") {
+      setEiSalerMode("new", true);
+      eiSalerInp?.focus();
+      return;
+    }
+    const found = mobileSalers.find(
+      (s) => String(s.name || "").trim().toLowerCase() === eiSalerSel.value.trim().toLowerCase()
+    );
+    if (eiSalerPhone) eiSalerPhone.value = found?.phone || "";
+  });
+  eiSalerInp?.addEventListener("input", () => {
+    const typed = eiSalerInp.value.trim().toLowerCase();
+    if (!typed) {
+      if (eiSalerPhone) eiSalerPhone.value = "";
+      return;
+    }
+    const found = mobileSalers.find(
+      (s) => String(s.name || "").trim().toLowerCase() === typed
+    );
+    if (found && eiSalerPhone) eiSalerPhone.value = found.phone || "";
+  });
+
   const onEsc = (ev) => {
     if (ev.key === "Escape") closeModal();
   };
@@ -1603,6 +1873,8 @@ function editItem(id) {
   document.getElementById("mc-ei-cat")?.addEventListener("change", (ev) => {
     const compWrap = document.getElementById("mc-ei-company-wrap");
     if (compWrap) compWrap.style.display = /folder|display/i.test(ev.target.value) ? "" : "none";
+    const sWrap = document.getElementById("mc-ei-saler-wrap");
+    if (sWrap) sWrap.style.display = /mobile|phone/i.test(ev.target.value) ? "flex" : "none";
   });
 
   document.getElementById("mc-edit-item-form").addEventListener("submit", async (ev) => {
@@ -1634,6 +1906,28 @@ function editItem(id) {
       : "";
     if (/folder|display/i.test(nextCat)) {
       mcSaveItemMeta(id, nextName, { company: nextCompany });
+    }
+
+    const isMobileNext = /mobile|phone/i.test(nextCat);
+    if (isMobileNext) {
+      const nextSalerName = eiSalerMode === "new"
+        ? (eiSalerInp?.value || "").trim()
+        : ((eiSalerSel?.value || "").trim() !== "__new__" ? (eiSalerSel?.value || "").trim() : "");
+      const nextSalerPhone = (eiSalerPhone?.value || "").trim();
+      if (typeof window.recordItemSaler === "function") {
+        window.recordItemSaler(nextName, nextSalerName, nextSalerPhone);
+      }
+      if (nextSalerName && typeof window.mcAddSectionSaler === "function") {
+        const curList = mcGetMobileSalersList();
+        const exists = curList.find(
+          (s) => String(s.name || "").trim().toLowerCase() === nextSalerName.toLowerCase()
+        );
+        if (!exists) {
+          window.mcAddSectionSaler("mobile", { name: nextSalerName, phone: nextSalerPhone, role: "saler" });
+        } else if (nextSalerPhone && !exists.phone) {
+          window.mcAddSectionSaler("mobile", { name: exists.name, phone: nextSalerPhone, role: exists.role || "saler" });
+        }
+      }
     }
 
     if (item._isSample || Number(id) < 0) {
