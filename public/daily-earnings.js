@@ -213,6 +213,10 @@
     return { ...res, grandTotal, grandProfit, grandCount };
   }
 
+  window.mcGetDailyEarningsSummary = function (targetIso) {
+    return computeDayData(targetIso || todayIso());
+  };
+
   window.mcOpenDailyEarningsModal = function (defaultTab = "all", initialIso = "") {
     document.getElementById("mc-daily-earnings-modal")?.remove();
     let selectedIso = initialIso || todayIso();

@@ -783,56 +783,90 @@
     document.getElementById("mc-sec-logout-btn").onclick = () => lockWithPin();
   }
 
+  function getHubCounts() {
+    const inv = Array.isArray(window.inventory) ? window.inventory : [];
+    const bucketFn = typeof window.mcGetItemSectionBucket === "function" ? window.mcGetItemSectionBucket : null;
+    let mobile = 0;
+    let parts = 0;
+    let folders = 0;
+    if (bucketFn) {
+      inv.forEach((it) => {
+        const b = bucketFn(it);
+        if (b === "mobile") mobile += 1;
+        else if (b === "folders") folders += 1;
+        else parts += 1;
+      });
+    }
+    let repairsOpen = 0;
+    try {
+      const fb = window.mcFirebase?.getState?.();
+      const jobs = Array.isArray(fb?.shopLists?.repairing_jobs?.listData)
+        ? fb.shopLists.repairing_jobs.listData
+        : JSON.parse(localStorage.getItem("mc_repairing_jobs_v1") || "[]");
+      repairsOpen = Array.isArray(jobs) ? jobs.filter((j) => j && !j.returned).length : 0;
+    } catch {}
+    return { mobile, parts, folders, repairsOpen };
+  }
+
   function getHubCardsForPermissions() {
     const p = getPerms();
     const showKhata = canAccessKhata();
+    const counts = getHubCounts();
     const cards = [
       {
         id: "mobile",
         show: p.sectionMobile !== false,
         title: "Mobile Phones",
-        desc: showKhata
-          ? "New & 2nd hand phones, add stock, salers & Khata/Kist"
-          : "New & 2nd hand phones, add stock & mobile salers",
-        meta: showKhata ? "Kist enabled" : "Stock & Salers",
+        desc: "New & 2nd hand",
+        meta: counts.mobile > 0 ? `${counts.mobile} models · Stock & sales` : (showKhata ? "Stock · Kist" : "Stock & Salers"),
         accent: "#0f766e",
-        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`
+        tint: "linear-gradient(145deg, rgba(15,118,110,0.12), rgba(20,184,166,0.03))",
+        wide: false,
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/><circle cx="12" cy="5.5" r="0.6" fill="currentColor" stroke="none"/></svg>`
       },
       {
         id: "parts",
         show: p.sectionParts !== false,
-        title: "Parts & Accessories",
-        desc: "Spare parts, body panel, add stock & parts salers",
-        meta: "Own salers · No Kist",
+        title: "Parts & Acc.",
+        desc: "Spares & panels",
+        meta: counts.parts > 0 ? `${counts.parts} items · Own salers` : "Own salers",
         accent: "#1d4ed8",
-        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
+        tint: "linear-gradient(145deg, rgba(29,78,216,0.11), rgba(59,130,246,0.03))",
+        wide: false,
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><rect x="10" y="10" width="4" height="4" rx="0.5"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>`
       },
       {
         id: "folders",
         show: p.sectionFolders !== false,
-        title: "Folders & Displays",
-        desc: "Company brand, model finder & dedicated folder salers",
-        meta: "Own salers · No Kist",
+        title: "Folders",
+        desc: "Displays & boxes",
+        meta: counts.folders > 0 ? `${counts.folders} cards · Box finder` : "Box & brand finder",
         accent: "#b45309",
-        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`
+        tint: "linear-gradient(145deg, rgba(180,83,9,0.12), rgba(245,158,11,0.03))",
+        wide: false,
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 7.8 12 12.6 3 7.8 12 3"/><polyline points="3 12.2 12 17 21 12.2"/><polyline points="3 16.4 12 21.2 21 16.4"/></svg>`
       },
       {
         id: "repairing",
         show: true,
         title: "Repairing",
-        desc: "Serial #, problems, ✓/✗ status & customer return date",
-        meta: "Drop-off & Return Log",
-        accent: "#7c3aed",
+        desc: "Damaged phone log",
+        meta: counts.repairsOpen > 0 ? `${counts.repairsOpen} pending return` : "Slip & status log",
+        accent: "#6d28d9",
+        tint: "linear-gradient(145deg, rgba(109,40,217,0.11), rgba(139,92,246,0.03))",
+        wide: false,
         icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
       },
       {
         id: "khata_center",
         show: showKhata,
         title: "Khata & Kist Center",
-        desc: "All 4 separate Khatas, bills, cheques & hardbook forms",
+        desc: "Khatas, bills, cheques & hardbook forms",
         meta: "Admin Ledger",
-        accent: "#7c2d12",
-        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`
+        accent: "#9a3412",
+        tint: "linear-gradient(135deg, rgba(154,52,18,0.11), rgba(234,88,12,0.03))",
+        wide: true,
+        icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9.5 8h6M9.5 12h4"/></svg>`
       }
     ];
     return cards.filter((c) => c.show);
@@ -871,7 +905,7 @@
     hub.innerHTML = `
       <div class="mc-hub-head">
         <h2>${firstWord ? `Welcome, ${esc(firstWord)}` : "Choose a section"}</h2>
-        <p>Tap a section below to open its stock and salers.</p>
+        <p>Pick a workspace to manage stock, repairs, or bills.</p>
       </div>
 
       <div class="mc-hub-grid">
@@ -881,30 +915,99 @@
             : cards
                 .map(
                   (c) => `
-          <button type="button" class="mc-hub-card" data-section="${c.id}" style="--hub-accent:${c.accent};">
+          <button type="button" class="mc-hub-card${c.wide ? " mc-hub-card-wide" : ""}" data-section="${c.id}" style="--hub-accent:${c.accent}; --hub-tint:${c.tint};">
             <span class="mc-hub-icon">${c.icon}</span>
             <span class="mc-hub-card-body">
               <span class="mc-hub-card-title">${esc(c.title)}</span>
               <span class="mc-hub-card-desc">${esc(c.desc)}</span>
               <span class="mc-hub-card-meta">${esc(c.meta)}</span>
             </span>
-            <svg class="mc-hub-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+            ${c.wide ? `<svg class="mc-hub-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>` : ""}
           </button>`
                 )
                 .join("")
         }
       </div>
 
-      <div class="mc-hub-footer">
-        ${p.delhi !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-delhi-btn">Delhi List</button>` : ""}
-        <button type="button" class="mc-hub-util-btn" id="mc-hub-replace-btn">Replace List</button>
-        ${p.bills !== false ? `<button type="button" class="mc-hub-util-btn" id="mc-hub-bills-btn">Bills</button>` : ""}
-        <button type="button" class="mc-hub-util-btn" id="mc-hub-salers-btn">Manage Salers</button>
-        <button type="button" class="mc-hub-util-btn" id="mc-hub-earnings-btn">Daily Earnings</button>
-        <button type="button" class="mc-hub-util-btn" id="mc-hub-daily-pdf-btn">Daily Party PDF</button>
-        ${showAdmin ? `<button type="button" class="mc-hub-util-btn mc-hub-admin-btn" id="mc-hub-admin-btn">Admin Setup</button>` : ""}
-        <button type="button" class="mc-hub-util-btn mc-hub-logout-btn" id="mc-hub-logout-btn">Log Out (PIN)</button>
-      </div>
+      ${(() => {
+        const quickTools = [
+          ...(p.delhi !== false ? [{
+            id: "mc-hub-delhi-btn",
+            title: "Delhi List",
+            sub: "Restock order",
+            accent: "#d97706",
+            tint: "#fffbeb",
+            icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`
+          }] : []),
+          {
+            id: "mc-hub-replace-btn",
+            title: "Replace List",
+            sub: "Damaged returns",
+            accent: "#e11d48",
+            tint: "#fff1f2",
+            badgeSlot: true,
+            icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`
+          },
+          ...(p.bills !== false ? [{
+            id: "mc-hub-bills-btn",
+            title: "Bills",
+            sub: "Sale & purchase",
+            accent: "#059669",
+            tint: "#ecfdf5",
+            icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>`
+          }] : []),
+          {
+            id: "mc-hub-salers-btn",
+            title: "Manage Salers",
+            sub: "Parties & numbers",
+            accent: "#2563eb",
+            tint: "#eff6ff",
+            icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`
+          },
+          {
+            id: "mc-hub-earnings-btn",
+            title: "Daily Earnings",
+            sub: "Today & past days",
+            accent: "#0f766e",
+            tint: "#f0fdfa",
+            icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`
+          },
+          {
+            id: "mc-hub-daily-pdf-btn",
+            title: "Daily Party PDF",
+            sub: "Export summary",
+            accent: "#4f46e5",
+            tint: "#eef2ff",
+            icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`
+          },
+          ...(showAdmin ? [{
+            id: "mc-hub-admin-btn",
+            title: "Admin Setup",
+            sub: "Staff, PIN & permissions",
+            accent: "#c2410c",
+            tint: "#fff7ed",
+            extraClass: "mc-hub-admin-btn",
+            icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`
+          }] : [])
+        ];
+        const isOdd = quickTools.length % 2 === 1;
+        return `
+          <div class="mc-hub-tools-wrap">
+            <div class="mc-hub-tools-label">Quick tools</div>
+            <div class="mc-hub-tools-grid">
+              ${quickTools.map((t, i) => `
+                <button type="button" class="mc-hub-util-btn${t.extraClass ? " " + t.extraClass : ""}${isOdd && i === quickTools.length - 1 ? " mc-hub-tool-wide" : ""}" id="${t.id}" style="--tool-accent:${t.accent}; --tool-tint:${t.tint};">
+                  <span class="mc-hub-tool-icon">${t.icon}</span>
+                  <span class="mc-hub-tool-text">
+                    <span class="mc-hub-tool-title">${esc(t.title)}${t.badgeSlot ? ` <span class="mc-hub-tool-badge"></span>` : ""}</span>
+                    <span class="mc-hub-tool-sub">${esc(t.sub)}</span>
+                  </span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      })()}
     `;
 
     hub.querySelectorAll(".mc-hub-card").forEach((btn) => {
@@ -973,8 +1076,6 @@
         pushGuardState();
       };
     }
-
-    document.getElementById("mc-hub-logout-btn").onclick = () => lockWithPin();
   }
 
   function renderSectionBarForCustom(title) {
@@ -2118,19 +2219,44 @@
     return merged;
   }
 
+  function isStockEntryTx(tx) {
+    if (!tx) return false;
+    const pLow = String(tx.partyName || "").trim().toLowerCase();
+    if (
+      pLow === "shop stock entry" ||
+      pLow === "shop stock restock" ||
+      pLow === "shop folder entry" ||
+      pLow === "opening stock" ||
+      pLow === "old stock"
+    ) {
+      return true;
+    }
+    const notes = String(tx.notes || "").trim();
+    if (/^(auto-created from add new item|auto-created from stock restock|shop folder\s*·|folder finder\s*·)/i.test(notes)) {
+      return true;
+    }
+    return Boolean(tx.isOpeningStock || tx.source === "stock_entry");
+  }
+
   window.mcOpenDailyPartyPdfModal = function (defaultSection = "all", defaultParty = "ALL", defaultType = "both") {
     document.getElementById("mc-daily-party-pdf-modal")?.remove();
     const dark = isDark();
     const allTx = getAllBillsMerged();
 
-    const scopedNames = ["mobile", "folders", "parts"].includes(defaultSection)
-      ? getSectionSalerNames(defaultSection)
-      : getSectionSalerNames("all");
-    const partySet = new Set(scopedNames);
-    allTx.forEach((tx) => {
-      if (tx.partyName && String(tx.partyName).trim()) partySet.add(String(tx.partyName).trim());
-    });
-    const allParties = Array.from(partySet).sort((a, b) => a.localeCompare(b));
+    const buildSavedPartiesList = () => {
+      const scopedNames = ["mobile", "folders", "parts"].includes(defaultSection)
+        ? getSectionSalerNames(defaultSection)
+        : getSectionSalerNames("all");
+      const partySet = new Set(scopedNames.map((n) => String(n || "").trim()).filter(Boolean));
+      // Only include defaultParty temporarily when opened explicitly from a specific bill/receipt
+      if (defaultParty && defaultParty !== "ALL" && String(defaultParty).trim()) {
+        partySet.add(String(defaultParty).trim());
+      }
+      return Array.from(partySet).sort((a, b) => a.localeCompare(b));
+    };
+
+    let allParties = buildSavedPartiesList();
+    let includeStockEntries = false;
 
     const modal = document.createElement("div");
     modal.id = "mc-daily-party-pdf-modal";
@@ -2155,12 +2281,12 @@
         <div class="mc-sheet-head">
           <div>
             <h3 class="mc-sheet-title">Daily Party PDF</h3>
-            <p class="mc-sheet-sub">Pick a date and party to download or share.</p>
+            <p class="mc-sheet-sub">Saved salers &amp; purchasers only — pick a date to view or share.</p>
           </div>
           <button type="button" class="mc-sheet-close" id="mc-dp-close" aria-label="Close">✕</button>
         </div>
 
-        <div class="mc-sheet-form" style="gap:10px;">
+        <div class="mc-sheet-form" style="gap:11px;">
           <div class="mc-field">
             <label>Date</label>
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
@@ -2174,13 +2300,12 @@
                 )
                 .join("")}
               <button type="button" id="mc-dp-other-btn"
-                style="border:1px solid var(--border-subtle); background:var(--input-bg); color:var(--text); padding:7px 12px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer;">
-                <span id="mc-dp-custom-lbl">Other Date</span>
+                style="border:1px solid var(--border-subtle); background:var(--input-bg); color:var(--text); padding:7px 12px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span id="mc-dp-custom-lbl">Pick Date</span>
               </button>
             </div>
-            <div id="mc-dp-custom-row" style="display:none; margin-top:8px;">
-              <input type="date" id="mc-dp-date" value="${todayIso}" style="width:100%; min-height:42px; padding:8px 12px; border-radius:10px; border:1.5px solid #0f766e; background:var(--card-solid); color:var(--text); font-size:14px; font-weight:700;" />
-            </div>
+            <input type="hidden" id="mc-dp-date" value="${todayIso}" />
           </div>
 
           <div class="mc-field-row">
@@ -2193,17 +2318,22 @@
               </select>
             </div>
             <div class="mc-field">
-              <label for="mc-dp-party">Party</label>
+              <label for="mc-dp-party" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>Party</span>
+                <button type="button" id="mc-dp-manage-parties" style="border:none; background:transparent; color:${dark ? "#2dd4bf" : "#0f766e"}; font-size:11px; font-weight:800; cursor:pointer; padding:0;">+ Manage</button>
+              </label>
               <select id="mc-dp-party">
-                <option value="ALL">All Parties</option>
+                <option value="ALL">All Saved Parties</option>
                 ${allParties.map((p) => `<option value="${esc(p)}" ${defaultParty === p ? "selected" : ""}>${esc(p)}</option>`).join("")}
               </select>
             </div>
           </div>
 
-          <div id="mc-dp-preview" style="border:1px solid var(--border-subtle); border-radius:12px; background:${dark ? "#0f172a" : "#f8fafc"}; padding:10px; max-height:260px; overflow-y:auto; font-size:12.5px;"></div>
+          <div id="mc-dp-stock-note" style="display:none;"></div>
 
-          <div id="mc-dp-totals" style="font-size:13px; font-weight:800; padding:8px 12px; border-radius:10px; background:${dark ? "rgba(15,118,110,0.16)" : "#f0fdfa"}; color:${dark ? "#5eead4" : "#0f766e"}; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;"></div>
+          <div id="mc-dp-preview" style="border:1px solid var(--border-subtle); border-radius:14px; background:${dark ? "#0f172a" : "#f8fafc"}; padding:8px; max-height:240px; overflow-y:auto; font-size:12.5px;"></div>
+
+          <div id="mc-dp-totals" style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:7px; font-variant-numeric:tabular-nums;"></div>
 
           <div class="mc-sheet-actions">
             <button type="button" class="mc-btn-secondary" id="mc-dp-cancel">Close</button>
@@ -2222,28 +2352,71 @@
     const dateEl = document.getElementById("mc-dp-date");
     const typeEl = document.getElementById("mc-dp-type");
     const partyEl = document.getElementById("mc-dp-party");
+    const stockNoteEl = document.getElementById("mc-dp-stock-note");
     const previewEl = document.getElementById("mc-dp-preview");
     const totalsEl = document.getElementById("mc-dp-totals");
     const dlBtn = document.getElementById("mc-dp-download");
+
+    const rebuildPartyDropdown = () => {
+      const prev = partyEl.value;
+      allParties = buildSavedPartiesList();
+      partyEl.innerHTML = `<option value="ALL">All Saved Parties</option>${allParties.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("")}`;
+      if (prev && (prev === "ALL" || allParties.includes(prev))) {
+        partyEl.value = prev;
+      } else {
+        partyEl.value = "ALL";
+      }
+    };
+
+    document.getElementById("mc-dp-manage-parties")?.addEventListener("click", () => {
+      if (typeof window.mcOpenSalersManager === "function") {
+        window.mcOpenSalersManager(
+          ["mobile", "folders", "parts"].includes(defaultSection) ? defaultSection : "mobile",
+          () => {
+            rebuildPartyDropdown();
+            renderPreview();
+          }
+        );
+      }
+    });
 
     function computeRows() {
       const targetIso = dateEl.value;
       const targetType = typeEl.value;
       const targetParty = partyEl.value;
+      const savedPartySet = new Set(allParties.map((n) => n.toLowerCase()));
 
       const rows = [];
       let totalPur = 0;
       let totalSale = 0;
+      let hiddenStockLines = 0;
+      let hiddenStockPcs = 0;
 
       allTx.forEach((tx) => {
         const txIso = normalizeTxDateToIso(tx.txDate);
         if (targetIso && txIso !== targetIso) return;
         const kind = tx.type === "sale" ? "sale" : "purchase";
         if (targetType !== "both" && kind !== targetType) return;
-        const pName = String(tx.partyName || "Party").trim();
-        if (targetParty !== "ALL" && pName.toLowerCase() !== targetParty.toLowerCase()) return;
+        const pName = String(tx.partyName || "").trim();
+        const pLow = pName.toLowerCase();
 
+        // Filter by party selection
+        if (targetParty !== "ALL") {
+          if (pLow !== targetParty.toLowerCase()) return;
+        } else if (!includeStockEntries && !savedPartySet.has(pLow) && !isStockEntryTx(tx)) {
+          // Skip regular walk-in retail customers in All Saved Parties mode
+          return;
+        }
+
+        const isStock = isStockEntryTx(tx);
         const items = Array.isArray(tx.items) && tx.items.length ? tx.items : [{ name: tx.notes || "Bill Entry", qty: 1, rate: tx.totalAmount || 0 }];
+
+        if (isStock && !includeStockEntries) {
+          hiddenStockLines += items.length;
+          hiddenStockPcs += items.reduce((s, it) => s + Math.max(1, Number(it.qty) || 1), 0);
+          return;
+        }
+
         items.forEach((it) => {
           const qty = Math.max(1, Number(it.qty) || 1);
           const rate = Math.max(0, Number(it.rate) || 0);
@@ -2252,7 +2425,7 @@
           else totalSale += amt;
           rows.push({
             type: kind === "purchase" ? "Purchase" : "Sale",
-            party: pName,
+            party: pName || "Stock Entry",
             billNo: tx.billNumber || "—",
             item: String(it.name || "Item").trim(),
             qty,
@@ -2262,14 +2435,38 @@
         });
       });
 
-      return { rows, totalPur, totalSale, targetIso, targetParty, targetType };
+      return { rows, totalPur, totalSale, targetIso, targetParty, targetType, hiddenStockLines, hiddenStockPcs };
     }
 
     function renderPreview() {
-      const { rows, totalPur, totalSale } = computeRows();
+      const { rows, totalPur, totalSale, targetIso, hiddenStockLines, hiddenStockPcs } = computeRows();
+
+      if (hiddenStockLines > 0 || includeStockEntries) {
+        stockNoteEl.style.display = "flex";
+        stockNoteEl.style.cssText = `display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 11px; border-radius:11px; font-size:12px; font-weight:700; background:${dark ? "rgba(217,119,6,0.14)" : "#fffbeb"}; border:1px solid ${dark ? "rgba(251,191,36,0.3)" : "#fde68a"}; color:${dark ? "#fcd34d" : "#92400e"};`;
+        stockNoteEl.innerHTML = includeStockEntries
+          ? `<span>Showing stock entries added on ${formatIsoToDisplay(targetIso)}</span><button type="button" id="mc-dp-toggle-stock" style="border:none; background:transparent; color:inherit; font-weight:800; text-decoration:underline; cursor:pointer; white-space:nowrap;">Hide</button>`
+          : `<span>${hiddenStockLines} old stock entries (${hiddenStockPcs} pcs) hidden</span><button type="button" id="mc-dp-toggle-stock" style="border:none; background:transparent; color:inherit; font-weight:800; text-decoration:underline; cursor:pointer; white-space:nowrap;">Show</button>`;
+        stockNoteEl.querySelector("#mc-dp-toggle-stock").onclick = () => {
+          includeStockEntries = !includeStockEntries;
+          renderPreview();
+        };
+      } else {
+        stockNoteEl.style.display = "none";
+      }
+
       if (rows.length === 0) {
-        previewEl.innerHTML = `<div style="text-align:center; padding:18px; color:var(--muted);">No bills found for the selected date and party.</div>`;
-        totalsEl.innerHTML = `<span>0 items</span><span>Total: ₹0</span>`;
+        previewEl.innerHTML = `<div style="text-align:center; padding:22px 14px; color:var(--muted); font-weight:600;">No party bills found for <strong>${formatIsoToDisplay(targetIso)}</strong>.</div>`;
+        totalsEl.innerHTML = `
+          <div style="padding:9px 11px; border-radius:11px; background:${dark ? "rgba(20,184,166,0.12)" : "#f0fdfa"}; border:1px solid ${dark ? "rgba(45,212,191,0.22)" : "#ccfbf1"};">
+            <div style="font-size:10px; font-weight:800; color:var(--muted); text-transform:uppercase;">Items</div>
+            <div style="font-size:14.5px; font-weight:800; color:${dark ? "#5eead4" : "#0f766e"};">0 lines · 0 pcs</div>
+          </div>
+          <div style="padding:9px 11px; border-radius:11px; background:${dark ? "rgba(30,41,59,0.6)" : "#f8fafc"}; border:1px solid var(--border-subtle);">
+            <div style="font-size:10px; font-weight:800; color:var(--muted); text-transform:uppercase;">Total</div>
+            <div style="font-size:14.5px; font-weight:800;">₹0</div>
+          </div>
+        `;
         dlBtn.disabled = true;
         dlBtn.style.opacity = "0.55";
         return;
@@ -2285,7 +2482,6 @@
               <th style="padding:5px 4px;">Party</th>
               <th style="padding:5px 4px;">Item</th>
               <th style="padding:5px 4px; text-align:right;">Qty</th>
-              <th style="padding:5px 4px; text-align:right;">Rate</th>
               <th style="padding:5px 4px; text-align:right;">Total</th>
             </tr>
           </thead>
@@ -2293,13 +2489,14 @@
             ${rows
               .map(
                 (r) => `
-              <tr style="border-bottom:1px solid rgba(148,163,184,0.2);">
-                <td style="padding:6px 4px; font-weight:700; color:${r.type === "Sale" ? "#059669" : "#b45309"};">${r.type === "Sale" ? "Sale" : "Pur"}</td>
-                <td style="padding:6px 4px;">${esc(r.party)}</td>
-                <td style="padding:6px 4px;"><strong>${esc(r.item)}</strong></td>
-                <td style="padding:6px 4px; text-align:right;">${r.qty}</td>
-                <td style="padding:6px 4px; text-align:right;">${fmtInr(r.rate)}</td>
-                <td style="padding:6px 4px; text-align:right; font-weight:700;">${fmtInr(r.amt)}</td>
+              <tr style="border-bottom:1px solid rgba(148,163,184,0.18);">
+                <td style="padding:7px 4px;">
+                  <span style="display:inline-block; padding:2px 6px; border-radius:6px; font-size:10.5px; font-weight:800; background:${r.type === "Sale" ? (dark ? "rgba(16,185,129,0.2)" : "#ecfdf5") : (dark ? "rgba(217,119,6,0.2)" : "#fffbeb")}; color:${r.type === "Sale" ? (dark ? "#6ee7b7" : "#047857") : (dark ? "#fcd34d" : "#b45309")};">${r.type === "Sale" ? "Sale" : "Pur"}</span>
+                </td>
+                <td style="padding:7px 4px; font-weight:600;">${esc(r.party)}</td>
+                <td style="padding:7px 4px;"><strong>${esc(r.item)}</strong></td>
+                <td style="padding:7px 4px; text-align:right; font-weight:700;">${r.qty}</td>
+                <td style="padding:7px 4px; text-align:right; font-weight:800; font-variant-numeric:tabular-nums;">${fmtInr(r.amt)}</td>
               </tr>`
               )
               .join("")}
@@ -2309,13 +2506,24 @@
 
       const totalQty = rows.reduce((s, r) => s + r.qty, 0);
       totalsEl.innerHTML = `
-        <span>${rows.length} lines · ${totalQty} pcs</span>
-        <span>${totalPur > 0 ? `Pur: ${fmtInr(totalPur)} ` : ""}${totalSale > 0 ? `Sale: ${fmtInr(totalSale)}` : ""}</span>
+        <div style="padding:9px 11px; border-radius:11px; background:${dark ? "rgba(20,184,166,0.14)" : "#f0fdfa"}; border:1px solid ${dark ? "rgba(45,212,191,0.26)" : "#99f6e4"};">
+          <div style="font-size:10px; font-weight:800; color:${dark ? "#99f6e4" : "#0f766e"}; text-transform:uppercase;">Items</div>
+          <div style="font-size:14px; font-weight:800; color:${dark ? "#5eead4" : "#0f766e"};">${rows.length} lines · ${totalQty} pcs</div>
+        </div>
+        ${totalPur > 0 ? `
+        <div style="padding:9px 11px; border-radius:11px; background:${dark ? "rgba(217,119,6,0.14)" : "#fffbeb"}; border:1px solid ${dark ? "rgba(251,191,36,0.28)" : "#fde68a"};">
+          <div style="font-size:10px; font-weight:800; color:${dark ? "#fcd34d" : "#92400e"}; text-transform:uppercase;">Purchase</div>
+          <div style="font-size:14px; font-weight:800; color:${dark ? "#fbbf24" : "#b45309"};">${fmtInr(totalPur)}</div>
+        </div>` : ""}
+        ${totalSale > 0 ? `
+        <div style="padding:9px 11px; border-radius:11px; background:${dark ? "rgba(5,150,105,0.14)" : "#ecfdf5"}; border:1px solid ${dark ? "rgba(16,185,129,0.28)" : "#a7f3d0"};${totalPur > 0 ? " grid-column:1/-1;" : ""}">
+          <div style="font-size:10px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"}; text-transform:uppercase;">Sale</div>
+          <div style="font-size:14px; font-weight:800; color:${dark ? "#34d399" : "#059669"};">${fmtInr(totalSale)}</div>
+        </div>` : ""}
       `;
     }
 
     const otherBtn = document.getElementById("mc-dp-other-btn");
-    const customRow = document.getElementById("mc-dp-custom-row");
     const syncDatePillUi = (iso, forceOther = false) => {
       let matched = false;
       modal.querySelectorAll(".mc-dp-pill").forEach((pill) => {
@@ -2332,8 +2540,7 @@
         otherBtn.style.borderColor = isOtherActive ? "#0f766e" : "var(--border-subtle)";
       }
       const lbl = document.getElementById("mc-dp-custom-lbl");
-      if (lbl) lbl.textContent = matched && !forceOther ? "Other Date" : formatIsoToDisplay(iso);
-      if (customRow) customRow.style.display = isOtherActive ? "block" : "none";
+      if (lbl) lbl.textContent = matched && !forceOther ? "Pick Date" : formatIsoToDisplay(iso);
     };
 
     modal.querySelectorAll(".mc-dp-pill").forEach((pill) => {
@@ -2344,23 +2551,21 @@
       };
     });
     otherBtn?.addEventListener("click", () => {
-      syncDatePillUi(dateEl.value || todayIso, true);
-      dateEl.focus();
-      if (typeof dateEl.showPicker === "function") {
-        try { dateEl.showPicker(); } catch {}
+      if (typeof window.mcOpenCalendarPicker === "function") {
+        window.mcOpenCalendarPicker({
+          value: dateEl.value || todayIso,
+          required: true,
+          title: "Daily Party PDF Date",
+          onSelect: (iso) => {
+            if (!iso) return;
+            dateEl.value = iso;
+            syncDatePillUi(iso, false);
+            renderPreview();
+          }
+        });
       }
     });
 
-    dateEl.addEventListener("change", () => {
-      syncDatePillUi(dateEl.value, false);
-      renderPreview();
-    });
-    dateEl.addEventListener("input", () => {
-      if (dateEl.value) {
-        syncDatePillUi(dateEl.value, false);
-        renderPreview();
-      }
-    });
     typeEl.addEventListener("change", renderPreview);
     partyEl.addEventListener("change", renderPreview);
     renderPreview();

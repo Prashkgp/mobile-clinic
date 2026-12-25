@@ -117,12 +117,12 @@
     },
     "ShopList": {
       "title": "ShopList",
-      "description": "Shared shop configuration list or map synced across devices (Salers, Folder boxes, Categories).",
+      "description": "Shared shop configuration list or map synced across devices (Salers, Folder boxes, Categories — up to 1,500 list items / 2,000 map entries).",
       "type": "object",
       "properties": {
         "key": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "mapData": { "type": "object" },
-        "listData": { "type": "array" },
+        "mapData": { "type": "object", "description": "Bounded map up to 2,000 entries." },
+        "listData": { "type": "array", "description": "Bounded array up to 1,500 entries." },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

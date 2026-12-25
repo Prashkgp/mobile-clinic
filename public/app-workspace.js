@@ -815,16 +815,81 @@ function buildReorderedDock() {
         gap: 6px !important;
         flex-shrink: 0 !important;
       }
-      header.top-bar .header-actions > button:not(#mc-auth-status-btn):not(#mc-clean-menu-btn) {
+      header.top-bar .header-actions > button:not(#mc-auth-status-btn):not(#mc-header-logout-btn):not(#mc-clean-menu-btn) {
         display: none !important;
       }
-      #mc-auth-status-btn, #mc-clean-menu-btn {
+      #mc-auth-status-btn {
+        height: 36px !important;
         min-height: 36px !important;
-        padding: 6px 12px !important;
+        padding: 0 11px !important;
         border-radius: 999px !important;
-        font-size: 12.5px !important;
+        font-size: 12px !important;
         font-weight: 800 !important;
         white-space: nowrap !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+      }
+      #mc-header-logout-btn {
+        height: 36px !important;
+        min-height: 36px !important;
+        padding: 0 11px !important;
+        border-radius: 999px !important;
+        font-size: 12px !important;
+        font-weight: 800 !important;
+        white-space: nowrap !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 5px !important;
+        background: rgba(255, 255, 255, 0.96) !important;
+        color: #b91c1c !important;
+        border: 1px solid rgba(255, 255, 255, 0.8) !important;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14) !important;
+        cursor: pointer !important;
+      }
+      #mc-header-logout-btn:active {
+        transform: scale(0.95) !important;
+      }
+      #mc-clean-menu-btn {
+        width: 36px !important;
+        height: 36px !important;
+        min-width: 36px !important;
+        min-height: 36px !important;
+        padding: 0 !important;
+        border-radius: 999px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        flex-shrink: 0 !important;
+      }
+      @media (max-width: 420px) {
+        header.top-bar {
+          padding: 10px 12px !important;
+          gap: 8px !important;
+        }
+        header.top-bar .header-logo {
+          width: 34px !important;
+          height: 34px !important;
+        }
+        header.top-bar .header-brand h1 {
+          font-size: 15.5px !important;
+        }
+        header.top-bar .header-actions {
+          gap: 5px !important;
+        }
+        #mc-auth-status-btn, #mc-header-logout-btn {
+          height: 33px !important;
+          min-height: 33px !important;
+          padding: 0 9px !important;
+          font-size: 11.5px !important;
+        }
+        #mc-clean-menu-btn {
+          width: 33px !important;
+          height: 33px !important;
+          min-width: 33px !important;
+          min-height: 33px !important;
+        }
       }
       #mc-app-dock {
         position: fixed !important; bottom: 10px !important; left: 50% !important; transform: translateX(-50%) !important;
@@ -958,17 +1023,39 @@ function applyStrictTabVisibility(tabId) {
 
 function ensureCleanHeaderMenuButton() {
   const actionsEl = document.querySelector("header.top-bar .header-actions");
-  if (!actionsEl || document.getElementById("mc-clean-menu-btn")) return;
+  if (!actionsEl) return;
 
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.id = "mc-clean-menu-btn";
-  btn.className = "theme-btn";
-  btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`;
-  btn.title = "Quick Settings";
-  btn.setAttribute("aria-label", "Quick Settings");
-  btn.onclick = () => openQuickSettingsSheet();
-  actionsEl.appendChild(btn);
+  if (!document.getElementById("mc-header-logout-btn")) {
+    const lockBtn = document.createElement("button");
+    lockBtn.type = "button";
+    lockBtn.id = "mc-header-logout-btn";
+    lockBtn.title = "Log Out / Lock with PIN";
+    lockBtn.setAttribute("aria-label", "Log Out and Lock with PIN");
+    lockBtn.innerHTML = `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Lock</span>`;
+    lockBtn.onclick = () => {
+      if (typeof window.lockMobileClinicNow === "function") {
+        window.lockMobileClinicNow();
+      } else if (window.mcFirebase?.signOut) {
+        window.mcFirebase.signOut();
+      }
+    };
+    const existingMenu = document.getElementById("mc-clean-menu-btn");
+    if (existingMenu) actionsEl.insertBefore(lockBtn, existingMenu);
+    else actionsEl.appendChild(lockBtn);
+  }
+
+  let menuBtn = document.getElementById("mc-clean-menu-btn");
+  if (!menuBtn) {
+    menuBtn = document.createElement("button");
+    menuBtn.type = "button";
+    menuBtn.id = "mc-clean-menu-btn";
+    menuBtn.className = "theme-btn";
+    menuBtn.title = "Settings";
+    menuBtn.setAttribute("aria-label", "Settings");
+    menuBtn.onclick = () => openQuickSettingsSheet();
+    actionsEl.appendChild(menuBtn);
+  }
+  menuBtn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
 }
 
 function openQuickSettingsSheet() {
@@ -979,6 +1066,7 @@ function openQuickSettingsSheet() {
   const isAdmin = typeof window.mcIsShopAdmin === "function" && window.mcIsShopAdmin();
   const canSeeCost = perms.viewCostPrice !== false;
   const canScan = perms.stock !== false || perms.khata !== false || perms.secondhand !== false;
+  const canDelhi = perms.delhi !== false;
 
   const cardBg = dark ? "#111827" : "#ffffff";
   const fg = dark ? "#f8fafc" : "#0f172a";
@@ -986,53 +1074,190 @@ function openQuickSettingsSheet() {
   const border = dark ? "#1f2937" : "#e2e8f0";
   const surface = dark ? "#1e293b" : "#f8fafc";
 
+  const shortcuts = [
+    {
+      id: "mc-qs-sc-earnings",
+      label: "Earnings",
+      color: dark ? "#2dd4bf" : "#0f766e",
+      bg: dark ? "rgba(20,184,166,0.16)" : "#f0fdfa",
+      bd: dark ? "rgba(45,212,191,0.28)" : "#99f6e4",
+      svg: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`
+    },
+    ...(canDelhi ? [{
+      id: "mc-qs-sc-delhi",
+      label: "Delhi List",
+      color: dark ? "#fbbf24" : "#b45309",
+      bg: dark ? "rgba(245,158,11,0.16)" : "#fffbeb",
+      bd: dark ? "rgba(251,191,36,0.28)" : "#fde68a",
+      svg: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`
+    }] : []),
+    {
+      id: "mc-qs-sc-replace",
+      label: "Replace",
+      color: dark ? "#fb7185" : "#be123c",
+      bg: dark ? "rgba(244,63,94,0.16)" : "#fff1f2",
+      bd: dark ? "rgba(251,113,133,0.28)" : "#fecdd3",
+      svg: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`
+    },
+    ...(canScan ? [{
+      id: "mc-qs-scan",
+      label: "Scan IMEI",
+      color: dark ? "#60a5fa" : "#1d4ed8",
+      bg: dark ? "rgba(59,130,246,0.16)" : "#eff6ff",
+      bd: dark ? "rgba(96,165,250,0.28)" : "#bfdbfe",
+      svg: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>`
+    }] : [])
+  ];
+
+  const rowHtml = (id, label, rightHtml, iconBg, iconColor, iconSvg, borderBottom = true) => `
+    <button type="button" id="${id}" style="width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 6px; border:none; ${borderBottom ? `border-bottom:1px solid ${border};` : ""} background:transparent; color:${fg}; font-size:13.5px; font-weight:700; cursor:pointer; text-align:left;">
+      <span style="display:inline-flex; align-items:center; gap:11px; min-width:0;">
+        <span style="width:32px; height:32px; border-radius:10px; background:${iconBg}; color:${iconColor}; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">${iconSvg}</span>
+        <span>${label}</span>
+      </span>
+      <span style="flex-shrink:0;">${rightHtml}</span>
+    </button>
+  `;
+
+  const pillToggle = (on, text, activeBg, activeColor) =>
+    `<span style="display:inline-flex; align-items:center; padding:4px 10px; border-radius:999px; font-size:11.5px; font-weight:800; background:${on ? activeBg : surface}; color:${on ? activeColor : muted}; border:1px solid ${on ? "transparent" : border};">${text}</span>`;
+
   const modal = document.createElement("div");
   modal.id = "mc-quick-settings-modal";
   modal.style.cssText =
-    "position:fixed; inset:0; z-index:10150; display:flex; align-items:flex-end; justify-content:center; background:rgba(15,23,42,0.5); backdrop-filter:blur(4px); padding:12px;";
+    "position:fixed; inset:0; z-index:10150; display:flex; align-items:flex-end; justify-content:center; background:rgba(15,23,42,0.52); backdrop-filter:blur(5px); padding:12px;";
   modal.innerHTML = `
-    <div style="width:100%; max-width:420px; background:${cardBg}; color:${fg}; border:1px solid ${border}; border-radius:18px; padding:18px; box-shadow:0 20px 50px rgba(0,0,0,0.28);">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <strong style="font-size:16px; font-weight:700;">Quick settings</strong>
-        <button type="button" data-close-qs="1" aria-label="Close" style="border:1px solid ${border}; width:32px; height:32px; border-radius:8px; background:${surface}; color:${fg}; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    <div style="width:100%; max-width:420px; max-height:90vh; overflow-y:auto; background:${cardBg}; color:${fg}; border:1px solid ${border}; border-radius:22px; padding:16px 16px 18px; box-shadow:0 24px 56px rgba(0,0,0,0.32);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:13px;">
+        <div>
+          <strong style="font-size:16.5px; font-weight:800; letter-spacing:-0.01em; display:block;">Settings &amp; Shortcuts</strong>
+          <span style="font-size:11.5px; color:${muted}; font-weight:600;">Quick actions, theme &amp; account</span>
+        </div>
+        <button type="button" data-close-qs="1" aria-label="Close" style="border:1px solid ${border}; width:34px; height:34px; border-radius:10px; background:${surface}; color:${fg}; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <div style="display:flex; flex-direction:column; gap:2px;">
-        <button type="button" id="mc-qs-theme" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Appearance</span><span style="color:${muted}; font-weight:500;">${dark ? "Dark mode" : "Light mode"}</span>
-        </button>
-        ${canSeeCost ? `
-        <button type="button" id="mc-qs-privacy" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Buy prices</span><span style="color:${muted}; font-weight:500;">${isPrivacy ? "Hidden" : "Visible"}</span>
-        </button>` : ""}
-        <button type="button" id="mc-qs-color" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Accent color</span><span style="color:${muted}; font-weight:500;">Customize</span>
-        </button>
-        ${canScan ? `
-        <button type="button" id="mc-qs-scan" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Scan barcode / IMEI</span><span style="color:${muted}; font-weight:500;">Open</span>
-        </button>` : ""}
-        ${!isAppStandaloneMode() ? `
-        <button type="button" id="mc-qs-install" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Install app on phone</span><span style="color:#0f766e; font-weight:600;">${window.__mcDeferredInstallPrompt ? "Install" : "How to"}</span>
-        </button>` : ""}
-        <button type="button" id="mc-qs-hub" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:${fg}; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Switch section</span><span style="color:#0f766e; font-weight:600;">All 4</span>
-        </button>
-        ${isAdmin ? `
-        <button type="button" id="mc-qs-admin" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; border-bottom:1px solid ${border}; background:transparent; color:#0f766e; font-size:14px; font-weight:600; cursor:pointer;">
-          <span>Admin setup</span><span style="color:${muted}; font-weight:500;">Manage</span>
-        </button>` : ""}
-        <button type="button" id="mc-qs-logout" style="width:100%; display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border:none; background:transparent; color:#dc2626; font-size:14px; font-weight:700; cursor:pointer;">
-          <span>Log out</span><span style="color:#dc2626; opacity:0.8; font-weight:500;">Lock (PIN)</span>
-        </button>
+
+      <div style="display:grid; grid-template-columns:repeat(${Math.min(shortcuts.length, 4)}, minmax(0, 1fr)); gap:8px; margin-bottom:14px;">
+        ${shortcuts.map((s) => `
+          <button type="button" id="${s.id}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:11px 4px; border-radius:14px; border:1px solid ${s.bd}; background:${s.bg}; color:${s.color}; cursor:pointer; font-size:11.5px; font-weight:800; line-height:1.15;">
+            ${s.svg}
+            <span>${s.label}</span>
+          </button>
+        `).join("")}
       </div>
+
+      <div style="background:${dark ? "rgba(30,41,59,0.5)" : "#f8fafc"}; border:1px solid ${border}; border-radius:15px; padding:4px 10px; margin-bottom:12px;">
+        ${rowHtml(
+          "mc-qs-theme",
+          "Dark / Light Mode",
+          pillToggle(dark, dark ? "Dark" : "Light", "rgba(99,102,241,0.22)", "#a5b4fc"),
+          dark ? "rgba(99,102,241,0.2)" : "#eef2ff",
+          dark ? "#a5b4fc" : "#4f46e5",
+          dark
+            ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`
+            : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>`
+        )}
+        ${canSeeCost ? rowHtml(
+          "mc-qs-privacy",
+          "Buy Prices",
+          pillToggle(isPrivacy, isPrivacy ? "Hidden" : "Visible", dark ? "rgba(245,158,11,0.24)" : "#fef3c7", dark ? "#fcd34d" : "#b45309"),
+          dark ? "rgba(245,158,11,0.18)" : "#fffbeb",
+          dark ? "#fbbf24" : "#d97706",
+          isPrivacy
+            ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+            : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`
+        ) : ""}
+        ${rowHtml(
+          "mc-qs-color",
+          "Theme Color",
+          `<span style="color:${muted}; font-size:12px; font-weight:700;">Customize →</span>`,
+          dark ? "rgba(236,72,153,0.18)" : "#fdf2f8",
+          dark ? "#f472b6" : "#db2777",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`,
+          false
+        )}
+      </div>
+
+      <div style="background:${dark ? "rgba(30,41,59,0.5)" : "#f8fafc"}; border:1px solid ${border}; border-radius:15px; padding:4px 10px; margin-bottom:13px;">
+        ${rowHtml(
+          "mc-qs-salers",
+          "Manage Salers",
+          `<span style="color:${muted}; font-size:12px; font-weight:700;">Open</span>`,
+          dark ? "rgba(59,130,246,0.18)" : "#eff6ff",
+          dark ? "#60a5fa" : "#2563eb",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`
+        )}
+        ${rowHtml(
+          "mc-qs-pdf",
+          "Daily Party PDF",
+          `<span style="color:${muted}; font-size:12px; font-weight:700;">Share</span>`,
+          dark ? "rgba(139,92,246,0.18)" : "#f5f3ff",
+          dark ? "#a78bfa" : "#7c3aed",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`
+        )}
+        ${!isAppStandaloneMode() ? rowHtml(
+          "mc-qs-install",
+          "Install App on Phone",
+          pillToggle(true, window.__mcDeferredInstallPrompt ? "Install" : "Guide", dark ? "rgba(16,185,129,0.22)" : "#ecfdf5", dark ? "#6ee7b7" : "#047857"),
+          dark ? "rgba(16,185,129,0.18)" : "#ecfdf5",
+          dark ? "#34d399" : "#059669",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`
+        ) : ""}
+        ${rowHtml(
+          "mc-qs-hub",
+          "All Sections (Home)",
+          `<span style="color:${dark ? "#2dd4bf" : "#0f766e"}; font-size:12px; font-weight:800;">Open</span>`,
+          dark ? "rgba(20,184,166,0.18)" : "#f0fdfa",
+          dark ? "#2dd4bf" : "#0f766e",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>`,
+          Boolean(isAdmin)
+        )}
+        ${isAdmin ? rowHtml(
+          "mc-qs-admin",
+          "Admin Setup",
+          `<span style="color:${dark ? "#fb923c" : "#c2410c"}; font-size:12px; font-weight:800;">Manage</span>`,
+          dark ? "rgba(234,88,12,0.18)" : "#fff7ed",
+          dark ? "#fb923c" : "#c2410c",
+          `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+          false
+        ) : ""}
+      </div>
+
+      <button type="button" id="mc-qs-logout" style="width:100%; min-height:44px; border-radius:13px; border:1px solid ${dark ? "rgba(248,113,113,0.35)" : "#fecaca"}; background:${dark ? "rgba(220,38,38,0.16)" : "#fef2f2"}; color:${dark ? "#fca5a5" : "#dc2626"}; font-size:13.5px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Log Out &amp; Lock (PIN)</span>
+      </button>
     </div>
   `;
   document.body.appendChild(modal);
   const close = () => modal.remove();
   modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close-qs]")) close(); });
+  document.getElementById("mc-qs-sc-earnings")?.addEventListener("click", () => {
+    close();
+    window.mcOpenDailyEarningsModal?.("all");
+  });
+  document.getElementById("mc-qs-sc-delhi")?.addEventListener("click", () => {
+    close();
+    const hubDelhi = document.getElementById("mc-hub-delhi-btn");
+    if (hubDelhi && document.body.classList.contains("mc-hub-open")) {
+      hubDelhi.click();
+    } else if (typeof window.switchIsolatedWorkspace === "function") {
+      window.switchIsolatedWorkspace("delhi");
+    }
+  });
+  document.getElementById("mc-qs-sc-replace")?.addEventListener("click", () => {
+    close();
+    window.mcOpenReplacementListModal?.();
+  });
+  document.getElementById("mc-qs-salers")?.addEventListener("click", () => {
+    close();
+    window.mcOpenSalersManager?.("mobile");
+  });
+  document.getElementById("mc-qs-pdf")?.addEventListener("click", () => {
+    close();
+    window.mcOpenDailyPartyPdfModal?.("all");
+  });
   document.getElementById("mc-qs-theme").onclick = () => { close(); if (typeof window.toggleTheme === "function") window.toggleTheme(); };
   const privacyBtn = document.getElementById("mc-qs-privacy");
   if (privacyBtn) {
@@ -2938,6 +3163,7 @@ window.mcDeleteFolderCard = async function (folderId) {
     const nextCustom = custom.filter((c) => c.id !== folderId);
     if (nextCustom.length !== custom.length) {
       localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(nextCustom));
+      mcPushShopListArr("custom_folder_cards", nextCustom);
     }
   } catch (e) {}
 
@@ -5502,18 +5728,20 @@ function renderSecondHandWorkspace() {
   const otherDateBtn = document.getElementById("mc-sh-other-date-btn");
   if (otherDateBtn) {
     otherDateBtn.onclick = () => {
-      mcShDatePickerOpen = !mcShDatePickerOpen;
-      renderSecondHandWorkspace();
-      if (mcShDatePickerOpen) {
-        setTimeout(() => {
-          const pk = document.getElementById("mc-sh-date-picker");
-          if (pk) {
-            pk.focus();
-            if (typeof pk.showPicker === "function") {
-              try { pk.showPicker(); } catch {}
-            }
+      if (typeof window.mcOpenCalendarPicker === "function") {
+        window.mcOpenCalendarPicker({
+          value: mcShDateFilterIso || shTodayIso(),
+          required: false,
+          title: "Filter 2nd Hand by Date",
+          onSelect: (iso) => {
+            mcShDateFilterIso = iso || "";
+            mcShDatePickerOpen = false;
+            renderSecondHandWorkspace();
           }
-        }, 40);
+        });
+      } else {
+        mcShDatePickerOpen = !mcShDatePickerOpen;
+        renderSecondHandWorkspace();
       }
     };
   }
@@ -6404,8 +6632,8 @@ window.mcOpen2ndHandSellModal = function (id) {
             <input type="number" id="ms-interest-rate" value="0" min="0" step="0.1" inputmode="decimal" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-weight:700;" />
           </label>
           <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${mutedCol};">
-            Total Kists (Months)
-            <input type="number" id="ms-total-kists" value="3" min="1" max="60" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-weight:700;" />
+            Total Kists (0 = No Kist)
+            <input type="number" id="ms-total-kists" value="3" min="0" max="60" inputmode="numeric" style="padding:8px 10px; border-radius:9px; border:1px solid ${borderCol}; background:${dark ? "#0f172a" : "#fff"}; color:inherit; font-weight:700;" />
           </label>
           <label style="display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; color:${mutedCol};">
             First Kist Month
@@ -6427,12 +6655,13 @@ window.mcOpen2ndHandSellModal = function (id) {
     const cashPrice = Math.max(0, Number(document.getElementById("ms-sell-price")?.value) || 0);
     const downPayment = Math.max(0, Number(document.getElementById("ms-down-payment")?.value) || 0);
     const interestRate = Math.max(0, Number(document.getElementById("ms-interest-rate")?.value) || 0);
-    const totalKists = Math.max(1, Math.round(Number(document.getElementById("ms-total-kists")?.value) || 1));
+    const rawKistVal = document.getElementById("ms-total-kists")?.value;
+    const totalKists = rawKistVal === "" ? 0 : Math.max(0, Math.round(Number(rawKistVal) || 0));
     const principal = Math.max(0, cashPrice - downPayment);
-    const interestAmount = Math.round((principal * interestRate) / 100);
+    const interestAmount = totalKists > 0 ? Math.round((principal * interestRate) / 100) : 0;
     const totalPayable = cashPrice + interestAmount;
     const remainingKist = principal + interestAmount;
-    const monthlyKist = remainingKist > 0 ? Math.ceil(remainingKist / totalKists) : 0;
+    const monthlyKist = remainingKist > 0 && totalKists > 0 ? Math.ceil(remainingKist / totalKists) : 0;
     return { cashPrice, downPayment, interestRate, totalKists, principal, interestAmount, totalPayable, remainingKist, monthlyKist };
   };
 
@@ -6440,6 +6669,12 @@ window.mcOpen2ndHandSellModal = function (id) {
     const box = document.getElementById("ms-kist-preview");
     if (!box) return;
     const k = calcKist();
+    if (k.totalKists === 0) {
+      box.innerHTML = k.remainingKist > 0
+        ? `Total Payable: <strong>₹${k.totalPayable.toLocaleString("en-IN")}</strong><br/>No Kist (0 installments) · Balance Due: <strong>₹${k.remainingKist.toLocaleString("en-IN")}</strong>`
+        : `Total Payable: <strong>₹${k.totalPayable.toLocaleString("en-IN")}</strong> · Full Cash (0 Kists)`;
+      return;
+    }
     box.innerHTML = `Total Payable: <strong>₹${k.totalPayable.toLocaleString("en-IN")}</strong>${k.interestAmount > 0 ? ` (incl. ₹${k.interestAmount.toLocaleString("en-IN")} interest)` : ""}<br/>Balance on Kist: <strong>₹${k.remainingKist.toLocaleString("en-IN")}</strong> · Monthly: <strong>₹${k.monthlyKist.toLocaleString("en-IN")}/mo</strong> × ${k.totalKists}`;
   };
 
@@ -7258,16 +7493,34 @@ function initApp() {
           }
         }
         if (sl.folder_boxes?.mapData && typeof sl.folder_boxes.mapData === "object") {
-          localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(sl.folder_boxes.mapData));
+          const cloudCount = Object.keys(sl.folder_boxes.mapData).length;
+          let localCount = 0;
+          try { localCount = Object.keys(JSON.parse(localStorage.getItem(MC_FOLDER_BOXES_KEY) || "{}")).length; } catch {}
+          if (cloudCount > 0 || localCount === 0) {
+            localStorage.setItem(MC_FOLDER_BOXES_KEY, JSON.stringify(sl.folder_boxes.mapData));
+          }
         }
         if (sl.folder_overrides?.mapData && typeof sl.folder_overrides.mapData === "object") {
-          localStorage.setItem(MC_FOLDER_OVERRIDES_KEY, JSON.stringify(sl.folder_overrides.mapData));
+          const cloudCount = Object.keys(sl.folder_overrides.mapData).length;
+          let localCount = 0;
+          try { localCount = Object.keys(JSON.parse(localStorage.getItem(MC_FOLDER_OVERRIDES_KEY) || "{}")).length; } catch {}
+          if (cloudCount > 0 || localCount === 0) {
+            localStorage.setItem(MC_FOLDER_OVERRIDES_KEY, JSON.stringify(sl.folder_overrides.mapData));
+          }
         }
         if (Array.isArray(sl.custom_folder_cards?.listData)) {
-          localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(sl.custom_folder_cards.listData));
+          let localLen = 0;
+          try { localLen = JSON.parse(localStorage.getItem(MC_CUSTOM_FOLDER_CARDS_KEY) || "[]").length; } catch {}
+          if (sl.custom_folder_cards.listData.length > 0 || localLen === 0) {
+            localStorage.setItem(MC_CUSTOM_FOLDER_CARDS_KEY, JSON.stringify(sl.custom_folder_cards.listData));
+          }
         }
         if (Array.isArray(sl.delhi_suppliers?.listData)) {
-          localStorage.setItem(MC_DELHI_SUPPLIERS_KEY, JSON.stringify(sl.delhi_suppliers.listData));
+          let localLen = 0;
+          try { localLen = JSON.parse(localStorage.getItem(MC_DELHI_SUPPLIERS_KEY) || "[]").length; } catch {}
+          if (sl.delhi_suppliers.listData.length > 0 || localLen === 0) {
+            localStorage.setItem(MC_DELHI_SUPPLIERS_KEY, JSON.stringify(sl.delhi_suppliers.listData));
+          }
         }
         const ffView = document.getElementById("mc-folder-finder-view");
         if (ffView && ffView.style.display !== "none" && !document.querySelector("#mc-edit-folder-modal")) {

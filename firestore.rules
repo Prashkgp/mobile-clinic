@@ -202,8 +202,8 @@ service cloud.firestore {
       return data.keys().hasAll(['key', 'updatedByUid', 'updatedAt'])
         && data.keys().hasOnly(['key', 'mapData', 'listData', 'updatedByUid', 'updatedAt'])
         && data.key is string && data.key == listKey && isValidShopListKey(listKey)
-        && (!('mapData' in data) || (data.mapData is map && data.mapData.size() <= 500))
-        && (!('listData' in data) || (data.listData is list && data.listData.size() <= 300 && (data.listData.size() == 0 || data.listData[0] is string || data.listData[0] is map)))
+        && (!('mapData' in data) || (data.mapData is map && data.mapData.size() <= 2000))
+        && (!('listData' in data) || (data.listData is list && data.listData.size() <= 1500 && (data.listData.size() == 0 || data.listData[0] is string || data.listData[0] is map)))
         && isValidId(data.updatedByUid)
         && data.updatedAt == request.time;
     }
@@ -408,7 +408,15 @@ service cloud.firestore {
         && isValidShopList(incoming(), listKey)
         && incoming().key == existing().key
         && incoming().updatedByUid == request.auth.uid
-        && (isAdmin() || isActiveWorker())
+        && (
+          isAdmin() ||
+          (
+            isActiveWorker()
+            && !(listKey in ['deleted_folder_cards', 'section_salers', 'custom_salers', 'delhi_suppliers'])
+            && (!('listData' in existing()) || !('listData' in incoming()) || existing().listData.size() == 0 || incoming().listData.size() > 0)
+            && (!('mapData' in existing()) || !('mapData' in incoming()) || existing().mapData.size() == 0 || incoming().mapData.size() > 0)
+          )
+        )
         && incoming().diff(existing()).affectedKeys().hasOnly(['mapData', 'listData', 'updatedByUid', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(listKey) && isValidShopListKey(listKey);

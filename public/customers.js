@@ -208,19 +208,28 @@ function updateKistPreview() {
   const cashPrice = Number(document.getElementById("cust-sold-price").value) || 0;
   const downPayment = Number(document.getElementById("cust-paid-now").value) || 0;
   const interestRate = Number(document.getElementById("cust-interest").value) || 0;
-  const totalKists = Math.max(1, Number(document.getElementById("cust-total-kists").value) || 1);
+  const rawKists = document.getElementById("cust-total-kists").value;
+  const totalKists = rawKists === "" ? 0 : Math.max(0, Math.round(Number(rawKists) || 0));
   const startMonth = document.getElementById("cust-start-month").value;
 
   const principal = Math.max(0, cashPrice - downPayment);
-  const interestAmount = Math.round((principal * interestRate) / 100);
+  const interestAmount = totalKists > 0 ? Math.round((principal * interestRate) / 100) : 0;
   const totalKistBalance = principal + interestAmount;
-  const perMonthKist = totalKistBalance > 0 ? Math.ceil(totalKistBalance / totalKists) : 0;
 
   if (principal === 0) {
     previewBox.innerHTML = `✅ <strong>Full Cash Sale:</strong> No Kist remaining (₹0 due).`;
     return;
   }
 
+  if (totalKists === 0) {
+    previewBox.innerHTML = `
+      💵 <strong>No Kist (0 Installments):</strong> One-time balance due <strong>${formatINR(totalKistBalance)}</strong><br>
+      <span style="font-size:11.5px; opacity:0.85;">Enter 1 or more Kists to split into monthly installments.</span>
+    `;
+    return;
+  }
+
+  const perMonthKist = totalKistBalance > 0 ? Math.ceil(totalKistBalance / totalKists) : 0;
   const scheduleText = startMonth
     ? ` | Schedule: <strong>${formatMonthYear(startMonth)} → ${formatMonthYear(getEndMonthStr(startMonth, totalKists))}</strong>`
     : "";
@@ -229,7 +238,7 @@ function updateKistPreview() {
     📊 <strong>Loan Principal:</strong> ${formatINR(principal)} + 
     <strong>Interest (${interestRate}%):</strong> ${formatINR(interestAmount)} = 
     <strong>Total Kist Balance:</strong> ${formatINR(totalKistBalance)}<br>
-    🗓️ <strong>${totalKists} Kists</strong> of <strong>${formatINR(perMonthKist)} / month</strong>${scheduleText}
+    🗓️ <strong>${totalKists} Kist${totalKists === 1 ? "" : "s"}</strong> of <strong>${formatINR(perMonthKist)} / month</strong>${scheduleText}
   `;
 }
 
@@ -630,7 +639,7 @@ function renderCustomerTable() {
   recordsToShow.forEach((rec) => {
     const due = Number(rec.kist_remaining);
     const hasDue = due > 0;
-    const totalK = Number(rec.total_kists || 1);
+    const totalK = Number(rec.total_kists ?? 0);
     const paidK = Number(rec.kists_paid || 0);
     const kistsLeft = Math.max(0, totalK - paidK);
     const rate = Number(rec.interest_rate || 0);
@@ -647,11 +656,12 @@ function renderCustomerTable() {
     row.dataset.customerId = String(rec.id);
     row.dataset.customerName = String(rec.customer_name || "");
 
-    const callButton = rec.customer_phone
-      ? `<a href="tel:${rec.customer_phone.replace(/\s+/g, "")}" class="call-btn" title="Call ${rec.customer_name}">📞 Call</a>`
+    const safePhoneHref = String(rec.customer_phone || "").replace(/[^0-9+]/g, "");
+    const callButton = safePhoneHref
+      ? `<a href="tel:${escapeCustAttr(safePhoneHref)}" class="call-btn" title="Call ${escapeCustAttr(rec.customer_name || "")}">📞 Call</a>`
       : "";
 
-    const scheduleRange = rec.start_month
+    const scheduleRange = rec.start_month && totalK > 0
       ? `${formatMonthYear(rec.start_month)} → ${formatMonthYear(getEndMonthStr(rec.start_month, totalK))}`
       : "";
 
@@ -660,26 +670,29 @@ function renderCustomerTable() {
 
     const planDetails = showKistForRow
       ? hasDue
-        ? `<span class="plan-subtext">
-             ${kistsLeft} of ${totalK} Kists left (${formatINR(perMonth)}/mo) • ${rate}% Interest
-             ${scheduleRange ? `<br>🗓️ ${scheduleRange}` : ""}
-           </span>`
-        : `<span class="plan-subtext">${rate}% Interest • Completed</span>`
+        ? totalK === 0
+          ? `<span class="plan-subtext">No Kist (0 installments) · Balance Due</span>`
+          : `<span class="plan-subtext">
+               ${kistsLeft} of ${totalK} Kists left (${formatINR(perMonth)}/mo) • ${rate}% Interest
+               ${scheduleRange ? `<br>🗓️ ${escapeCustAttr(scheduleRange)}` : ""}
+             </span>`
+        : `<span class="plan-subtext">${rate > 0 ? `${rate}% Interest • ` : ""}Completed</span>`
       : hasDue
       ? `<span class="plan-subtext">Balance Due (No Kist)</span>`
       : `<span class="plan-subtext">Paid Full</span>`;
 
     row.dataset.section = recSec;
+    const safeRecId = Number.isFinite(Number(rec.id)) ? Number(rec.id) : 0;
 
     row.innerHTML = `
-      <td style="white-space: nowrap;">${formattedDate}</td>
+      <td style="white-space: nowrap;">${escapeCustAttr(formattedDate)}</td>
       <td>
-        <strong>${rec.customer_name}</strong>
-        ${rec.customer_phone ? `<br><small style="color:var(--muted);">📞 ${rec.customer_phone}</small>` : ""}
+        <strong>${escapeCustAttr(rec.customer_name || "")}</strong>
+        ${rec.customer_phone ? `<br><small style="color:var(--muted);">📞 ${escapeCustAttr(rec.customer_phone)}</small>` : ""}
       </td>
       <td>
-        <strong>${rec.item_name}</strong>
-        ${showKistForRow && rec.imei ? `<br><span class="imei-pill">IMEI: ${rec.imei}</span>` : ""}
+        <strong>${escapeCustAttr(rec.item_name || "")}</strong>
+        ${showKistForRow && rec.imei ? `<br><span class="imei-pill">IMEI: ${escapeCustAttr(rec.imei)}</span>` : ""}
       </td>
       <td>
         <strong>${formatINR(rec.sold_price)}</strong>
@@ -695,10 +708,10 @@ function renderCustomerTable() {
           ${callButton}
           ${
             hasDue
-              ? `<button type="button" class="kist-btn" onclick="receiveKistPayment(${rec.id})">${showKistForRow ? "+ Receive Kist" : "+ Collect Due"}</button>`
+              ? `<button type="button" class="kist-btn" onclick="receiveKistPayment(${safeRecId})">${showKistForRow && totalK > 0 ? "+ Receive Kist" : "+ Collect Due"}</button>`
               : ""
           }
-          <button type="button" class="delete-btn" onclick="deleteCustomerRecord(${rec.id})" title="Delete Record">🗑️</button>
+          <button type="button" class="delete-btn" onclick="deleteCustomerRecord(${safeRecId})" title="Delete Record">🗑️</button>
         </div>
       </td>
     `;
@@ -718,16 +731,17 @@ customerForm.addEventListener("submit", async function (event) {
   const cashPrice = Number(document.getElementById("cust-sold-price").value);
   const downPayment = Number(document.getElementById("cust-paid-now").value);
   const interestRate = Number(document.getElementById("cust-interest").value) || 0;
-  const totalKists = Math.max(1, Number(document.getElementById("cust-total-kists").value) || 1);
+  const rawKistVal = document.getElementById("cust-total-kists").value;
+  const totalKists = rawKistVal === "" ? 0 : Math.max(0, Math.round(Number(rawKistVal) || 0));
   const startMonth = document.getElementById("cust-start-month").value || null;
   const shouldDeductStock = document.getElementById("deduct-stock-check").checked;
 
   const activeSec = window.mcActiveKhataSection === "all" ? "mobile" : (window.mcActiveKhataSection || "mobile");
   const isMobileSec = activeSec === "mobile";
   const isFixedPurchaser = isMobileSec && mcCustBuyerMode === "purchaser";
-  const effectiveInterest = isMobileSec && !isFixedPurchaser ? interestRate : 0;
-  const effectiveKists = isMobileSec && !isFixedPurchaser ? totalKists : 1;
-  const effectiveStartMonth = isMobileSec && !isFixedPurchaser ? startMonth : null;
+  const effectiveInterest = isMobileSec && !isFixedPurchaser && totalKists > 0 ? interestRate : 0;
+  const effectiveKists = isMobileSec && !isFixedPurchaser ? totalKists : 0;
+  const effectiveStartMonth = isMobileSec && !isFixedPurchaser && totalKists > 0 ? startMonth : null;
 
   if (isFixedPurchaser && custName && typeof window.mcAddSectionSaler === "function") {
     const existingList = mcGetMobilePurchasersList();
@@ -745,7 +759,7 @@ customerForm.addEventListener("submit", async function (event) {
   const interestAmount = Math.round((principal * effectiveInterest) / 100);
   const totalPayableWithInterest = cashPrice + interestAmount;
   const remainingKist = principal + interestAmount;
-  const monthlyKistAmount = remainingKist > 0 ? Math.ceil(remainingKist / effectiveKists) : 0;
+  const monthlyKistAmount = remainingKist > 0 && effectiveKists > 0 ? Math.ceil(remainingKist / effectiveKists) : 0;
 
   const newRecordPayload = {
     customer_name: custName,
@@ -821,7 +835,7 @@ customerForm.addEventListener("submit", async function (event) {
   customerForm.reset();
   mcSetCustBuyerMode("regular", false);
   document.getElementById("cust-interest").value = "0";
-  document.getElementById("cust-total-kists").value = "1";
+  document.getElementById("cust-total-kists").value = "0";
   document.getElementById("deduct-stock-check").checked = true;
   document.getElementById("cust-start-month").value = "";
   initDefaultMonths();
@@ -1070,11 +1084,11 @@ window.mcPersistNewDirectSaleRecord = async function (payload, section) {
     imei: isMobileSec && payload.imei ? String(payload.imei).trim() : null,
     sold_price: Math.max(0, Number(payload.sold_price) || 0),
     kist_remaining: Math.max(0, Number(payload.kist_remaining) || 0),
-    interest_rate: isMobileSec ? Math.max(0, Number(payload.interest_rate) || 0) : 0,
-    total_kists: isMobileSec ? Math.max(1, Number(payload.total_kists) || 1) : 1,
+    interest_rate: isMobileSec && Number(payload.total_kists) > 0 ? Math.max(0, Number(payload.interest_rate) || 0) : 0,
+    total_kists: isMobileSec ? Math.max(0, Math.round(Number(payload.total_kists) || 0)) : 0,
     kists_paid: 0,
-    monthly_kist_amount: Math.max(0, Number(payload.monthly_kist_amount) || 0),
-    start_month: isMobileSec ? (payload.start_month || null) : null
+    monthly_kist_amount: Number(payload.total_kists) > 0 ? Math.max(0, Number(payload.monthly_kist_amount) || 0) : 0,
+    start_month: isMobileSec && Number(payload.total_kists) > 0 ? (payload.start_month || null) : null
   };
 
   let savedRec = null;

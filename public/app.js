@@ -182,16 +182,32 @@ function mcApplyServerInventoryRows(data, { allowInPlaceOnly = false } = {}) {
 }
 
 // 1. FETCH ALL ITEMS FROM SUPABASE CLOUD DATABASE (OR SAMPLE ITEMS WHEN EMPTY)
+async function mcFetchAllProductsPaged() {
+  const PAGE = 1000;
+  let all = [];
+  let from = 0;
+  for (let i = 0; i < 10; i++) {
+    const { data, error } = await db
+      .from("products")
+      .select("*")
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) return { data: null, error };
+    if (!Array.isArray(data) || data.length === 0) break;
+    all = all.concat(data);
+    if (data.length < PAGE) break;
+    from += PAGE;
+  }
+  return { data: all, error: null };
+}
+
 async function loadInventory() {
   const hasRealItems = inventory.length > 0 && inventory.some((it) => !it._isSample && Number(it.id) >= 0);
   if (!hasRealItems) {
     inventoryList.innerHTML = `<tr><td colspan="7" style="text-align:center;">⏳ Loading live shop stock...</td></tr>`;
   }
 
-  const { data, error } = await db
-    .from("products")
-    .select("*")
-    .order("id", { ascending: true });
+  const { data, error } = await mcFetchAllProductsPaged();
 
   if (error) {
     console.warn("Stock sync warning:", error.message || error);
@@ -208,6 +224,10 @@ async function loadInventory() {
   }
 
   if (!Array.isArray(data) || data.length === 0) {
+    if (hasRealItems) {
+      renderTable();
+      return;
+    }
     inventory = buildSampleInventoryItems();
     window.inventory = inventory;
     mcLastInventorySig = mcComputeInventorySig(inventory);
@@ -228,11 +248,8 @@ async function mcSilentSyncInventory() {
   if (!window.db) return false;
   mcSyncInProgress = true;
   try {
-    const { data, error } = await db
-      .from("products")
-      .select("*")
-      .order("id", { ascending: true });
-    if (error || !Array.isArray(data)) return false;
+    const { data, error } = await mcFetchAllProductsPaged();
+    if (error || !Array.isArray(data) || data.length === 0) return false;
     return mcApplyServerInventoryRows(data, { allowInPlaceOnly: true });
   } catch {
     return false;
@@ -786,6 +803,42 @@ function mcOpenBoxPickerModal(sortedBoxes, scopedInventory) {
 }
 window.mcOpenBoxPickerModal = mcOpenBoxPickerModal;
 
+const MC_FOLDER_BRAND_PATTERNS = [
+  ["Vivo", /\b(vivo|iqoo)\b/i],
+  ["Samsung", /\b(samsung|galaxy)\b/i],
+  ["Oppo", /\b(oppo)\b/i],
+  ["Realme", /\b(realme|narzo)\b/i],
+  ["Mi / Redmi", /\b(redmi|xiaomi|mi\s*\d|mi\s*a\d|mi\s*note)\b/i],
+  ["OnePlus", /\b(oneplus|one\s*plus|nord)\b/i],
+  ["iPhone", /\b(iphone|apple)\b/i],
+  ["Poco", /\b(poco)\b/i],
+  ["Motorola", /\b(motorola|moto\b)/i],
+  ["Infinix", /\b(infinix)\b/i],
+  ["Tecno", /\b(tecno|camon|spark)\b/i],
+  ["Nokia", /\b(nokia)\b/i],
+  ["Nothing", /\b(nothing|cmf)\b/i],
+  ["Google Pixel", /\b(pixel)\b/i],
+  ["Itel", /\b(itel)\b/i],
+  ["Lava", /\b(lava)\b/i],
+  ["Micromax", /\b(micromax)\b/i]
+];
+
+function mcDetectFolderCompany(item) {
+  const meta = typeof mcGetItemMeta === "function" ? mcGetItemMeta(item) : {};
+  if (meta && meta.company && String(meta.company).trim()) {
+    const c = String(meta.company).trim();
+    const low = c.toLowerCase();
+    if (low === "mi" || low === "redmi" || low === "xiaomi" || low === "mi/redmi") return "Mi / Redmi";
+    if (low === "infinix/tecno") return "Infinix";
+    return c;
+  }
+  const text = `${item?.name || ""} ${item?.compatible_models || ""}`;
+  for (const [label, re] of MC_FOLDER_BRAND_PATTERNS) {
+    if (re.test(text)) return label;
+  }
+  return "";
+}
+
 function mcRenderFolderBoxFilterBar(scopedInventory, sectionScope) {
   const controls = document.querySelector("#view-inventory .mc-inventory-card .table-controls");
   if (!controls || !controls.parentNode) return;
@@ -793,18 +846,25 @@ function mcRenderFolderBoxFilterBar(scopedInventory, sectionScope) {
   if (sectionScope !== "folders") {
     if (wrap) wrap.style.display = "none";
     window.mcActiveFolderBoxFilter = "";
+    window.mcActiveFolderCompanyFilter = "";
     return;
   }
   const counts = new Map();
+  const compCounts = new Map();
   scopedInventory.forEach((item) => {
     const b = String(item.box_serial || "").trim();
-    if (!b) return;
-    const cur = counts.get(b) || { count: 0, empty: 0 };
-    cur.count += 1;
-    if (Number(item.stock || 0) === 0) cur.empty += 1;
-    counts.set(b, cur);
+    if (b) {
+      const cur = counts.get(b) || { count: 0, empty: 0 };
+      cur.count += 1;
+      if (Number(item.stock || 0) === 0) cur.empty += 1;
+      counts.set(b, cur);
+    }
+    const comp = mcDetectFolderCompany(item);
+    if (comp) {
+      compCounts.set(comp, (compCounts.get(comp) || 0) + 1);
+    }
   });
-  if (counts.size === 0) {
+  if (counts.size === 0 && compCounts.size === 0) {
     if (wrap) wrap.style.display = "none";
     return;
   }
@@ -816,32 +876,58 @@ function mcRenderFolderBoxFilterBar(scopedInventory, sectionScope) {
   wrap.style.display = "block";
   const activeBox = String(window.mcActiveFolderBoxFilter || "").trim();
   const activeLow = activeBox.toLowerCase();
+  const activeComp = String(window.mcActiveFolderCompanyFilter || "").trim();
   const sorted = Array.from(counts.entries()).sort((a, b) => {
     const na = parseFloat(a[0]);
     const nb = parseFloat(b[0]);
     if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
     return a[0].localeCompare(b[0]);
   });
+  const sortedCompanies = Array.from(compCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const activeInfo = activeBox ? sorted.find(([n]) => n.toLowerCase() === activeLow)?.[1] : null;
   const pickerLabel = activeBox
     ? `Box #${mcEscInv(activeBox)}${activeInfo ? ` (${activeInfo.count})` : ""}`
     : `All Boxes (${sorted.length})`;
 
+  const dark = typeof isDarkModeActive === "function" ? isDarkModeActive() : false;
+  const selBg = dark ? "#0f172a" : "#ffffff";
+  const selBorder = activeComp ? "#0f766e" : (dark ? "#334155" : "#cbd5e1");
+
   wrap.innerHTML = `
-    <div class="mc-box-picker-row">
-      <button type="button" id="mc-box-picker-trigger" class="mc-box-picker-btn" style="flex:1; min-width:0;">
-        <span style="overflow:hidden; text-overflow:ellipsis;">${pickerLabel}</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0;"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
+    <div class="mc-box-picker-row" style="gap:6px;">
+      <select id="mc-folder-company-select" aria-label="Filter by company"
+        style="flex:1; min-width:0; min-height:40px; padding:0 10px; border-radius:11px; border:1.5px solid ${selBorder}; background:${selBg}; color:inherit; font-size:12.5px; font-weight:700; cursor:pointer;">
+        <option value="">All Companies (${sortedCompanies.length})</option>
+        ${sortedCompanies
+          .map(([cName, cnt]) => {
+            const sel = activeComp.toLowerCase() === cName.toLowerCase() ? "selected" : "";
+            return `<option value="${mcEscInv(cName)}" ${sel}>${mcEscInv(cName)} (${cnt})</option>`;
+          })
+          .join("")}
+      </select>
+      ${
+        sorted.length > 0
+          ? `<button type="button" id="mc-box-picker-trigger" class="mc-box-picker-btn" style="flex:1; min-width:0;">
+               <span style="overflow:hidden; text-overflow:ellipsis;">${pickerLabel}</span>
+               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0;"><polyline points="6 9 12 15 18 9"/></svg>
+             </button>`
+          : ""
+      }
       ${
         activeBox
-          ? `<button type="button" id="mc-box-add-in-cur" class="mc-box-add-in-btn">+ Add in #${mcEscInv(activeBox)}</button>
-             <button type="button" id="mc-box-clear-cur" class="mc-box-clear-btn" aria-label="Show all boxes">✕</button>`
-          : `<button type="button" id="mc-box-view-all-btn" class="mc-box-clear-btn" style="width:auto; padding:0 10px; font-size:11.5px; font-weight:700;">Grid</button>`
+          ? `<button type="button" id="mc-box-clear-cur" class="mc-box-clear-btn" aria-label="Show all boxes">✕</button>`
+          : ""
       }
     </div>
     ${
-      sorted.length <= 8
+      activeBox
+        ? `<div style="margin-top:6px; display:flex; justify-content:flex-end;">
+             <button type="button" id="mc-box-add-in-cur" class="mc-box-add-in-btn">+ Add in Box #${mcEscInv(activeBox)}</button>
+           </div>`
+        : ""
+    }
+    ${
+      sorted.length > 0 && sorted.length <= 8
         ? `<div class="mc-box-filter-bar" id="mc-folder-box-bar">
              <button type="button" class="mc-box-chip ${!activeLow ? "active" : ""}" data-box="">All</button>
              ${sorted
@@ -855,8 +941,11 @@ function mcRenderFolderBoxFilterBar(scopedInventory, sectionScope) {
     }
   `;
 
-  document.getElementById("mc-box-picker-trigger").onclick = () => mcOpenBoxPickerModal(sorted, scopedInventory);
-  document.getElementById("mc-box-view-all-btn")?.addEventListener("click", () => mcOpenBoxPickerModal(sorted, scopedInventory));
+  document.getElementById("mc-folder-company-select")?.addEventListener("change", (e) => {
+    window.mcActiveFolderCompanyFilter = e.target.value || "";
+    renderTable();
+  });
+  document.getElementById("mc-box-picker-trigger")?.addEventListener("click", () => mcOpenBoxPickerModal(sorted, scopedInventory));
   document.getElementById("mc-box-clear-cur")?.addEventListener("click", () => {
     window.mcActiveFolderBoxFilter = "";
     renderTable();
@@ -897,6 +986,7 @@ function renderTable() {
 
   mcRenderFolderBoxFilterBar(scopedInventory, sectionScope);
   const activeBoxChip = sectionScope === "folders" ? String(window.mcActiveFolderBoxFilter || "").trim().toLowerCase() : "";
+  const activeCompChip = sectionScope === "folders" ? String(window.mcActiveFolderCompanyFilter || "").trim().toLowerCase() : "";
 
   function mcIsEmptyBoxPlaceholder(it) {
     if (Number(it?.stock || 0) > 0) return false;
@@ -930,6 +1020,12 @@ function renderTable() {
       const blob = `${item.name || ""} ${item.category || ""} ${item.compatible_models || ""}`.toLowerCase();
       return blob.includes(ringSub);
     });
+  }
+
+  if (activeCompChip) {
+    itemsToDisplay = itemsToDisplay.filter(
+      (item) => mcDetectFolderCompany(item).toLowerCase() === activeCompChip
+    );
   }
 
   if (activeBoxChip) {
@@ -1029,7 +1125,7 @@ function renderTable() {
     return;
   }
 
-  const isFiltering = Boolean(searchQuery || activeBoxChip);
+  const isFiltering = Boolean(searchQuery || activeBoxChip || activeCompChip);
   const invTable = inventoryList.closest("table");
   if (invTable) {
     if (isFiltering) invTable.dataset.mcSearchActive = "1";
@@ -2137,7 +2233,17 @@ function mcRenderMobileSummaryBar(mobileScopedInventory, sectionScope, isDelhiMo
     .reduce((acc, it) => acc + Math.max(0, Number(it.stock) || 0) * Math.max(0, Number(it.buy_price) || 0), 0);
   const { totalSoldQty } = mcGetSoldNewMobileEntries(mobileScopedInventory);
 
-  strip.style.cssText = "display:flex; flex-direction:column; gap:6px; margin:8px 0 10px; font-variant-numeric:tabular-nums;";
+  const daySummary = typeof window.mcGetDailyEarningsSummary === "function"
+    ? window.mcGetDailyEarningsSummary()?.mobile
+    : null;
+  const todaySale = daySummary ? Number(daySummary.total) || 0 : 0;
+  const todayCount = daySummary ? Number(daySummary.count) || 0 : 0;
+  const todayProfit = daySummary ? Number(daySummary.profit) || 0 : 0;
+  const canSeeCost = typeof window.mcGetEffectivePermissions === "function"
+    ? window.mcGetEffectivePermissions().viewCostPrice !== false
+    : true;
+
+  strip.style.cssText = "display:flex; flex-direction:column; gap:7px; margin:8px 0 10px; font-variant-numeric:tabular-nums;";
   strip.innerHTML = `
     <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:7px;">
       <div style="padding:8px 9px; border-radius:11px; background:${subBg}; border:1px solid ${borderCol}; text-align:center;">
@@ -2154,9 +2260,20 @@ function mcRenderMobileSummaryBar(mobileScopedInventory, sectionScope, isDelhiMo
         <div style="font-size:14.5px; font-weight:800; color:#d97706; margin-top:1px;">${totalSoldQty} pcs</div>
       </button>
     </div>
-    <button type="button" id="mc-mob-open-earnings-btn"
-      style="align-self:flex-end; border:1px solid ${dark ? "rgba(16,185,129,0.4)" : "#a7f3d0"}; background:${dark ? "rgba(5,150,105,0.14)" : "#ecfdf5"}; color:${dark ? "#6ee7b7" : "#047857"}; border-radius:999px; padding:4px 11px; font-size:11.5px; font-weight:700; cursor:pointer;">
-      Past Days Earnings ↗
+    <button type="button" id="mc-mob-open-earnings-btn" title="Open Daily & Past-Day Earnings"
+      style="display:grid; grid-template-columns:${canSeeCost ? "1fr 1fr" : "1fr"}; gap:7px; padding:0; background:transparent; border:none; width:100%; cursor:pointer; color:inherit; text-align:center;">
+      <div style="padding:9px 10px; border-radius:12px; background:${dark ? "rgba(5,150,105,0.16)" : "#f0fdf4"}; border:1px solid ${dark ? "rgba(16,185,129,0.35)" : "#bbf7d0"};">
+        <div style="font-size:10px; font-weight:800; color:${dark ? "#6ee7b7" : "#065f46"};">TODAY'S SALE (${todayCount}) ↗</div>
+        <div style="font-size:17px; font-weight:800; color:#059669; margin-top:1px;">${formatINR(todaySale)}</div>
+      </div>
+      ${
+        canSeeCost
+          ? `<div style="padding:9px 10px; border-radius:12px; background:${dark ? "rgba(217,119,6,0.16)" : "#fffbeb"}; border:1px solid ${dark ? "rgba(245,158,11,0.35)" : "#fde68a"};">
+              <div style="font-size:10px; font-weight:800; color:${dark ? "#fcd34d" : "#92400e"};">EST. PROFIT ↗</div>
+              <div style="font-size:17px; font-weight:800; color:${todayProfit >= 0 ? "#d97706" : "#dc2626"}; margin-top:1px;">${todayProfit >= 0 ? "+" : ""}${formatINR(todayProfit)}</div>
+            </div>`
+          : ""
+      }
     </button>
   `;
   strip.querySelector("#mc-mob-open-sold-btn")?.addEventListener("click", mcOpenSoldMobilesModal);

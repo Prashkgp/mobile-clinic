@@ -416,7 +416,7 @@ function attachAdminListeners(user: User): void {
   );
 
   // 2. Synced Transactions
-  const txQ = query(collection(db, 'transactions'), limit(100));
+  const txQ = query(collection(db, 'transactions'), limit(500));
   activeUnsubs.push(
     onSnapshot(
       txQ,
@@ -485,7 +485,7 @@ function attachAdminListeners(user: User): void {
 }
 
 function attachSharedShopListeners(): void {
-  const shQ = query(collection(db, 'secondHandPhones'), limit(200));
+  const shQ = query(collection(db, 'secondHandPhones'), limit(500));
   activeUnsubs.push(
     onSnapshot(
       shQ,
@@ -532,7 +532,7 @@ function clearWorkerDataListeners(): void {
 
 function attachWorkerDataListeners(): void {
   if (workerDataUnsubs.length > 0) return;
-  const txQ = query(collection(db, 'transactions'), limit(100));
+  const txQ = query(collection(db, 'transactions'), limit(500));
   workerDataUnsubs.push(
     onSnapshot(
       txQ,
@@ -546,7 +546,7 @@ function attachWorkerDataListeners(): void {
       (err) => handleFirestoreError(err, OperationType.LIST, 'transactions', false)
     )
   );
-  const shQ = query(collection(db, 'secondHandPhones'), limit(200));
+  const shQ = query(collection(db, 'secondHandPhones'), limit(500));
   workerDataUnsubs.push(
     onSnapshot(
       shQ,
@@ -1160,11 +1160,17 @@ async function saveShopList(
     updatedAt: serverTimestamp(),
   };
   if (payload.mapData && typeof payload.mapData === 'object' && !Array.isArray(payload.mapData)) {
-    const boundedEntries = Object.entries(payload.mapData).slice(0, 500);
-    docBody.mapData = Object.fromEntries(boundedEntries);
+    const entries = Object.entries(payload.mapData);
+    if (entries.length > 2000) {
+      throw new Error('Too many entries to sync in one list (max 2,000).');
+    }
+    docBody.mapData = Object.fromEntries(entries);
   }
   if (Array.isArray(payload.listData)) {
-    docBody.listData = payload.listData.slice(0, 300);
+    if (payload.listData.length > 1500) {
+      throw new Error('Too many items to sync in one list (max 1,500).');
+    }
+    docBody.listData = payload.listData;
   }
   try {
     await setDoc(doc(db, 'shopLists', listKey), docBody);

@@ -161,7 +161,12 @@
     // 1) Hub footer Replace List button badge
     const hubBtn = document.getElementById("mc-hub-replace-btn");
     if (hubBtn) {
-      hubBtn.innerHTML = qty > 0 ? `Replace List <span class="mc-rep-pill-count">${qty}</span>` : `Replace List`;
+      const badgeSlot = hubBtn.querySelector(".mc-hub-tool-badge");
+      if (badgeSlot) {
+        badgeSlot.innerHTML = qty > 0 ? `<span class="mc-rep-pill-count">${qty}</span>` : "";
+      } else {
+        hubBtn.innerHTML = qty > 0 ? `Replace List <span class="mc-rep-pill-count">${qty}</span>` : `Replace List`;
+      }
     }
 
     // 2) Delhi Purchase List slim reminder banner
