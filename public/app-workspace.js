@@ -2581,8 +2581,9 @@ function renderFolderFinderWorkspace() {
           }).join("")}
         </div>` : "";
 
+      const isSearchMatch = Boolean(modelHiQ && !boxQuery.isBoxExplicit);
       return `
-      <div style="padding:10px 11px; border-radius:11px; background:${dark ? "#111827" : "#ffffff"}; border:1px solid ${supCol.border};">
+      <div style="padding:10px 11px; border-radius:11px; background:${dark ? "#111827" : "#ffffff"}; border:${isSearchMatch ? "1.5px solid #f59e0b" : `1px solid ${supCol.border}`}; ${isSearchMatch ? "box-shadow:0 0 0 2px rgba(245,158,11,0.18);" : ""}">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
           <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
@@ -2590,7 +2591,7 @@ function renderFolderFinderWorkspace() {
               <span style="padding:1px 6px; border-radius:999px; font-size:9.5px; font-weight:800; background:${supCol.bg}; color:${supCol.fg};">${mcEsc(sup)}</span>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; font-size:10.5px; color:${dark ? "#94a3b8" : "#64748b"}; font-weight:600;">
-              ${c.brand ? `<span>${mcEsc(c.brand)}</span>` : ""}
+              ${c.brand ? `<span>${hi(c.brand, modelHiQ)}</span>` : ""}
               ${c.type ? `<span>· ${mcEsc(c.type)}</span>` : ""}
               ${effectiveBox ? `<span class="mc-box-highlight mc-box-highlight-sm${boxHit ? " mc-box-hit" : ""}">Box #${mcEsc(effectiveBox)}</span>` : ""}
             </div>

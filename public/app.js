@@ -703,9 +703,57 @@ function mcHighlightMatch(rawText, rawQuery) {
   if (!q || !safe) return safe;
   const boxInfo = mcParseBoxQuery(q);
   if (boxInfo.isBoxExplicit) return safe;
-  const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const normQ =
+    typeof window.mcNormalizeVoiceText === "function"
+      ? window.mcNormalizeVoiceText(q, { forSearch: true })
+      : q;
+
+  const patterns = [];
+  const seen = new Set();
+  const addPat = (key, pat) => {
+    if (!key || !pat || seen.has(key)) return;
+    seen.add(key);
+    patterns.push({ len: key.length, pat });
+  };
+
+  // Flexible regex builder: turns "Oppo A83" -> matches "Oppo A83" AND "Oppo A 83"
+  const buildFlex = (str) => {
+    const parts = str.trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "";
+    return parts
+      .map((part) => {
+        const m = part.match(/^([a-zA-Z]{1,2})(\d{1,4}[a-zA-Z]?)$/);
+        if (m) return `${escRe(m[1])}[\\s\\-]*${escRe(m[2])}`;
+        return escRe(part);
+      })
+      .join("[\\s\\-/]+");
+  };
+
+  if (normQ) addPat(normQ.toLowerCase(), buildFlex(normQ));
+  if (q.toLowerCase() !== normQ.toLowerCase()) addPat(q.toLowerCase(), escRe(q));
+
+  const tokens = normQ.split(/\s+/).filter(Boolean);
+  const hasLongerToken = tokens.some((t) => t.length >= 2);
+  tokens.forEach((tok) => {
+    const low = tok.toLowerCase();
+    if (hasLongerToken && low.length < 2) return;
+    const m = tok.match(/^([a-zA-Z]{1,2})(\d{1,4}[a-zA-Z]?)$/);
+    if (m) {
+      addPat(low, `${escRe(m[1])}[\\s\\-]*${escRe(m[2])}(?![0-9])`);
+    } else if (/^\d+$/.test(tok)) {
+      addPat(low, `${escRe(tok)}(?![0-9])`);
+    } else {
+      addPat(low, escRe(tok));
+    }
+  });
+
+  if (!patterns.length) return safe;
+  // Longest first so full phrases take priority and <mark> tags never nest
+  patterns.sort((a, b) => b.len - a.len);
   try {
-    const rx = new RegExp(`(${escapedQ})`, "gi");
+    const rx = new RegExp(`(${patterns.map((p) => p.pat).join("|")})`, "gi");
     return safe.replace(rx, `<mark class="mc-search-hit">$1</mark>`);
   } catch {
     return safe;
