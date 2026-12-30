@@ -73,6 +73,12 @@
 
   function getSecondHand() {
     try {
+      if (typeof window.mcGetSecondHandPhonesForShare === "function") {
+        const merged = window.mcGetSecondHandPhonesForShare();
+        if (Array.isArray(merged)) return merged;
+      }
+    } catch {}
+    try {
       const fb = window.mcFirebase?.getState?.();
       if (fb && Array.isArray(fb.secondHandPhones) && fb.secondHandPhones.length > 0) {
         return fb.secondHandPhones;

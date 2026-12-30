@@ -1035,6 +1035,13 @@ function renderTable() {
   }
 
   if (searchQuery) {
+    const matchItemText = (item, q) => {
+      const hay = `${item.name || ""} ${item.category || ""} ${item.compatible_models || ""} ${item.barcode || ""} ${item.box_serial ? `box #${item.box_serial} box ${item.box_serial}` : ""}`;
+      if (typeof window.mcSearchMatchesQuery === "function") {
+        return window.mcSearchMatchesQuery(hay, q);
+      }
+      return hay.toLowerCase().includes(q);
+    };
     if (boxInfo.isBoxExplicit) {
       itemsToDisplay = itemsToDisplay.filter(
         (item) => String(item.box_serial || "").trim().toLowerCase() === boxInfo.boxVal
@@ -1046,32 +1053,12 @@ function renderTable() {
       if (exactBoxMatches.length > 0 && sectionScope === "folders") {
         itemsToDisplay = exactBoxMatches;
       } else {
-        const textMatches = itemsToDisplay.filter((item) => {
-          const matchName = String(item.name || "").toLowerCase().includes(searchQuery);
-          const matchModels = item.compatible_models && String(item.compatible_models).toLowerCase().includes(searchQuery);
-          const matchBarcode = item.barcode && String(item.barcode).toLowerCase().includes(searchQuery);
-          return matchName || matchModels || matchBarcode;
-        });
+        const textMatches = itemsToDisplay.filter((item) => matchItemText(item, rawSearchQuery));
         const seen = new Set(exactBoxMatches.map((x) => x.id));
         itemsToDisplay = [...exactBoxMatches, ...textMatches.filter((x) => !seen.has(x.id))];
       }
     } else {
-      itemsToDisplay = itemsToDisplay.filter((item) => {
-        const matchName = String(item.name || "").toLowerCase().includes(searchQuery);
-        const matchCat = String(item.category || "").toLowerCase().includes(searchQuery);
-        const matchModels =
-          item.compatible_models &&
-          String(item.compatible_models).toLowerCase().includes(searchQuery);
-        const matchBox =
-          item.box_serial &&
-          (`box #${item.box_serial}`.toLowerCase().includes(searchQuery) ||
-            `box ${item.box_serial}`.toLowerCase().includes(searchQuery) ||
-            String(item.box_serial).toLowerCase().includes(searchQuery));
-        const matchBarcode =
-          item.barcode && String(item.barcode).toLowerCase().includes(searchQuery);
-
-        return matchName || matchCat || matchModels || matchBox || matchBarcode;
-      });
+      itemsToDisplay = itemsToDisplay.filter((item) => matchItemText(item, rawSearchQuery));
     }
   }
 
@@ -1184,7 +1171,7 @@ function renderTable() {
     if (showCategoryText) metaParts.push(mcEscInv(item.category));
     if (isEmpty) metaParts.push(`<span class="mc-meta-empty">Empty</span>`);
     else if (isLow) metaParts.push(`<span class="mc-meta-low">Low</span>`);
-    if (pendingRepQty > 0) metaParts.push(`<span class="mc-meta-rep">Rep: ${pendingRepQty}</span>`);
+    if (pendingRepQty > 0) metaParts.push(`<span class="mc-meta-rep">${isMobileItem ? "Ret" : "Rep"}: ${pendingRepQty}</span>`);
     const salerLineHtml = isMobileItem
       ? `<div class="mc-mobile-saler-line" style="font-size:11.5px; font-weight:700; color:${salerLabel ? "#0f766e" : "var(--muted)"}; margin-top:2px;">Saler: ${salerLabel ? mcEscInv(salerLabel) : "Not added"}</div>`
       : "";
@@ -1244,8 +1231,10 @@ function renderTable() {
       </td>
       <td class="mc-col-actions">
         <div class="action-group">
-          <button type="button" class="mc-rep-row-btn ${pendingRepQty > 0 ? "has-rep" : ""}" onclick="event.stopPropagation(); mcOpenMarkReplacementModal(${item.id})" title="${pendingRepQty > 0 ? `${pendingRepQty} marked for replacement` : "Mark damaged for Delhi replacement"}" aria-label="Mark ${mcEscInv(item.name)} for replacement">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          <button type="button" class="mc-rep-row-btn ${pendingRepQty > 0 ? "has-rep" : ""}" onclick="event.stopPropagation(); ${isMobileItem ? `mcOpenMarkReturnModal(${item.id})` : `mcOpenMarkReplacementModal(${item.id})`}" title="${isMobileItem ? (pendingRepQty > 0 ? `${pendingRepQty} marked to return to saler` : "Return phone to fixed saler") : (pendingRepQty > 0 ? `${pendingRepQty} marked for replacement` : "Mark damaged for Delhi replacement")}" aria-label="${isMobileItem ? `Return ${mcEscInv(item.name)} to saler` : `Mark ${mcEscInv(item.name)} for replacement`}">
+            ${isMobileItem
+              ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`
+              : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`}
           </button>
           <button type="button" class="edit-btn" onclick="editItem(${item.id})" title="Edit item" aria-label="Edit ${mcEscInv(item.name)}">${MC_ICON_EDIT}</button>
           <button type="button" class="delete-btn" onclick="deleteItem(${item.id})" title="Remove item" aria-label="Remove ${mcEscInv(item.name)}">${MC_ICON_TRASH}</button>
@@ -1382,26 +1371,6 @@ itemForm.addEventListener("submit", async function (event) {
     }
   }
 
-  let autoBillNo = "";
-  if (newItem.stock > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
-    try {
-      const billName =
-        newItem.compatible_models && !newItem.name.toLowerCase().includes(String(newItem.compatible_models).toLowerCase())
-          ? `${newItem.name} — ${newItem.compatible_models}`
-          : newItem.name;
-      const savedTx = await window.mcAutoCreateBillFromExternal({
-        type: "purchase",
-        partyName: mobileSalerVal || "Shop Stock Entry",
-        partyPhone: mobileSalerPhoneVal || "",
-        items: [{ name: billName, qty: newItem.stock, rate: newItem.buy_price }],
-        totalAmount: newItem.stock * newItem.buy_price,
-        paymentMethod: "Cash",
-        notes: "Auto-created from Add New Item"
-      });
-      autoBillNo = savedTx?.billNumber || "";
-    } catch {}
-  }
-
   itemForm.reset();
   mcCompatManuallyEdited = false;
   mcMobileSalerMode = mcGetMobileSalersList().length > 0 ? "saved" : "new";
@@ -1409,11 +1378,7 @@ itemForm.addEventListener("submit", async function (event) {
   toggleCategoryFields();
   loadInventory();
   if (typeof window.mcShowToast === "function") {
-    window.mcShowToast(
-      autoBillNo
-        ? `✅ Added "${newItem.name}" to Stock & created Bill ${autoBillNo}`
-        : `✅ Added "${newItem.name}" to Stock`
-    );
+    window.mcShowToast(`Added "${newItem.name}" to Stock`);
   }
 });
 
@@ -1436,33 +1401,9 @@ restockForm.addEventListener("submit", async function (event) {
 
   await changeStock(matchedItem.id, qtyToAdd);
 
-  let autoBillNo = "";
-  if (qtyToAdd > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
-    try {
-      const unitRate = Number(matchedItem.buy_price || 0);
-      const billName =
-        matchedItem.compatible_models && !String(matchedItem.name || "").toLowerCase().includes(String(matchedItem.compatible_models).toLowerCase())
-          ? `${matchedItem.name} — ${matchedItem.compatible_models}`
-          : matchedItem.name;
-      const savedTx = await window.mcAutoCreateBillFromExternal({
-        type: "purchase",
-        partyName: "Shop Stock Restock",
-        items: [{ name: billName, qty: qtyToAdd, rate: unitRate }],
-        totalAmount: qtyToAdd * unitRate,
-        paymentMethod: "Cash",
-        notes: "Auto-created from Stock Restock"
-      });
-      autoBillNo = savedTx?.billNumber || "";
-    } catch {}
-  }
-
   restockForm.reset();
   if (typeof window.mcShowToast === "function") {
-    window.mcShowToast(
-      autoBillNo
-        ? `✅ Restocked +${qtyToAdd} "${matchedItem.name}" & created Bill ${autoBillNo}`
-        : `✅ Restocked +${qtyToAdd} "${matchedItem.name}"`
-    );
+    window.mcShowToast(`Restocked +${qtyToAdd} "${matchedItem.name}"`);
   }
 });
 
@@ -2343,7 +2284,7 @@ function mcOpenMobileDetailsModal(item) {
         ${isAdminUser ? `<button type="button" id="mc-md-sell-btn" style="width:100%; min-height:46px; border:none; border-radius:12px; background:linear-gradient(135deg,#0f766e,#0d9488); color:#fff; font-size:14.5px; font-weight:800; cursor:pointer; box-shadow:0 6px 16px rgba(15,118,110,0.28);">Sell (Go to Khata / Kist)</button>` : ""}
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <button type="button" id="mc-md-edit-btn" style="min-height:40px; border:1px solid ${borderCol}; border-radius:11px; background:${subBg}; color:inherit; font-size:13px; font-weight:700; cursor:pointer;">Edit Details</button>
-          <button type="button" id="mc-md-replace-btn" style="min-height:40px; border:1px solid ${borderCol}; border-radius:11px; background:${subBg}; color:inherit; font-size:13px; font-weight:700; cursor:pointer;">Mark Replace</button>
+          <button type="button" id="mc-md-replace-btn" style="min-height:40px; border:1px solid ${borderCol}; border-radius:11px; background:${subBg}; color:inherit; font-size:13px; font-weight:700; cursor:pointer;">Return to Saler</button>
         </div>
       </div>
     </div>`;
@@ -2362,7 +2303,9 @@ function mcOpenMobileDetailsModal(item) {
   });
   document.getElementById("mc-md-replace-btn")?.addEventListener("click", () => {
     modal.remove();
-    if (typeof window.mcOpenMarkReplacementModal === "function") {
+    if (typeof window.mcOpenMarkReturnModal === "function") {
+      window.mcOpenMarkReturnModal(item.id);
+    } else if (typeof window.mcOpenMarkReplacementModal === "function") {
       window.mcOpenMarkReplacementModal(item.id);
     }
   });

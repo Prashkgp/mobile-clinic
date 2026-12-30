@@ -1,10 +1,11 @@
 // =========================================================
-// MOBILE CLINIC — DAMAGED ITEM REPLACEMENT OPTION & DELHI REPLACEMENT LIST
-// Real-time synced across Admin & Worker phones via Firestore shopLists/replacement_list
+// MOBILE CLINIC — REPLACE (FOLDERS/PARTS) & RETURN (MOBILES)
+// Synced across all phones via Firestore shopLists/replacement_list
 // =========================================================
 (function () {
   const MC_REP_STORAGE_KEY = "mc_replacement_list_v1";
   const MC_SUPPLIERS_KEY = "mc_delhi_folder_suppliers_v1";
+
   const REP_REASONS = [
     "Damaged Display",
     "Touch Issue",
@@ -15,8 +16,19 @@
     "Missing Part"
   ];
 
+  const MOBILE_RETURN_REASONS = [
+    "Defective",
+    "Dead / DOA",
+    "Wrong Model",
+    "Box Damaged",
+    "Battery Issue",
+    "Customer Return",
+    "Other"
+  ];
+
   let repCloudBound = false;
   let lastCloudSig = "";
+  let listMode = "replacement"; // "replacement" | "mobile_return"
 
   function esc(val) {
     return String(val ?? "")
@@ -42,6 +54,26 @@
     return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
   }
 
+  function isMobileBucketItem(item) {
+    if (!item) return false;
+    if (typeof window.mcGetItemSectionBucket === "function") {
+      return window.mcGetItemSectionBucket(item) === "mobile";
+    }
+    return /mobile|phone/i.test(String(item.category || ""));
+  }
+
+  function isMobileScope() {
+    return window.mcActiveStockSectionScope === "mobile";
+  }
+
+  function isEntryMobileReturn(entry) {
+    if (!entry) return false;
+    if (entry.entryType === "mobile_return") return true;
+    if (entry.entryType === "replacement") return false;
+    if (entry.section === "mobile") return true;
+    return /mobile|phone/i.test(String(entry.category || ""));
+  }
+
   function getSuppliers() {
     try {
       const raw = JSON.parse(localStorage.getItem(MC_SUPPLIERS_KEY) || "[]");
@@ -50,6 +82,25 @@
       }
     } catch {}
     return ["Pink Box", "KLP", "UV"];
+  }
+
+  function getMobileSalers() {
+    if (typeof window.mcGetSectionSalers === "function") {
+      const list = window.mcGetSectionSalers("mobile", "saler") || [];
+      return Array.from(
+        new Set(list.map((s) => String(s?.name || "").trim()).filter(Boolean))
+      );
+    }
+    return [];
+  }
+
+  function getAutoSalerForMobile(item) {
+    if (!item || !item.name) return "";
+    if (typeof window.getItemSalerInfo === "function") {
+      const info = window.getItemSalerInfo(item.name);
+      if (info && info.saler) return String(info.saler).trim();
+    }
+    return "";
   }
 
   function loadList() {
@@ -64,18 +115,22 @@
 
   function normalizeEntry(entry) {
     const qty = Math.max(1, Math.min(999, Math.round(Number(entry.qty) || 1)));
+    const mobileFlag =
+      entry.entryType === "mobile_return" ||
+      (!entry.entryType && (entry.section === "mobile" || /mobile|phone/i.test(String(entry.category || ""))));
     return {
-      id: String(entry.id || `rep_${Date.now()}_${Math.floor(Math.random() * 1000)}`).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64),
+      id: String(entry.id || `${mobileFlag ? "ret" : "rep"}_${Date.now()}_${Math.floor(Math.random() * 1000)}`).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64),
+      entryType: mobileFlag ? "mobile_return" : "replacement",
       itemId: entry.itemId != null && entry.itemId !== "" ? String(entry.itemId).slice(0, 40) : "",
       itemName: String(entry.itemName || "").trim().slice(0, 160),
-      category: String(entry.category || "Folder").trim().slice(0, 60),
+      category: String(entry.category || (mobileFlag ? "Mobile Phones" : "Folder")).trim().slice(0, 60),
       box: String(entry.box || "").trim().slice(0, 40),
       compat: String(entry.compat || "").trim().slice(0, 240),
       qty,
       supplier: String(entry.supplier || "").trim().slice(0, 80),
-      reason: String(entry.reason || "Damaged Display").trim().slice(0, 80),
+      reason: String(entry.reason || (mobileFlag ? "Defective" : "Damaged Display")).trim().slice(0, 80),
       note: String(entry.note || "").trim().slice(0, 200),
-      section: String(entry.section || "").trim().slice(0, 20),
+      section: String(entry.section || (mobileFlag ? "mobile" : "")).trim().slice(0, 20),
       status: entry.status === "replaced" ? "replaced" : "pending",
       deductedFromStock: Boolean(entry.deductedFromStock),
       addedDate: String(entry.addedDate || todayIndian()).trim().slice(0, 20),
@@ -149,27 +204,30 @@
     }, 0);
   }
 
-  function getPendingTotals() {
-    const pending = loadList().filter((r) => r.status === "pending");
+  function getPendingTotals(mode = "replacement") {
+    const wantMobile = mode === "mobile_return";
+    const pending = loadList().filter((r) => r.status === "pending" && isEntryMobileReturn(r) === wantMobile);
     const totalQty = pending.reduce((s, r) => s + (Number(r.qty) || 1), 0);
     return { rows: pending.length, qty: totalQty };
   }
 
   function refreshIndicators() {
-    const { rows, qty } = getPendingTotals();
+    const repTotals = getPendingTotals("replacement");
+    const retTotals = getPendingTotals("mobile_return");
+    const mobileViewActive = isMobileScope();
 
-    // 1) Hub footer Replace List button badge
+    // 1) Hub footer Replace List button badge (Delhi replacements only)
     const hubBtn = document.getElementById("mc-hub-replace-btn");
     if (hubBtn) {
       const badgeSlot = hubBtn.querySelector(".mc-hub-tool-badge");
       if (badgeSlot) {
-        badgeSlot.innerHTML = qty > 0 ? `<span class="mc-rep-pill-count">${qty}</span>` : "";
+        badgeSlot.innerHTML = repTotals.qty > 0 ? `<span class="mc-rep-pill-count">${repTotals.qty}</span>` : "";
       } else {
-        hubBtn.innerHTML = qty > 0 ? `Replace List <span class="mc-rep-pill-count">${qty}</span>` : `Replace List`;
+        hubBtn.innerHTML = repTotals.qty > 0 ? `Replace List <span class="mc-rep-pill-count">${repTotals.qty}</span>` : `Replace List`;
       }
     }
 
-    // 2) Delhi Purchase List slim reminder banner
+    // 2) Delhi Purchase List slim reminder banner (replacements only)
     const delhiBanner = document.getElementById("delhi-summary");
     let reminder = document.getElementById("mc-delhi-rep-reminder");
     if (delhiBanner && !delhiBanner.classList.contains("hidden")) {
@@ -179,13 +237,13 @@
         reminder.className = "mc-delhi-rep-reminder";
         delhiBanner.parentNode?.insertBefore(reminder, delhiBanner.nextSibling);
       }
-      if (rows > 0) {
+      if (repTotals.rows > 0) {
         reminder.style.display = "flex";
         reminder.innerHTML = `
-          <span><strong>${qty} damaged pc${qty > 1 ? "s" : ""}</strong> (${rows} item${rows > 1 ? "s" : ""}) to replace in Delhi</span>
+          <span><strong>${repTotals.qty} damaged pc${repTotals.qty > 1 ? "s" : ""}</strong> (${repTotals.rows} item${repTotals.rows > 1 ? "s" : ""}) to replace in Delhi</span>
           <button type="button" class="mc-delhi-rep-open-btn">View list →</button>
         `;
-        reminder.querySelector(".mc-delhi-rep-open-btn").onclick = () => openReplacementListModal();
+        reminder.querySelector(".mc-delhi-rep-open-btn").onclick = () => openReplacementListModal("", "replacement");
       } else {
         reminder.style.display = "none";
       }
@@ -193,7 +251,7 @@
       reminder.style.display = "none";
     }
 
-    // 3) Put compact Replace button in the header row (keeps search bar wide & untruncated on phones!)
+    // 3) Header row button: "Return" in Mobile Phones, "Replace" in Folders/Parts
     const invCard = document.querySelector("#view-inventory .mc-inventory-card");
     const headRow = invCard?.querySelector(".mc-inv-head-row") || invCard?.querySelector(".section-header");
     if (headRow) {
@@ -203,40 +261,51 @@
         repBtn.id = "mc-inv-rep-quick-btn";
         repBtn.type = "button";
         repBtn.className = "mc-inv-rep-quick-btn";
-        repBtn.onclick = () => openReplacementListModal();
       }
+      repBtn.onclick = () =>
+        openReplacementListModal("", mobileViewActive ? "mobile_return" : "replacement");
+
       const addFolderBtn = document.getElementById("mc-folders-quick-add-btn");
       if (addFolderBtn && addFolderBtn.parentElement === headRow) {
         headRow.insertBefore(repBtn, addFolderBtn);
       } else if (repBtn.parentElement !== headRow) {
         headRow.appendChild(repBtn);
       }
-      repBtn.classList.toggle("has-pending", qty > 0);
+
+      const activeQty = mobileViewActive ? retTotals.qty : repTotals.qty;
+      repBtn.classList.toggle("has-pending", activeQty > 0);
       repBtn.style.height = "36px";
       repBtn.style.fontSize = "12px";
-      repBtn.style.padding = "0 10px";
-      repBtn.title = "Open Delhi Replacement List";
-      repBtn.innerHTML = `
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-        <span>Replace${qty > 0 ? ` (${qty})` : ""}</span>
-      `;
+      repBtn.style.padding = "0 11px";
+      repBtn.title = mobileViewActive ? "Open Mobile Returns List" : "Open Delhi Replacement List";
+      repBtn.innerHTML = mobileViewActive
+        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg><span>Return${activeQty > 0 ? ` (${activeQty})` : ""}</span>`
+        : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span>Replace${activeQty > 0 ? ` (${activeQty})` : ""}</span>`;
     }
 
-    // 4) Patch existing visible rows' Replace icon & badge
+    // 4) Patch existing visible rows' Return/Replace icon & badge
     document.querySelectorAll("#inventory-list tr.mc-inv-row").forEach((tr) => {
       const id = tr.dataset.itemId;
       const item = findStockItem(id);
       if (!item) return;
+      const isMob = isMobileBucketItem(item);
       const cnt = getPendingCountForItem(item);
       const btn = tr.querySelector(".mc-rep-row-btn");
       if (btn) {
         btn.classList.toggle("has-rep", cnt > 0);
-        btn.title = cnt > 0 ? `${cnt} marked for replacement` : "Mark damaged for Delhi replacement";
+        btn.title = isMob
+          ? cnt > 0
+            ? `${cnt} marked to return to saler`
+            : "Return phone to fixed saler"
+          : cnt > 0
+          ? `${cnt} marked for replacement`
+          : "Mark damaged for Delhi replacement";
       }
       const itemCell = tr.querySelector(".mc-col-item");
       if (!itemCell) return;
       let metaEl = itemCell.querySelector(".mc-mobile-meta");
       const existingTag = metaEl?.querySelector(".mc-meta-rep");
+      const tagLabel = `${isMob ? "Ret" : "Rep"}: ${cnt}`;
       if (cnt > 0) {
         if (!metaEl) {
           metaEl = document.createElement("div");
@@ -246,7 +315,7 @@
           else itemCell.appendChild(metaEl);
         }
         if (existingTag) {
-          existingTag.textContent = `Rep: ${cnt}`;
+          existingTag.textContent = tagLabel;
         } else {
           if (metaEl.innerHTML.trim()) {
             const sep = document.createElement("span");
@@ -256,7 +325,7 @@
           }
           const tag = document.createElement("span");
           tag.className = "mc-meta-rep";
-          tag.textContent = `Rep: ${cnt}`;
+          tag.textContent = tagLabel;
           metaEl.appendChild(tag);
         }
       } else if (existingTag) {
@@ -269,9 +338,9 @@
   }
 
   // =========================================================
-  // MODAL 1: MARK ITEM AS DAMAGED / ADD TO REPLACEMENT LIST
+  // MODAL 1: ADD / EDIT (MOBILE RETURN TO SALER OR DELHI REPLACE)
   // =========================================================
-  function openMarkReplacementModal(itemOrId = null, existingEntry = null) {
+  function openMarkReplacementModal(itemOrId = null, existingEntry = null, forcedMode = null) {
     document.getElementById("mc-mark-replace-modal")?.remove();
     const dark = isDark();
     const stockItem =
@@ -284,9 +353,18 @@
         : null;
 
     const isEditing = Boolean(existingEntry && existingEntry.id);
-    const suppliers = getSuppliers();
-    let selectedReason = existingEntry?.reason || "Damaged Display";
-    let selectedSupplier = existingEntry?.supplier || "";
+    const isMobReturn =
+      forcedMode === "mobile_return" ||
+      (forcedMode !== "replacement" &&
+        ((isEditing && isEntryMobileReturn(existingEntry)) ||
+          isMobileBucketItem(stockItem) ||
+          (!stockItem && !isEditing && isMobileScope())));
+
+    const reasonPool = isMobReturn ? MOBILE_RETURN_REASONS : REP_REASONS;
+    const chipList = isMobReturn ? getMobileSalers() : getSuppliers();
+    let selectedReason = existingEntry?.reason || (isMobReturn ? "Defective" : "Damaged Display");
+    let selectedSupplier =
+      existingEntry?.supplier || (isMobReturn ? getAutoSalerForMobile(stockItem) : "");
     const curStock = stockItem ? Number(stockItem.stock || 0) : 0;
 
     const cardBg = dark ? "#111827" : "#ffffff";
@@ -303,9 +381,21 @@
       <div class="mc-rep-sheet" role="dialog" aria-modal="true" style="background:${cardBg}; color:${fg}; border-color:${border};">
         <div class="mc-rep-head">
           <div>
-            <h3 style="margin:0; font-size:17px; font-weight:800;">${isEditing ? "Edit Replacement Item" : "Mark for Delhi Replacement"}</h3>
+            <h3 style="margin:0; font-size:17px; font-weight:800;">
+              ${isEditing
+                ? isMobReturn
+                  ? "Edit Mobile Return"
+                  : "Edit Replacement Item"
+                : isMobReturn
+                ? "Return Phone to Fixed Saler"
+                : "Mark for Delhi Replacement"}
+            </h3>
             <div style="font-size:12px; color:${muted}; margin-top:2px;">
-              ${stockItem ? `Current good stock: <strong>${curStock} pcs</strong>${stockItem.box_serial ? ` · Box #${esc(stockItem.box_serial)}` : ""}` : "Add any damaged folder or part to replace in Delhi."}
+              ${stockItem
+                ? `Current stock: <strong>${curStock} pcs</strong>${stockItem.box_serial ? ` · Box #${esc(stockItem.box_serial)}` : ""}`
+                : isMobReturn
+                ? "Track phones being returned to your fixed salers."
+                : "Add any damaged folder or part to replace in Delhi."}
             </div>
           </div>
           <button type="button" class="mc-rep-x" data-close-mr="1" aria-label="Close" style="background:${chipBg}; color:${fg}; border-color:${border};">✕</button>
@@ -314,32 +404,37 @@
         <form id="mc-mr-form" class="mc-rep-form">
           <div class="mc-rep-scroll-body">
             <div class="mc-rep-field">
-              <label style="color:${muted};">Item / Folder Name *</label>
-              <input id="mc-mr-name" type="text" required placeholder="e.g. Vivo Y20 (Incell)" value="${esc(existingEntry?.itemName || stockItem?.name || "")}"
+              <label style="color:${muted};">${isMobReturn ? "Mobile Phone Model *" : "Item / Folder Name *"}</label>
+              <input id="mc-mr-name" type="text" required placeholder="${isMobReturn ? "e.g. Vivo Y20 4+64" : "e.g. Vivo Y20 (Incell)"}" value="${esc(existingEntry?.itemName || stockItem?.name || "")}"
                 style="background:${inputBg}; color:${fg}; border-color:${border};" />
             </div>
 
-            <div class="mc-rep-row-2">
-              <div class="mc-rep-field">
-                <label style="color:${muted};">Category</label>
-                <select id="mc-mr-cat" style="background:${inputBg}; color:${fg}; border-color:${border};">
-                  ${["Folder", "Body Panel", "Battery", "Cables", "Headphones", "Mobile Phones", "Accessories"]
-                    .map((c) => {
-                      const sel = (existingEntry?.category || stockItem?.category || "Folder") === c ? "selected" : "";
-                      return `<option value="${esc(c)}" ${sel}>${esc(c)}</option>`;
-                    })
-                    .join("")}
-                </select>
-              </div>
-              <div class="mc-rep-field">
-                <label style="color:${muted};">Box #</label>
-                <input id="mc-mr-box" type="text" placeholder="Optional" value="${esc(existingEntry?.box || stockItem?.box_serial || "")}"
-                  style="background:${inputBg}; color:${fg}; border-color:${border};" />
-              </div>
-            </div>
+            ${
+              isMobReturn
+                ? `<input id="mc-mr-cat" type="hidden" value="Mobile Phones" /><input id="mc-mr-box" type="hidden" value="" />`
+                : `
+                <div class="mc-rep-row-2">
+                  <div class="mc-rep-field">
+                    <label style="color:${muted};">Category</label>
+                    <select id="mc-mr-cat" style="background:${inputBg}; color:${fg}; border-color:${border};">
+                      ${["Folder", "Body Panel", "Battery", "Cables", "Headphones", "Accessories"]
+                        .map((c) => {
+                          const sel = (existingEntry?.category || stockItem?.category || "Folder") === c ? "selected" : "";
+                          return `<option value="${esc(c)}" ${sel}>${esc(c)}</option>`;
+                        })
+                        .join("")}
+                    </select>
+                  </div>
+                  <div class="mc-rep-field">
+                    <label style="color:${muted};">Box #</label>
+                    <input id="mc-mr-box" type="text" placeholder="Optional" value="${esc(existingEntry?.box || stockItem?.box_serial || "")}"
+                      style="background:${inputBg}; color:${fg}; border-color:${border};" />
+                  </div>
+                </div>`
+            }
 
             <div class="mc-rep-field">
-              <label style="color:${muted};">Damaged Qty</label>
+              <label style="color:${muted};">${isMobReturn ? "Return Qty" : "Damaged Qty"}</label>
               <div class="mc-sfq-stepper" style="max-width:160px;">
                 <button type="button" id="mc-mr-qty-minus" aria-label="Decrease">−</button>
                 <input id="mc-mr-qty" type="number" min="1" max="999" value="${Number(existingEntry?.qty || 1)}" inputmode="numeric" />
@@ -348,30 +443,36 @@
             </div>
 
             <div class="mc-rep-field">
-              <label style="color:${muted};">Issue / Reason</label>
+              <label style="color:${muted};">${isMobReturn ? "Return Reason" : "Issue / Reason"}</label>
               <div class="mc-rep-chips" id="mc-mr-reason-chips">
-                ${REP_REASONS.map(
-                  (r) => `<button type="button" class="mc-rep-chip ${selectedReason === r ? "active" : ""}" data-reason="${esc(r)}">${esc(r)}</button>`
-                ).join("")}
+                ${reasonPool
+                  .map(
+                    (r) => `<button type="button" class="mc-rep-chip ${selectedReason === r ? "active" : ""}" data-reason="${esc(r)}">${esc(r)}</button>`
+                  )
+                  .join("")}
               </div>
             </div>
 
             <div class="mc-rep-field">
-              <label style="color:${muted};">Delhi Shop / Supplier</label>
-              <div class="mc-rep-chips" id="mc-mr-sup-chips" style="margin-bottom:6px;">
-                ${suppliers
-                  .map(
-                    (s) => `<button type="button" class="mc-rep-chip ${selectedSupplier.toLowerCase() === s.toLowerCase() ? "active" : ""}" data-sup="${esc(s)}">${esc(s)}</button>`
-                  )
-                  .join("")}
-              </div>
-              <input id="mc-mr-sup" type="text" placeholder="Type or pick supplier (e.g. Pink Box, KLP)" value="${esc(selectedSupplier)}"
+              <label style="color:${muted};">${isMobReturn ? "Fixed Saler (Return To)" : "Delhi Shop / Supplier"}</label>
+              ${
+                chipList.length
+                  ? `<div class="mc-rep-chips" id="mc-mr-sup-chips" style="margin-bottom:6px;">
+                      ${chipList
+                        .map(
+                          (s) => `<button type="button" class="mc-rep-chip ${selectedSupplier.toLowerCase() === s.toLowerCase() ? "active" : ""}" data-sup="${esc(s)}">${esc(s)}</button>`
+                        )
+                        .join("")}
+                    </div>`
+                  : ""
+              }
+              <input id="mc-mr-sup" type="text" placeholder="${isMobReturn ? "Type or pick fixed saler name" : "Type or pick supplier (e.g. Pink Box, KLP)"}" value="${esc(selectedSupplier)}"
                 style="background:${inputBg}; color:${fg}; border-color:${border};" />
             </div>
 
             <div class="mc-rep-field">
-              <label style="color:${muted};">Note (Optional)</label>
-              <input id="mc-mr-note" type="text" placeholder="e.g. Green line on right side, sealed packed" value="${esc(existingEntry?.note || "")}"
+              <label style="color:${muted};">${isMobReturn ? "IMEI / Note (Optional)" : "Note (Optional)"}</label>
+              <input id="mc-mr-note" type="text" placeholder="${isMobReturn ? "e.g. IMEI, seal broken, screen dead" : "e.g. Green line on right side, sealed packed"}" value="${esc(existingEntry?.note || (isMobReturn && stockItem?.barcode ? `IMEI: ${stockItem.barcode}` : ""))}"
                 style="background:${inputBg}; color:${fg}; border-color:${border};" />
             </div>
 
@@ -380,7 +481,7 @@
                 ? `
               <label class="mc-rep-check-box" style="background:${dark ? "rgba(245,158,11,0.12)" : "#fffbeb"}; border-color:${dark ? "rgba(245,158,11,0.35)" : "#fde68a"}; color:${dark ? "#fcd34d" : "#92400e"};">
                 <input id="mc-mr-deduct" type="checkbox" checked />
-                <span>Subtract damaged qty from shop stock right now</span>
+                <span>${isMobReturn ? "Subtract returned phone qty from stock right now" : "Subtract damaged qty from shop stock right now"}</span>
               </label>`
                 : ""
             }
@@ -388,7 +489,7 @@
 
           <div class="mc-rep-actions" style="background:${cardBg};">
             <button type="button" class="mc-rep-btn-sec" data-close-mr="1" style="background:${chipBg}; color:${fg}; border-color:${border};">Cancel</button>
-            <button type="submit" class="mc-rep-btn-pri">${isEditing ? "Save Changes" : "Add to Replacement List"}</button>
+            <button type="submit" class="mc-rep-btn-pri">${isEditing ? "Save Changes" : isMobReturn ? "Add to Return List" : "Add to Replacement List"}</button>
           </div>
         </form>
       </div>
@@ -411,7 +512,7 @@
     const supInp = document.getElementById("mc-mr-sup");
     overlay.querySelectorAll("#mc-mr-reason-chips .mc-rep-chip").forEach((btn) => {
       btn.onclick = () => {
-        selectedReason = btn.dataset.reason || "Damaged Display";
+        selectedReason = btn.dataset.reason || reasonPool[0];
         overlay.querySelectorAll("#mc-mr-reason-chips .mc-rep-chip").forEach((b) => b.classList.toggle("active", b === btn));
       };
     });
@@ -446,6 +547,7 @@
         if (idx >= 0) {
           list[idx] = normalizeEntry({
             ...list[idx],
+            entryType: isMobReturn ? "mobile_return" : "replacement",
             itemName: nameVal,
             category: document.getElementById("mc-mr-cat").value,
             box: document.getElementById("mc-mr-box").value.trim(),
@@ -457,10 +559,11 @@
           });
           saveList(list);
         }
-        toast(`Updated "${nameVal}" in Replacement List`);
+        toast(`Updated "${nameVal}"`);
       } else {
         const newRec = normalizeEntry({
-          id: `rep_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          id: `${isMobReturn ? "ret" : "rep"}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          entryType: isMobReturn ? "mobile_return" : "replacement",
           itemId: stockItem ? String(stockItem.id) : "",
           itemName: nameVal,
           category: document.getElementById("mc-mr-cat").value,
@@ -470,7 +573,7 @@
           reason: selectedReason,
           supplier: supInp.value.trim(),
           note: document.getElementById("mc-mr-note").value.trim(),
-          section: window.mcActiveStockSectionScope || "",
+          section: isMobReturn ? "mobile" : window.mcActiveStockSectionScope || "",
           status: "pending",
           deductedFromStock: shouldDeduct,
           addedDate: todayIndian(),
@@ -487,7 +590,11 @@
           }
         }
         toast(
-          shouldDeduct
+          isMobReturn
+            ? shouldDeduct
+              ? `Added ${qtyVal}× "${nameVal}" to Return List & updated stock`
+              : `Added ${qtyVal}× "${nameVal}" to Return List`
+            : shouldDeduct
             ? `Added ${qtyVal}× "${nameVal}" to Replacement List & updated stock`
             : `Added ${qtyVal}× "${nameVal}" to Replacement List`
         );
@@ -501,27 +608,33 @@
   }
 
   // =========================================================
-  // MODAL 2: FULL REPLACEMENT LIST (SYNCED ACROSS ALL PHONES)
+  // MODAL 2: LIST (MOBILE RETURNS OR DELHI REPLACEMENTS)
   // =========================================================
   let repStatusFilter = "pending"; // "pending" | "replaced" | "all"
   let repSupplierFilter = "";
   let repSearchQuery = "";
 
-  function buildWhatsAppShareText(items) {
-    if (!items.length) return "No pending replacements.";
+  function buildWhatsAppShareText(items, mode) {
+    const isMob = mode === "mobile_return";
+    if (!items.length) return isMob ? "No pending mobile returns." : "No pending replacements.";
     const grouped = new Map();
     items.forEach((r) => {
-      const sup = r.supplier || "General / Delhi Shop";
+      const sup = r.supplier || (isMob ? "Fixed Saler" : "General / Delhi Shop");
       if (!grouped.has(sup)) grouped.set(sup, []);
       grouped.get(sup).push(r);
     });
-    const lines = [`*Mobile Clinic — Delhi Replacement List* (${todayIndian()})`, ""];
+    const lines = [
+      isMob
+        ? `*Mobile Clinic — Mobile Return List* (${todayIndian()})`
+        : `*Mobile Clinic — Delhi Replacement List* (${todayIndian()})`,
+      ""
+    ];
     for (const [sup, arr] of grouped.entries()) {
       lines.push(`*${sup}* (${arr.reduce((s, r) => s + r.qty, 0)} pcs)`);
-      arr.forEach((r, idx) => {
+      arr.forEach((r, i) => {
         const boxTxt = r.box ? ` [Box #${r.box}]` : "";
         const noteTxt = r.note ? ` — ${r.note}` : "";
-        lines.push(`${idx + 1}. ${r.itemName}${boxTxt} × ${r.qty} (${r.reason})${noteTxt}`);
+        lines.push(`${i + 1}. ${r.itemName}${boxTxt} × ${r.qty} (${r.reason})${noteTxt}`);
       });
       lines.push("");
     }
@@ -530,40 +643,45 @@
 
   function promptMarkReplaced(entry) {
     document.getElementById("mc-rep-confirm-done")?.remove();
+    const isMob = isEntryMobileReturn(entry);
     const dark = isDark();
-    const stockItem = findStockItem(entry.itemId, entry.itemName);
     const cardBg = dark ? "#111827" : "#ffffff";
     const fg = dark ? "#f8fafc" : "#0f172a";
     const muted = dark ? "#94a3b8" : "#64748b";
-    const border = dark ? "#334155" : "#cbd5e1";
+    const border = dark ? "#334155" : "#e2e8f0";
+    const stockItem = findStockItem(entry.itemId, entry.itemName);
 
     const pop = document.createElement("div");
     pop.id = "mc-rep-confirm-done";
     pop.className = "mc-rep-overlay";
-    pop.style.zIndex = "10260";
+    pop.style.zIndex = "10210";
     pop.innerHTML = `
-      <div class="mc-rep-sheet" style="max-width:390px; background:${cardBg}; color:${fg}; border-color:${border};">
-        <h3 style="margin:0 0 6px; font-size:16.5px; font-weight:800;">Mark as Replaced?</h3>
-        <p style="margin:0 0 14px; font-size:13px; color:${muted}; line-height:1.45;">
-          <strong>${esc(entry.qty)}× ${esc(entry.itemName)}</strong>${entry.supplier ? ` from ${esc(entry.supplier)}` : ""}.
-        </p>
+      <div class="mc-rep-sheet" role="dialog" aria-modal="true" style="background:${cardBg}; color:${fg}; border-color:${border}; max-width:380px;">
+        <h3 style="margin:0 0 6px; font-size:17px; font-weight:800;">
+          ${isMob ? "Mark as Returned?" : "Mark as Replaced?"}
+        </h3>
+        <div style="font-size:13px; color:${muted}; line-height:1.45; margin-bottom:14px;">
+          <strong style="color:${fg};">${Number(entry.qty)}× ${esc(entry.itemName)}</strong>
+          ${entry.supplier ? ` · ${esc(entry.supplier)}` : ""}
+        </div>
         <div style="display:flex; flex-direction:column; gap:8px;">
           ${
-            stockItem
-              ? `<button type="button" id="mc-rcd-addstock" class="mc-rep-btn-pri">Replaced & Add +${entry.qty} to Shop Stock</button>`
+            stockItem && entry.deductedFromStock
+              ? `<button type="button" id="mc-rcd-addstock" class="mc-rep-btn-pri">${isMob ? "Returned & Add Back to Stock (+)" : "Replaced & Add Back to Stock (+)"}</button>`
               : ""
           }
-          <button type="button" id="mc-rcd-only" class="mc-rep-btn-sec" style="background:${dark ? "#1e293b" : "#f1f5f9"}; color:${fg}; border-color:${border};">Just Mark Replaced</button>
-          <button type="button" id="mc-rcd-cancel" style="border:none; background:transparent; color:${muted}; padding:8px; font-size:13px; font-weight:700; cursor:pointer;">Cancel</button>
+          <button type="button" id="mc-rcd-only" class="mc-rep-btn-sec" style="background:${dark ? "#1e293b" : "#f1f5f9"}; color:${fg}; border-color:${border};">
+            ${isMob ? "Just Mark Returned (No Stock Change)" : "Just Mark Replaced (No Stock Change)"}
+          </button>
+          <button type="button" data-close-rcd="1" class="mc-rep-btn-sec" style="background:transparent; color:${muted}; border-color:transparent;">Cancel</button>
         </div>
       </div>
     `;
     document.body.appendChild(pop);
     const closePop = () => pop.remove();
     pop.addEventListener("click", (e) => {
-      if (e.target === pop) closePop();
+      if (e.target === pop || e.target.closest("[data-close-rcd]")) closePop();
     });
-    document.getElementById("mc-rcd-cancel").onclick = closePop;
 
     const commit = async (addBack) => {
       const list = loadList();
@@ -576,9 +694,9 @@
       }
       if (addBack && stockItem && typeof window.changeStock === "function") {
         await window.changeStock(stockItem.id, Number(entry.qty) || 1);
-        toast(`Replaced & added +${entry.qty} back to stock`);
+        toast(isMob ? `Returned & added +${entry.qty} back to stock` : `Replaced & added +${entry.qty} back to stock`);
       } else {
-        toast(`Marked "${entry.itemName}" as replaced`);
+        toast(isMob ? `Marked "${entry.itemName}" as returned` : `Marked "${entry.itemName}" as replaced`);
       }
       closePop();
       renderReplacementListBody();
@@ -591,28 +709,33 @@
   function renderReplacementListBody() {
     const modal = document.getElementById("mc-replacement-list-modal");
     if (!modal) return;
+    const isMob = listMode === "mobile_return";
     const body = modal.querySelector("#mc-repl-list-body");
     const countEl = modal.querySelector("#mc-repl-summary-text");
     const supBar = modal.querySelector("#mc-repl-sup-bar");
     const tabsEl = modal.querySelector("#mc-repl-tabs");
     if (!body) return;
 
-    const all = loadList();
+    const all = loadList().filter((r) => isEntryMobileReturn(r) === isMob);
     const pendingAll = all.filter((r) => r.status === "pending");
-    const replacedAll = all.filter((r) => r.status === "replaced");
+    const doneAll = all.filter((r) => r.status === "replaced");
     const pendingQty = pendingAll.reduce((s, r) => s + (Number(r.qty) || 1), 0);
 
     if (countEl) {
       countEl.textContent =
         pendingQty > 0
-          ? `${pendingQty} pc${pendingQty > 1 ? "s" : ""} (${pendingAll.length} item${pendingAll.length > 1 ? "s" : ""}) to replace on next Delhi trip`
+          ? isMob
+            ? `${pendingQty} phone${pendingQty > 1 ? "s" : ""} pending return to fixed salers`
+            : `${pendingQty} pc${pendingQty > 1 ? "s" : ""} (${pendingAll.length} item${pendingAll.length > 1 ? "s" : ""}) to replace on next Delhi trip`
+          : isMob
+          ? "No pending phone returns"
           : "All caught up — no pending replacements";
     }
 
     if (tabsEl) {
       tabsEl.innerHTML = [
         ["pending", `Pending (${pendingAll.length})`],
-        ["replaced", `Replaced (${replacedAll.length})`],
+        ["replaced", `${isMob ? "Returned" : "Replaced"} (${doneAll.length})`],
         ["all", `All (${all.length})`]
       ]
         .map(
@@ -637,7 +760,7 @@
         supBar.style.display = "flex";
         const sups = Array.from(supSet).sort();
         supBar.innerHTML = [
-          `<button type="button" class="mc-rep-chip ${!repSupplierFilter ? "active" : ""}" data-sup="">All Shops</button>`,
+          `<button type="button" class="mc-rep-chip ${!repSupplierFilter ? "active" : ""}" data-sup="">${isMob ? "All Salers" : "All Shops"}</button>`,
           ...sups.map(
             (s) =>
               `<button type="button" class="mc-rep-chip ${repSupplierFilter.toLowerCase() === s.toLowerCase() ? "active" : ""}" data-sup="${esc(s)}">${esc(s)}</button>`
@@ -671,10 +794,18 @@
       body.innerHTML = `
         <div class="mc-rep-empty">
           <div style="font-size:14px; font-weight:700; margin-bottom:4px;">
-            ${repStatusFilter === "pending" ? "No damaged items waiting for replacement" : "No matching replacement records"}
+            ${isMob
+              ? repStatusFilter === "pending"
+                ? "No phones waiting to return"
+                : "No matching return records"
+              : repStatusFilter === "pending"
+              ? "No damaged items waiting for replacement"
+              : "No matching replacement records"}
           </div>
           <div style="font-size:12.5px; opacity:0.75; margin-bottom:14px;">
-            Tap the swap icon on any stock item or use <strong>+ Add Damaged</strong> above.
+            ${isMob
+              ? "Tap the return button on any mobile phone or use <strong>+ Add Return</strong> above."
+              : "Tap the swap icon on any stock item or use <strong>+ Add Damaged</strong> above."}
           </div>
         </div>
       `;
@@ -697,7 +828,7 @@
                 </div>
                 ${r.note ? `<div class="mc-rep-card-note">${esc(r.note)}</div>` : ""}
                 <div class="mc-rep-card-date">
-                  Added: ${esc(r.addedDate)}${r.addedBy ? ` · ${esc(r.addedBy)}` : ""}${isDone && r.replacedDate ? ` · Replaced: ${esc(r.replacedDate)}` : ""}
+                  Added: ${esc(r.addedDate)}${r.addedBy ? ` · ${esc(r.addedBy)}` : ""}${isDone && r.replacedDate ? ` · ${isMob ? "Returned" : "Replaced"}: ${esc(r.replacedDate)}` : ""}
                 </div>
               </div>
               <div class="mc-rep-qty-badge ${isDone ? "is-done" : ""}">
@@ -709,7 +840,7 @@
               ${
                 isDone
                   ? `<button type="button" class="mc-rep-act-btn" data-act="reopen" data-id="${esc(r.id)}">Move to Pending</button>`
-                  : `<button type="button" class="mc-rep-act-btn primary" data-act="done" data-id="${esc(r.id)}">✓ Mark Replaced</button>`
+                  : `<button type="button" class="mc-rep-act-btn primary" data-act="done" data-id="${esc(r.id)}">✓ ${isMob ? "Mark Returned" : "Mark Replaced"}</button>`
               }
               <button type="button" class="mc-rep-act-btn" data-act="edit" data-id="${esc(r.id)}">Edit</button>
               ${
@@ -740,11 +871,11 @@
           saveList(list);
           renderReplacementListBody();
         } else if (act === "edit") {
-          openMarkReplacementModal(entry.itemId || null, entry);
+          openMarkReplacementModal(entry.itemId || null, entry, isMob ? "mobile_return" : "replacement");
         } else if (act === "del") {
           const ok =
             typeof window.mcConfirmAction === "function"
-              ? await window.mcConfirmAction(`Remove "${entry.itemName}" from Replacement List?`)
+              ? await window.mcConfirmAction(`Remove "${entry.itemName}" from ${isMob ? "Return List" : "Replacement List"}?`)
               : true;
           if (!ok) return;
           saveList(list.filter((r) => String(r.id) !== String(id)));
@@ -755,8 +886,10 @@
     });
   }
 
-  function openReplacementListModal(initialSupplier = "") {
+  function openReplacementListModal(initialSupplier = "", mode = null) {
     document.getElementById("mc-replacement-list-modal")?.remove();
+    listMode = mode || (isMobileScope() ? "mobile_return" : "replacement");
+    const isMob = listMode === "mobile_return";
     repStatusFilter = "pending";
     repSupplierFilter = initialSupplier || "";
     repSearchQuery = "";
@@ -776,17 +909,17 @@
         <div class="mc-rep-list-header" style="background:${sheetBg}; border-bottom:1px solid ${border};">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
             <div>
-              <h3 style="margin:0; font-size:18px; font-weight:800;">Delhi Replacement List</h3>
+              <h3 style="margin:0; font-size:18px; font-weight:800;">${isMob ? "Mobile Returns (Salers)" : "Delhi Replacement List"}</h3>
               <div id="mc-repl-summary-text" style="font-size:12.5px; color:${muted}; margin-top:2px;"></div>
             </div>
             <button type="button" class="mc-rep-x" data-close-rl="1" aria-label="Close" style="background:${cardBg}; color:${fg}; border-color:${border};">✕</button>
           </div>
           <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
-            <button type="button" id="mc-repl-add-btn" class="mc-rep-btn-pri" style="flex:1; min-width:135px; min-height:38px; padding:8px 12px; font-size:13px;">+ Add Damaged</button>
+            <button type="button" id="mc-repl-add-btn" class="mc-rep-btn-pri" style="flex:1; min-width:135px; min-height:38px; padding:8px 12px; font-size:13px;">${isMob ? "+ Add Return" : "+ Add Damaged"}</button>
             <button type="button" id="mc-repl-share-btn" class="mc-rep-btn-sec" style="flex:1; min-width:125px; min-height:38px; padding:8px 12px; font-size:13px; background:${cardBg}; color:${fg}; border-color:${border};">Share / Copy</button>
           </div>
           <div id="mc-repl-tabs" class="mc-rep-tabs" style="margin-top:10px;"></div>
-          <input id="mc-repl-search" type="text" placeholder="Search model, box #, supplier, or reason..."
+          <input id="mc-repl-search" type="text" placeholder="${isMob ? "Search model, saler, IMEI, or reason..." : "Search model, box #, supplier, or reason..."}"
             style="width:100%; margin-top:8px; padding:9px 12px; border-radius:10px; border:1px solid ${border}; background:${cardBg}; color:${fg}; font-size:13.5px; box-sizing:border-box;" />
           <div id="mc-repl-sup-bar" class="mc-rep-chips mc-hide-scrollbar" style="margin-top:8px; display:none;"></div>
         </div>
@@ -800,72 +933,81 @@
       if (e.target === overlay || e.target.closest("[data-close-rl]")) close();
     });
 
-    document.getElementById("mc-repl-add-btn").onclick = () => openMarkReplacementModal(null, null);
+    document.getElementById("mc-repl-add-btn").onclick = () =>
+      openMarkReplacementModal(null, null, isMob ? "mobile_return" : "replacement");
     document.getElementById("mc-repl-search").addEventListener("input", (e) => {
       repSearchQuery = e.target.value || "";
       renderReplacementListBody();
     });
     document.getElementById("mc-repl-share-btn").onclick = async () => {
-      const pending = loadList().filter((r) => r.status === "pending");
+      const pending = loadList().filter((r) => r.status === "pending" && isEntryMobileReturn(r) === isMob);
       const text = buildWhatsAppShareText(
-        repSupplierFilter ? pending.filter((r) => (r.supplier || "").toLowerCase() === repSupplierFilter.toLowerCase()) : pending
+        repSupplierFilter ? pending.filter((r) => (r.supplier || "").toLowerCase() === repSupplierFilter.toLowerCase()) : pending,
+        listMode
       );
-      if (navigator.share) {
+      if (typeof window.mcOpenWhatsAppShareModal === "function") {
+        window.mcOpenWhatsAppShareModal({
+          title: isMob ? "Mobile Return List" : "Delhi Replacement List",
+          message: text
+        });
+      } else if (navigator.clipboard?.writeText) {
         try {
-          await navigator.share({ title: "Delhi Replacement List", text });
-          return;
-        } catch {}
-      }
-      try {
-        await navigator.clipboard.writeText(text);
-        toast("Copied Delhi Replacement List — paste in WhatsApp!");
-      } catch {
-        toast("Could not copy automatically. Long-press to share.", true);
+          await navigator.clipboard.writeText(text);
+          toast(isMob ? "Return list copied!" : "Replacement list copied!");
+        } catch {
+          toast("Could not copy list", true);
+        }
       }
     };
 
     renderReplacementListBody();
   }
 
-  // =========================================================
-  // REAL-TIME FIRESTORE SYNC BINDING
-  // =========================================================
   function bindCloudSync() {
-    if (repCloudBound) return true;
-    if (!window.mcFirebase || typeof window.mcFirebase.subscribe !== "function") return false;
+    if (repCloudBound) return;
+    if (!window.mcFirebase || typeof window.mcFirebase.subscribe !== "function") {
+      setTimeout(bindCloudSync, 400);
+      return;
+    }
     repCloudBound = true;
-    window.mcFirebase.subscribe((fbState) => {
-      if (!fbState || !fbState.user) return;
-      const cloudArr = fbState.shopLists?.replacement_list?.listData;
-      if (!Array.isArray(cloudArr)) return;
-      const nextSig = JSON.stringify(cloudArr);
-      if (nextSig === lastCloudSig) return;
-      lastCloudSig = nextSig;
-      try {
-        localStorage.setItem(MC_REP_STORAGE_KEY, nextSig);
-      } catch {}
-      refreshIndicators();
-      if (document.getElementById("mc-replacement-list-modal")) {
-        renderReplacementListBody();
+    window.mcFirebase.subscribe((state) => {
+      const cloudList = state?.shopLists?.replacement_list?.listData;
+      if (Array.isArray(cloudList)) {
+        const clean = cloudList.map(normalizeEntry).filter((r) => r.itemName);
+        const sig = JSON.stringify(clean);
+        if (sig !== lastCloudSig) {
+          lastCloudSig = sig;
+          try {
+            localStorage.setItem(MC_REP_STORAGE_KEY, sig);
+          } catch {}
+          refreshIndicators();
+          if (document.getElementById("mc-replacement-list-modal")) {
+            renderReplacementListBody();
+          }
+        }
       }
     });
-    return true;
   }
 
-  window.mcOpenMarkReplacementModal = openMarkReplacementModal;
-  window.mcOpenReplacementListModal = openReplacementListModal;
+  window.mcGetReplacementList = loadList;
   window.mcGetPendingReplacementCountForItem = getPendingCountForItem;
-  window.mcGetPendingReplacementTotal = () => getPendingTotals().qty;
+  window.mcOpenMarkReplacementModal = (itemOrId = null, existingEntry = null) =>
+    openMarkReplacementModal(itemOrId, existingEntry, null);
+  window.mcOpenMarkReturnModal = (itemOrId = null, existingEntry = null) =>
+    openMarkReplacementModal(itemOrId, existingEntry, "mobile_return");
+  window.mcOpenReplacementListModal = (initialSupplier = "") =>
+    openReplacementListModal(initialSupplier, "replacement");
+  window.mcOpenMobileReturnListModal = (initialSaler = "") =>
+    openReplacementListModal(initialSaler, "mobile_return");
   window.mcRefreshReplacementIndicators = refreshIndicators;
 
-  if (!bindCloudSync()) {
-    const iv = setInterval(() => {
-      if (bindCloudSync()) clearInterval(iv);
-    }, 350);
-    setTimeout(() => clearInterval(iv), 15000);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      bindCloudSync();
+      setTimeout(refreshIndicators, 250);
+    });
+  } else {
+    bindCloudSync();
+    setTimeout(refreshIndicators, 250);
   }
-
-  document.addEventListener("DOMContentLoaded", () => {
-    setTimeout(refreshIndicators, 300);
-  });
 })();

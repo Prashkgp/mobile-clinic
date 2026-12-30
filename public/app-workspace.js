@@ -992,7 +992,16 @@ function buildReorderedDock() {
   if (typeof window.mcApplyRolePermissions === "function") {
     window.mcApplyRolePermissions();
   }
-  switchIsolatedWorkspace(sessionStorage.getItem("mc_active_workspace_tab") || "stock", { silent: true });
+  const initialTab = sessionStorage.getItem("mc_active_workspace_tab");
+  if (!sessionStorage.getItem("mc_role_landed") || !initialTab || initialTab === "hub" || initialTab === "admin") {
+    if (typeof window.mcOpenSectionsHub === "function") {
+      window.mcOpenSectionsHub(false);
+    } else {
+      switchIsolatedWorkspace("stock", { silent: true });
+    }
+  } else {
+    switchIsolatedWorkspace(initialTab, { silent: true });
+  }
 }
 
 function findAddRestockCard() {
@@ -2451,17 +2460,19 @@ function renderFolderFinderWorkspace() {
         if (boxQuery.isBoxExplicit) {
           textOk = boxStr === boxQuery.boxVal || variantBoxes.includes(boxQuery.boxVal);
         } else {
-          textOk =
-            (c.title || "").toLowerCase().includes(query) ||
-            (c.brand || "").toLowerCase().includes(query) ||
-            sup.toLowerCase().includes(query) ||
-            boxStr === query ||
-            `box #${boxStr}`.includes(query) ||
-            `box ${boxStr}`.includes(query) ||
-            variantBoxes.some((vb) => vb === query || `box #${vb}`.includes(query)) ||
-            (c.type || "").toLowerCase().includes(query) ||
-            activeVariantNames.includes(query) ||
-            (c.exactModels || []).some((m) => String(m).toLowerCase().includes(query));
+          const hay = [
+            c.title || "",
+            c.brand || "",
+            sup,
+            boxStr ? `box #${boxStr} box ${boxStr}` : "",
+            variantBoxes.map((vb) => `box #${vb} ${vb}`).join(" "),
+            c.type || "",
+            activeVariantNames,
+            (c.exactModels || []).join(" ")
+          ].join(" ");
+          textOk = typeof window.mcSearchMatchesQuery === "function"
+            ? window.mcSearchMatchesQuery(hay, rawQuery)
+            : hay.toLowerCase().includes(query);
         }
       }
       return supOk && brandOk && textOk;
@@ -2937,20 +2948,7 @@ window.mcAddFolderCardToStock = function (folderId) {
       if (typeof window.loadInventory === "function") await window.loadInventory();
     }
 
-    if (qty > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
-      try {
-        await window.mcAutoCreateBillFromExternal({
-          type: "purchase",
-          partyName: "Shop Folder Entry",
-          items: [{ name: itemName, qty, rate: buyVal }],
-          totalAmount: qty * buyVal,
-          paymentMethod: "Cash",
-          notes: `Folder Finder · Box #${boxVal || "-"} · ${card.brand || ""}`.trim()
-        });
-      } catch {}
-    }
-
-    if (typeof window.mcShowToast === "function") window.mcShowToast(`Added ${qty} pcs & created purchase bill`);
+    if (typeof window.mcShowToast === "function") window.mcShowToast(`Added ${qty} pcs to folder stock`);
     modal.remove();
     renderFolderFinderWorkspace();
   };
@@ -3793,12 +3791,15 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) { window.mcShowToast?.("Voice fill works in Chrome / Android. Use keyboard mic.", true); return; }
     const rec = new SpeechRec();
-    rec.lang = localStorage.getItem("mc_voice_lang_v1") || "en-IN";
+    rec.lang = localStorage.getItem("mc_voice_lang_v1") || "hi-IN";
     rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    window.mcShowToast?.('Say e.g. "Vivo Y20 Incell qty 5 box 12 buy 650 sell 950"');
+    rec.maxAlternatives = 3;
+    window.mcShowToast?.('Speak Hindi or English: e.g. "Vivo Y20 Incell qty 5 box 12 buy 650 sell 950"');
     rec.onresult = (ev) => {
-      const raw = String(ev.results?.[0]?.[0]?.transcript || "").trim();
+      const rawSpoken = String(ev.results?.[0]?.[0]?.transcript || "").trim();
+      const raw = typeof window.mcNormalizeVoiceText === "function"
+        ? window.mcNormalizeVoiceText(rawSpoken, { forSearch: false })
+        : rawSpoken;
       if (!raw) return;
       let rem = raw;
       for (const b of MC_FIXED_BRAND_PRESETS) {
@@ -3943,16 +3944,6 @@ window.mcOpenShopFolderQuickAddModal = function (prefillBox = "") {
           window.mcSaveItemMeta(existing?.id || null, itemName, { company: brand });
         }
         if (typeof window.loadInventory === "function") await window.loadInventory();
-        if (qtyVal > 0 && typeof window.mcAutoCreateBillFromExternal === "function") {
-          await window.mcAutoCreateBillFromExternal({
-            type: "purchase",
-            partyName: "Shop Folder Entry",
-            items: [{ name: itemName, qty: qtyVal, rate: buyVal }],
-            totalAmount: qtyVal * buyVal,
-            paymentMethod: "Cash",
-            notes: `Shop Folder · Box #${boxVal || "-"} · ${brand}`.trim()
-          });
-        }
       }
       window.mcShowToast?.(
         qtyVal === 0
@@ -4711,24 +4702,64 @@ function shFormatTxDateDmy(raw) {
   return iso ? shIsoToDisplay(iso) : String(raw || "").trim();
 }
 
-function shPhoneMatchesKey(a, b) {
-  if (!a || !b) return false;
-  if (String(a.id || "") && String(a.id || "") === String(b.id || "")) return true;
-  const imeisA = [String(a.imei || "").replace(/\D/g, ""), String(a.imei2 || "").replace(/\D/g, "")].filter((x) => x.length >= 12);
-  const imeisB = [String(b.imei || "").replace(/\D/g, ""), String(b.imei2 || "").replace(/\D/g, "")].filter((x) => x.length >= 12);
-  if (imeisA.length && imeisB.length && imeisA.some((x) => imeisB.includes(x))) return true;
-  const nameA = shNormText(a.mobileName);
-  const nameB = shNormText(b.mobileName);
-  const sellerA = shNormText(a.sellerName);
-  const sellerB = shNormText(b.sellerName);
-  const mobA = String(a.sellerMobile || "").replace(/\D/g, "").slice(-10);
-  const mobB = String(b.sellerMobile || "").replace(/\D/g, "").slice(-10);
+function shCleanImeiList(rec) {
+  if (!rec) return [];
+  return [String(rec.imei || "").replace(/\D/g, ""), String(rec.imei2 || "").replace(/\D/g, "")]
+    .filter((x) => x.length >= 12);
+}
+
+function shExtractRefId(notes) {
+  const m = String(notes || "").match(/\[REF:(sh_[a-zA-Z0-9_-]+)\]/i);
+  return m ? m[1] : "";
+}
+
+function shExtractImeiFromNotes(notes) {
+  const s = String(notes || "");
+  const m1 = s.match(/IMEI:\s*(\d{10,20})/i);
+  const m2 = s.match(/IMEI2:\s*(\d{10,20})/i);
+  return [m1 ? m1[1] : "", m2 ? m2[1] : ""].filter((x) => x.length >= 12);
+}
+
+function shIsRecoveredId(id) {
+  return String(id || "").startsWith("sh_tx_");
+}
+
+function shExactLegacyMatch(a, b) {
+  const nameA = shNormText(a?.mobileName);
+  const nameB = shNormText(b?.mobileName);
+  if (!nameA || !nameB || nameA !== nameB) return false;
+  const isoA = shDateToIso(a?.date);
+  const isoB = shDateToIso(b?.date);
+  if (!isoA || !isoB || isoA !== isoB) return false;
+  const priceA = Math.round(Number(a?.price) || 0);
+  const priceB = Math.round(Number(b?.price) || 0);
+  if (priceA <= 0 || priceB <= 0 || priceA !== priceB) return false;
+  const sellerA = shNormText(a?.sellerName);
+  const sellerB = shNormText(b?.sellerName);
   const isWalkInA = !sellerA || sellerA === "walk in seller";
   const isWalkInB = !sellerB || sellerB === "walk in seller";
-  // Same seller + same model (prevents duplicate seller/phone entries even if price or date differs slightly)
-  if (!isWalkInA && !isWalkInB && sellerA === sellerB && nameA && nameA === nameB) return true;
-  // Same seller phone number (10 digits) + same model or same bought date
-  if (mobA.length === 10 && mobA === mobB && ((nameA && nameA === nameB) || (shDateToIso(a.date) && shDateToIso(a.date) === shDateToIso(b.date)))) return true;
+  if (!isWalkInA && !isWalkInB && sellerA !== sellerB) return false;
+  return true;
+}
+
+function shPhoneMatchesKey(a, b) {
+  if (!a || !b) return false;
+  const idA = String(a.id || "").trim();
+  const idB = String(b.id || "").trim();
+  if (idA && idB && idA === idB) return true;
+  if (a._recoveredFromTxId && b._recoveredFromTxId && String(a._recoveredFromTxId) === String(b._recoveredFromTxId)) return true;
+
+  const imeisA = shCleanImeiList(a);
+  const imeisB = shCleanImeiList(b);
+  if (imeisA.length && imeisB.length) {
+    // Both units have IMEIs: match strictly by overlapping IMEI — NEVER merge two distinct physical phones!
+    return imeisA.some((x) => imeisB.includes(x));
+  }
+
+  // Only allow non-IMEI fallback when matching a legacy recovered bill (sh_tx_*) against a real record
+  // with exact same model + exact same purchase date + exact same buy price (and non-conflicting seller).
+  const oneIsRecovered = shIsRecoveredId(idA) !== shIsRecoveredId(idB);
+  if (oneIsRecovered && shExactLegacyMatch(a, b)) return true;
   return false;
 }
 
@@ -4753,8 +4784,8 @@ function mergeSecondHandRecords(primary, extra) {
     return out;
   };
   // Prefer non-recovered real ID (e.g. sh_123 over sh_tx_...)
-  const pIsRec = String(p.id || "").startsWith("sh_tx_");
-  const eIsRec = String(e.id || "").startsWith("sh_tx_");
+  const pIsRec = shIsRecoveredId(p.id);
+  const eIsRec = shIsRecoveredId(e.id);
   const chosenId = (pIsRec && !eIsRec && e.id) ? e.id : (p.id || e.id);
   const pImei = String(p.imei || "").replace(/\D/g, "");
   const eImei = String(e.imei || "").replace(/\D/g, "");
@@ -4809,10 +4840,11 @@ function findMatchingBillForSecondHand(phone, txType = "purchase") {
   const txs = (typeof window.mcGetAllTransactionsForRecovery === "function"
     ? window.mcGetAllTransactionsForRecovery()
     : (fb && Array.isArray(fb.transactions) ? fb.transactions : [])) || [];
-  const pImei = String(phone?.imei || "").replace(/\D/g, "");
-  const pImei2 = String(phone?.imei2 || "").replace(/\D/g, "");
+  const pId = String(phone?.id || "").trim();
+  const pImeis = shCleanImeiList(phone);
   const pName = shNormText(phone?.mobileName);
   const pParty = shNormText(txType === "sale" ? phone?.buyerName : phone?.sellerName);
+  const pIso = shDateToIso(txType === "sale" ? phone?.soldDate : phone?.date);
   const pAmt = Math.round(Number(txType === "sale" ? phone?.sellPrice : phone?.price) || 0);
   return txs.find((tx) => {
     if (!tx || tx.type !== txType) return false;
@@ -4820,13 +4852,18 @@ function findMatchingBillForSecondHand(phone, txType = "purchase") {
     const itemName = String((tx.items && tx.items[0] && tx.items[0].name) || "");
     const looks2nd = /2nd\s*hand/i.test(notes) || /2nd\s*hand/i.test(itemName);
     if (!looks2nd) return false;
+    const refId = shExtractRefId(notes);
+    if (refId && pId) return refId === pId;
     if (phone?._recoveredFromTxId && tx.id === phone._recoveredFromTxId && txType === "purchase") return true;
-    const imeiMatch = notes.match(/IMEI:\s*(\d{10,20})/i);
-    if (imeiMatch && ((pImei.length >= 12 && imeiMatch[1] === pImei) || (pImei2.length >= 12 && imeiMatch[1] === pImei2))) return true;
+    const txImeis = shExtractImeiFromNotes(notes);
+    if (pImeis.length && txImeis.length) {
+      return pImeis.some((x) => txImeis.includes(x));
+    }
     const txItemNorm = shNormText(itemName);
     const txPartyNorm = shNormText(tx.partyName);
+    const txIso = shDateToIso(tx.txDate);
     const txAmt = Math.round(Number(tx.totalAmount) || 0);
-    return Boolean(pName && txItemNorm === pName && (txPartyNorm === pParty || txAmt === pAmt));
+    return Boolean(pName && txItemNorm === pName && pIso && txIso && pIso === txIso && (txPartyNorm === pParty && txAmt === pAmt));
   }) || null;
 }
 
@@ -4834,18 +4871,27 @@ window.mcFindSecondHandByBill = function (tx) {
   if (!tx) return null;
   const notes = String(tx.notes || "");
   const itemName = String((tx.items && tx.items[0] && tx.items[0].name) || "");
-  const imeiMatch = notes.match(/IMEI:\s*(\d{10,20})/i);
-  const txImei = imeiMatch ? imeiMatch[1] : "";
+  const refId = shExtractRefId(notes);
+  const list = getSecondHandPhones();
+  if (refId) {
+    const exactRef = list.find((p) => String(p.id || "") === refId);
+    if (exactRef) return exactRef;
+  }
+  const txImeis = shExtractImeiFromNotes(notes);
   const txModel = shNormText(itemName);
   const txParty = shNormText(tx.partyName);
-  const list = getSecondHandPhones();
+  const txIso = shDateToIso(tx.txDate);
+  const txAmt = Math.round(Number(tx.totalAmount) || 0);
   return list.find((p) => {
-    const p1 = String(p.imei || "").replace(/\D/g, "");
-    const p2 = String(p.imei2 || "").replace(/\D/g, "");
-    if (txImei.length >= 12 && (p1 === txImei || p2 === txImei)) return true;
+    const pImeis = shCleanImeiList(p);
+    if (txImeis.length && pImeis.length) {
+      return txImeis.some((x) => pImeis.includes(x));
+    }
     const pName = shNormText(p.mobileName);
-    const pSeller = shNormText(tx.type === "sale" ? p.buyerName : p.sellerName);
-    return Boolean(txModel && pName === txModel && pSeller && pSeller === txParty);
+    const pParty = shNormText(tx.type === "sale" ? p.buyerName : p.sellerName);
+    const pIso = shDateToIso(tx.type === "sale" ? p.soldDate : p.date);
+    const pAmt = Math.round(Number(tx.type === "sale" ? p.sellPrice : p.price) || 0);
+    return Boolean(txModel && pName === txModel && pParty && pParty === txParty && pIso && txIso && pIso === txIso && pAmt === txAmt);
   }) || null;
 };
 
@@ -4883,16 +4929,31 @@ function setShTxLink(txId, phoneId) {
   try { localStorage.setItem(MC_SH_TX_LINKS_KEY, JSON.stringify(map)); } catch {}
 }
 
-function extractSecondHandRecordsFromTransactions(txs) {
+function extractSecondHandRecordsFromTransactions(txs, existingList = []) {
   if (!Array.isArray(txs) || !txs.length) return [];
   const deleted = getShDeletedIds();
   const txLinks = getShTxLinks();
+  const existingIds = new Set((existingList || []).map((x) => String(x?.id || "")).filter(Boolean));
+  const usedSaleTxIds = new Set();
   const recovered = [];
+
   const saleTxs = txs.filter((tx) => {
     if (!tx || tx.type !== "sale") return false;
     const notes = String(tx.notes || "");
     const firstItem = String((tx.items && tx.items[0] && tx.items[0].name) || "");
-    return /2nd\s*hand\s*phone\s*sale/i.test(notes) || /\(2nd\s*hand\)/i.test(firstItem);
+    if (!(/2nd\s*hand\s*phone\s*sale/i.test(notes) || /\(2nd\s*hand\)/i.test(firstItem))) return false;
+    // Skip sale bills already linked to an existing real record via [REF:id]
+    const sRef = shExtractRefId(notes);
+    if (sRef && existingIds.has(sRef)) return false;
+    return true;
+  });
+
+  // Track IMEIs already owned by real SOLD records so a legacy bill never double-claims them
+  const existingSoldImeis = new Set();
+  (existingList || []).forEach((it) => {
+    if (it && it.status === "SOLD") {
+      shCleanImeiList(it).forEach((im) => existingSoldImeis.add(im));
+    }
   });
 
   txs.forEach((tx) => {
@@ -4904,6 +4965,9 @@ function extractSecondHandRecordsFromTransactions(txs) {
     const is2ndHandPurchase =
       /2nd\s*hand\s*phone\s*purchase/i.test(notes) || /\(2nd\s*hand\)/i.test(rawItemName);
     if (!is2ndHandPurchase) return;
+
+    const refId = shExtractRefId(notes);
+    if (refId && (existingIds.has(refId) || deleted.has(refId))) return;
 
     const rawTxId = String(tx.id || "").trim();
     const cleanTxId = String(tx.id || tx.billNumber || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -4917,19 +4981,31 @@ function extractSecondHandRecordsFromTransactions(txs) {
     const imei2Match = notes.match(/IMEI2:\s*(\d{10,20})/i);
     const imei = imeiMatch ? imeiMatch[1] : "";
     const imei2 = imei2Match ? imei2Match[1] : "";
+    const pImeis = [imei, imei2].filter((x) => x.length >= 12);
     const buyPrice = Math.max(0, Number(tx.totalAmount || firstItemObj?.rate || 0));
     const buyDateDmy = shFormatTxDateDmy(tx.txDate) || shIsoToDisplay(shTodayIso());
     const buyIso = shDateToIso(buyDateDmy);
 
+    // Never match a sale bill with a DIFFERENT IMEI, and never reuse the same sale bill for two units!
     const matchedSale = saleTxs.find((s) => {
+      if (usedSaleTxIds.has(s.id)) return false;
       const sNotes = String(s.notes || "");
-      const sImeiMatch = sNotes.match(/IMEI:\s*(\d{10,20})/i);
-      if (imei.length >= 12 && sImeiMatch && sImeiMatch[1] === imei) return true;
+      const sRef = shExtractRefId(sNotes);
+      if (sRef && refId) return sRef === refId;
+      if (sRef && sRef !== recId) return false;
+      const sImeis = shExtractImeiFromNotes(sNotes);
+      if (pImeis.length && sImeis.length) {
+        return pImeis.some((im) => sImeis.includes(im));
+      }
+      // If one has IMEI and the other doesn't, do NOT guess by model name alone!
+      if (pImeis.length || sImeis.length) return false;
+      if (pImeis.some((im) => existingSoldImeis.has(im))) return false;
       const sItemRaw = String((s.items && s.items[0] && s.items[0].name) || "");
       const sName = shNormText(sItemRaw);
       const sIso = shDateToIso(s.txDate);
       return Boolean(sName && sName === shNormText(mobileName) && (!buyIso || !sIso || sIso >= buyIso));
     });
+    if (matchedSale) usedSaleTxIds.add(matchedSale.id);
 
     recovered.push({
       id: recId,
@@ -4968,12 +5044,25 @@ function getSecondHandPhones() {
 
   let combined = [];
   if (fb && fb.user && Array.isArray(fb.secondHandPhones)) {
+    const cloudIds = new Set();
     combined = fb.secondHandPhones
       .filter((it) => !String(it?.id || "").startsWith("demo_sh_") && !deleted.has(String(it?.id || "")))
       .map((c) => {
-        const loc = localById.get(String(c.id));
+        const cid = String(c.id);
+        cloudIds.add(cid);
+        const loc = localById.get(cid);
+        // If local copy with the EXACT same ID was marked SOLD while cloud is still IN_STOCK (offline/failed write), show SOLD so it gets re-synced
+        const localNewerSale = loc && loc.status === "SOLD" && c.status !== "SOLD";
         return {
           ...c,
+          ...(localNewerSale ? {
+            status: "SOLD",
+            buyerName: loc.buyerName || c.buyerName || "",
+            buyerMobile: loc.buyerMobile || c.buyerMobile || "",
+            buyerGovtIdNo: loc.buyerGovtIdNo || c.buyerGovtIdNo || "",
+            sellPrice: Number(loc.sellPrice || 0) || Number(c.sellPrice || 0),
+            soldDate: loc.soldDate || c.soldDate || ""
+          } : {}),
           imei2: c.imei2 || loc?.imei2 || "",
           sellerDocs: loc?.sellerDocs || c.sellerDocs || { govtId: [], sign: [], bill: [], face: [], form: [] },
           buyerDocs: loc?.buyerDocs || c.buyerDocs || { govtId: [], sign: [], bill: [], face: [], form: [] },
@@ -4983,6 +5072,8 @@ function getSecondHandPhones() {
         };
       });
     localList.forEach((loc) => {
+      const lid = String(loc?.id || "");
+      if (!lid || cloudIds.has(lid)) return;
       if (!combined.some((c) => shPhoneMatchesKey(c, loc))) {
         combined.push(loc);
       }
@@ -4994,18 +5085,18 @@ function getSecondHandPhones() {
   const allTxs = (typeof window.mcGetAllTransactionsForRecovery === "function"
     ? window.mcGetAllTransactionsForRecovery()
     : (fb && Array.isArray(fb.transactions) ? fb.transactions : [])) || [];
-  const recovered = extractSecondHandRecordsFromTransactions(allTxs);
+  const recovered = extractSecondHandRecordsFromTransactions(allTxs, combined);
   recovered.forEach((rec) => {
     const matchIdx = combined.findIndex((existing) => shPhoneMatchesKey(existing, rec));
     if (matchIdx === -1) {
       const loc = localById.get(String(rec.id));
       combined.push(loc ? mergeSecondHandRecords(loc, rec) : rec);
-    } else {
+    } else if (shIsRecoveredId(combined[matchIdx].id)) {
       combined[matchIdx] = mergeSecondHandRecords(combined[matchIdx], rec);
     }
   });
 
-  // Guarantee zero duplicates (same IMEI 1/2, same seller + model, or same seller mobile)
+  // Only deduplicate exact same ID, exact same IMEI, or phantom sh_tx_ records
   combined = dedupeSecondHandList(combined);
 
   combined.sort((a, b) => {
@@ -5246,7 +5337,7 @@ window.mcSave2ndHandPhoto = async function (id, field, inputEl) {
     it[field] = compressed;
   }
   list[idx] = it;
-  saveSecondHandPhones(list);
+  saveSecondHandPhones(list, it);
   renderSecondHandWorkspace();
   enforceTop5RowsLimit();
 };
@@ -5393,7 +5484,7 @@ window.mcOpen2ndHandDocsModal = function (id, party = "seller", docKey = "govtId
         const norm = normalizeSecondHandItem(fresh[fIdx]);
         norm[idNoField] = val;
         fresh[fIdx] = norm;
-        saveSecondHandPhones(fresh);
+        saveSecondHandPhones(fresh, norm);
         renderSecondHandWorkspace();
         window.mcOpen2ndHandDocsModal(id, party, docKey);
       }
@@ -5440,7 +5531,7 @@ window.mcOpen2ndHandDocsModal = function (id, party = "seller", docKey = "govtId
         norm[isSeller ? "sellerDocs" : "buyerDocs"].sign.push(sigData);
         if (!isSeller) norm.buyerSign = sigData;
         fresh[fIdx] = norm;
-        saveSecondHandPhones(fresh);
+        saveSecondHandPhones(fresh, norm);
         renderSecondHandWorkspace();
         if (typeof removeSignListener === "function") removeSignListener();
         window.mcOpen2ndHandDocsModal(id, party, "sign");
@@ -5464,7 +5555,7 @@ window.mcOpen2ndHandDocsModal = function (id, party = "seller", docKey = "govtId
       if (!isSeller && docKey === "bill") norm.billPhoto = added[added.length - 1];
       if (!isSeller && docKey === "face") norm.facePhoto = added[added.length - 1];
       fresh[fIdx] = norm;
-      saveSecondHandPhones(fresh);
+      saveSecondHandPhones(fresh, norm);
       renderSecondHandWorkspace();
       window.mcOpen2ndHandDocsModal(id, party, docKey);
     }
@@ -5509,7 +5600,7 @@ window.mcDelete2ndHandDocPhoto = function (id, party, docKey, photoIdx) {
   if (party === "buyer" && docKey === "face") norm.facePhoto = arr[arr.length - 1] || "";
   if (party === "buyer" && docKey === "sign") norm.buyerSign = arr[arr.length - 1] || "";
   fresh[fIdx] = norm;
-  saveSecondHandPhones(fresh);
+  saveSecondHandPhones(fresh, norm);
   renderSecondHandWorkspace();
   window.mcOpen2ndHandDocsModal(id, party, docKey);
 };
@@ -5771,23 +5862,10 @@ function renderSecondHandWorkspace() {
         if (mcShDateFilterMode === "all" && !boughtMatch && !soldMatch) return false;
       }
       if (!q) return true;
-      const qDigits = q.replace(/\D/g, "");
-      const sMob = String(it.sellerMobile || "").replace(/\D/g, "");
-      const bMob = String(it.buyerMobile || "").replace(/\D/g, "");
-      return (
-        (it.imei || "").toLowerCase().includes(q) ||
-        (it.imei2 || "").toLowerCase().includes(q) ||
-        (it.sellerName || "").toLowerCase().includes(q) ||
-        (it.buyerName || "").toLowerCase().includes(q) ||
-        (qDigits.length >= 3 && (sMob.includes(qDigits) || bMob.includes(qDigits))) ||
-        (it.sellerMobile || "").toLowerCase().includes(q) ||
-        (it.buyerMobile || "").toLowerCase().includes(q) ||
-        (it.sellerGovtIdNo || "").toLowerCase().includes(q) ||
-        (it.buyerGovtIdNo || "").toLowerCase().includes(q) ||
-        (it.mobileName || "").toLowerCase().includes(q) ||
-        (it.date || "").toLowerCase().includes(q) ||
-        (it.soldDate || "").toLowerCase().includes(q)
-      );
+      const hay = `${it.imei || ""} ${it.imei2 || ""} ${it.sellerName || ""} ${it.buyerName || ""} ${it.sellerMobile || ""} ${it.buyerMobile || ""} ${it.sellerGovtIdNo || ""} ${it.buyerGovtIdNo || ""} ${it.mobileName || ""} ${it.date || ""} ${it.soldDate || ""}`;
+      return typeof window.mcSearchMatchesQuery === "function"
+        ? window.mcSearchMatchesQuery(hay, query)
+        : hay.toLowerCase().includes(q);
     });
     const subEl = document.getElementById("mc-sh-count-sub");
     if (subEl) {
@@ -5857,71 +5935,89 @@ function renderSecondHandWorkspace() {
   document.getElementById("mc-sh-search").addEventListener("input", (e) => paintRows(e.target.value));
   document.getElementById("mc-sh-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const list = getSecondHandPhones();
-    const newId = "sh_" + Date.now();
-    const sellerName = (document.getElementById("sh-seller-name")?.value || "").trim() || "Walk-in Seller";
-    const sellerMobile = (document.getElementById("sh-seller-mobile")?.value || "").replace(/\D/g, "").slice(0, 10);
-    const mobileName = document.getElementById("sh-mobile-name").value.trim();
-    const imeiVal = document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15);
-    const imei2Val = (document.getElementById("sh-imei-2")?.value || "").replace(/\D/g, "").slice(0, 15);
-    const buyPrice = Number(document.getElementById("sh-buy-price").value || 0);
-    const buyDateVal = document.getElementById("sh-buy-date")?.value || todayIso;
-    const newRecord = {
-      id: newId, status: "IN_STOCK", date: shIsoToDisplay(buyDateVal),
-      sellerName,
-      sellerMobile,
-      sellerGovtIdNo: (document.getElementById("sh-seller-govt-id")?.value || "").trim(),
-      sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
-      mobileName,
-      imei: imeiVal,
-      imei2: imei2Val && imei2Val !== imeiVal ? imei2Val : "",
-      price: buyPrice,
-      buyerName: "", buyerMobile: "", buyerGovtIdNo: "",
-      buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
-      sellPrice: 0, soldDate: "", billPhoto: "", facePhoto: "", buyerSign: ""
-    };
+    const formEl = e.currentTarget;
+    const submitBtn = formEl.querySelector('button[type="submit"]');
+    if (formEl.dataset.mcSaving === "1") return;
+    formEl.dataset.mcSaving = "1";
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Saving..."; }
 
-    // Block duplicate seller/phone or duplicate IMEI
-    const dupRecord = list.find((ex) => shPhoneMatchesKey(ex, newRecord));
-    if (dupRecord) {
-      const okEdit = typeof window.mcConfirmAction === "function"
-        ? await window.mcConfirmAction(
-            `This phone/seller (${dupRecord.sellerName} · ${dupRecord.mobileName}) is already in 2nd Hand!\n\nOpen the existing record to edit instead of adding a duplicate?`,
-            "Yes, Edit",
-            { title: "Already Exists", cancelLabel: "Cancel", tone: "primary" }
-          )
-        : confirm(`This phone/seller (${dupRecord.sellerName} · ${dupRecord.mobileName}) already exists. Edit it instead?`);
-      if (okEdit && typeof window.mcEditSecondHandRecord === "function") {
-        mcShFormOpen = false;
-        window.mcEditSecondHandRecord(dupRecord.id);
-      } else {
-        window.mcShowToast?.("Duplicate blocked — same seller/phone or IMEI already exists.", true);
-      }
-      return;
-    }
+    try {
+      const list = getSecondHandPhones();
+      const newId = `sh_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      const sellerName = (document.getElementById("sh-seller-name")?.value || "").trim() || "Walk-in Seller";
+      const sellerMobile = (document.getElementById("sh-seller-mobile")?.value || "").replace(/\D/g, "").slice(0, 10);
+      const mobileName = document.getElementById("sh-mobile-name").value.trim();
+      const imeiVal = document.getElementById("sh-imei").value.replace(/\D/g, "").slice(0, 15);
+      const imei2Val = (document.getElementById("sh-imei-2")?.value || "").replace(/\D/g, "").slice(0, 15);
+      const buyPrice = Number(document.getElementById("sh-buy-price").value || 0);
+      const buyDateVal = document.getElementById("sh-buy-date")?.value || todayIso;
+      const newRecord = {
+        id: newId, status: "IN_STOCK", date: shIsoToDisplay(buyDateVal),
+        sellerName,
+        sellerMobile,
+        sellerGovtIdNo: (document.getElementById("sh-seller-govt-id")?.value || "").trim(),
+        sellerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+        mobileName,
+        imei: imeiVal,
+        imei2: imei2Val && imei2Val !== imeiVal ? imei2Val : "",
+        price: buyPrice,
+        buyerName: "", buyerMobile: "", buyerGovtIdNo: "",
+        buyerDocs: { govtId: [], sign: [], bill: [], face: [], form: [] },
+        sellPrice: 0, soldDate: "", billPhoto: "", facePhoto: "", buyerSign: ""
+      };
 
-    list.unshift(newRecord);
-    saveSecondHandPhones(list, newRecord);
-    if (typeof window.mcAutoCreateBillFromExternal === "function") {
-      try {
-        const imeiNote = [imeiVal ? `IMEI: ${imeiVal}` : "", newRecord.imei2 ? `IMEI2: ${newRecord.imei2}` : ""].filter(Boolean).join(" · ");
-        const savedTx = await window.mcAutoCreateBillFromExternal({
-          type: "purchase",
-          partyName: sellerName,
-          partyPhone: sellerMobile,
-          items: [{ name: `${mobileName} (2nd Hand)`, qty: 1, rate: buyPrice }],
-          totalAmount: buyPrice,
-          paymentMethod: "Cash",
-          txDate: shIsoToDisplay(buyDateVal),
-          notes: `2nd Hand Phone Purchase${imeiNote ? ` · ${imeiNote}` : ""}`
-        });
-        if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
-          window.mcShowToast(`Saved & Purchase Bill ${savedTx.billNumber} (${savedTx.txDate}) created`);
+      // Only block when the EXACT SAME physical IMEI (12+ digits) already exists — allow buying multiple units of the same model!
+      const newImeis = shCleanImeiList(newRecord);
+      const dupRecord = newImeis.length
+        ? list.find((ex) => {
+            const exImeis = shCleanImeiList(ex);
+            return exImeis.length && exImeis.some((im) => newImeis.includes(im));
+          })
+        : null;
+      if (dupRecord) {
+        const okEdit = typeof window.mcConfirmAction === "function"
+          ? await window.mcConfirmAction(
+              `This exact IMEI (${dupRecord.imei}${dupRecord.imei2 ? " / " + dupRecord.imei2 : ""}) is already in 2nd Hand (${dupRecord.mobileName})!\n\nOpen the existing record to edit instead of adding a duplicate?`,
+              "Yes, Edit",
+              { title: "Duplicate IMEI", cancelLabel: "Cancel", tone: "primary" }
+            )
+          : confirm(`This IMEI already exists (${dupRecord.mobileName}). Edit it instead?`);
+        if (okEdit && typeof window.mcEditSecondHandRecord === "function") {
+          mcShFormOpen = false;
+          window.mcEditSecondHandRecord(dupRecord.id);
+        } else {
+          window.mcShowToast?.("Duplicate IMEI blocked.", true);
         }
-      } catch {}
+        return;
+      }
+
+      list.unshift(newRecord);
+      saveSecondHandPhones(list, newRecord);
+      if (typeof window.mcAutoCreateBillFromExternal === "function") {
+        try {
+          const imeiNote = [imeiVal ? `IMEI: ${imeiVal}` : "", newRecord.imei2 ? `IMEI2: ${newRecord.imei2}` : ""].filter(Boolean).join(" · ");
+          const savedTx = await window.mcAutoCreateBillFromExternal({
+            type: "purchase",
+            partyName: sellerName,
+            partyPhone: sellerMobile,
+            items: [{ name: `${mobileName} (2nd Hand)`, qty: 1, rate: buyPrice }],
+            totalAmount: buyPrice,
+            paymentMethod: "Cash",
+            txDate: shIsoToDisplay(buyDateVal),
+            notes: `2nd Hand Phone Purchase${imeiNote ? ` · ${imeiNote}` : ""} [REF:${newId}]`
+          });
+          if (savedTx?.id) setShTxLink(savedTx.id, newId);
+          if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
+            window.mcShowToast(`Saved & Purchase Bill ${savedTx.billNumber} (${savedTx.txDate}) created`);
+          }
+        } catch {}
+      }
+      mcShFormOpen = false;
+      renderSecondHandWorkspace();
+    } finally {
+      formEl.dataset.mcSaving = "0";
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "➕ Save Purchased Phone"; }
     }
-    mcShFormOpen = false;
-    renderSecondHandWorkspace();
   });
 }
 
@@ -5934,14 +6030,17 @@ window.mcShVoiceFillForm = function () {
     return;
   }
   const rec = new SpeechRec();
-  rec.lang = localStorage.getItem("mc_voice_lang_v1") || "en-IN";
+  rec.lang = localStorage.getItem("mc_voice_lang_v1") || "hi-IN";
   rec.interimResults = false;
-  rec.maxAlternatives = 1;
+  rec.maxAlternatives = 3;
   if (typeof window.mcShowToast === "function") {
-    window.mcShowToast("🎤 Speak e.g. \"Samsung A54 IMEI 358914092837461 price 16500\"");
+    window.mcShowToast("🎤 Speak Hindi or English: e.g. \"Samsung A54 price 16500\"");
   }
   rec.onresult = (event) => {
-    const raw = String(event.results?.[0]?.[0]?.transcript || "").trim();
+    const rawSpoken = String(event.results?.[0]?.[0]?.transcript || "").trim();
+    const raw = typeof window.mcNormalizeVoiceText === "function"
+      ? window.mcNormalizeVoiceText(rawSpoken, { forSearch: false })
+      : rawSpoken;
     if (!raw) return;
     let remaining = raw;
     const imeiFound = shExtractBestImei15(raw);
@@ -6708,79 +6807,99 @@ window.mcOpen2ndHandSellModal = function (id) {
   });
   updateKistPreviewBox();
 
-  document.getElementById("ms-confirm-sell-btn").onclick = async () => {
+  const confirmSellBtn = document.getElementById("ms-confirm-sell-btn");
+  confirmSellBtn.onclick = async () => {
+    if (confirmSellBtn.dataset.mcSaving === "1") return;
     const buyerName = document.getElementById("ms-buyer-name").value.trim();
     if (!buyerName) {
       if (typeof window.mcShowToast === "function") window.mcShowToast("Please enter Buyer Name.", true);
       return;
     }
-    const buyerMobile = document.getElementById("ms-buyer-mobile").value.replace(/\D/g, "").slice(0, 10);
-    const sellDateVal = document.getElementById("ms-sell-date")?.value || shTodayIso();
-    const k = calcKist();
-    const useKist = payMode === "kist" && isAdminUser;
-    const finalSellPrice = useKist ? k.totalPayable : k.cashPrice;
-    const startMonth = document.getElementById("ms-start-month")?.value || null;
+    confirmSellBtn.dataset.mcSaving = "1";
+    confirmSellBtn.disabled = true;
+    const origBtnText = confirmSellBtn.textContent;
+    confirmSellBtn.textContent = "Saving...";
 
-    const idx = list.findIndex((x) => x.id === id);
-    if (idx !== -1) {
-      const norm = normalizeSecondHandItem(list[idx]);
-      norm.status = "SOLD";
-      norm.buyerName = buyerName;
-      norm.buyerMobile = buyerMobile;
-      norm.buyerGovtIdNo = (document.getElementById("ms-buyer-govt-id")?.value || "").trim();
-      norm.sellPrice = finalSellPrice;
-      norm.soldDate = shIsoToDisplay(sellDateVal);
-      list[idx] = norm;
-      saveSecondHandPhones(list, norm);
-    }
+    try {
+      const buyerMobile = document.getElementById("ms-buyer-mobile").value.replace(/\D/g, "").slice(0, 10);
+      const sellDateVal = document.getElementById("ms-sell-date")?.value || shTodayIso();
+      const k = calcKist();
+      const useKist = payMode === "kist" && isAdminUser;
+      const finalSellPrice = useKist ? k.totalPayable : k.cashPrice;
+      const startMonth = document.getElementById("ms-start-month")?.value || null;
 
-    if (useKist && typeof window.mcCreateMobileKhataFrom2ndHand === "function") {
-      try {
-        await window.mcCreateMobileKhataFrom2ndHand({
-          customerName: buyerName,
-          customerPhone: buyerMobile,
-          itemName: `${item.mobileName} (2nd Hand)`,
-          imei: [item.imei, item.imei2].filter(Boolean).join(" / "),
-          cashPrice: k.cashPrice,
-          downPayment: k.downPayment,
-          interestRate: k.interestRate,
-          totalKists: k.totalKists,
-          startMonth
-        });
-      } catch {}
-    }
+      // Re-read fresh list and update ONLY this exact unit by ID
+      const freshList = getSecondHandPhones();
+      const idx = freshList.findIndex((x) => String(x.id) === String(id));
+      let savedNorm = null;
+      if (idx !== -1) {
+        const norm = normalizeSecondHandItem(freshList[idx]);
+        norm.id = String(id);
+        norm.status = "SOLD";
+        norm.buyerName = buyerName;
+        norm.buyerMobile = buyerMobile;
+        norm.buyerGovtIdNo = (document.getElementById("ms-buyer-govt-id")?.value || "").trim();
+        norm.sellPrice = finalSellPrice;
+        norm.soldDate = shIsoToDisplay(sellDateVal);
+        freshList[idx] = norm;
+        savedNorm = norm;
+        saveSecondHandPhones(freshList, norm);
+      }
 
-    if (typeof window.mcAutoCreateBillFromExternal === "function") {
-      try {
-        const noteParts = [
-          "2nd Hand Phone Sale",
-          item.imei ? `IMEI: ${item.imei}` : "",
-          useKist
-            ? (k.remainingKist > 0 ? `Down: ₹${k.downPayment} · Kist Due: ₹${k.remainingKist} (${k.totalKists} mo)` : "Paid Full")
-            : ""
-        ].filter(Boolean);
-        const savedTx = await window.mcAutoCreateBillFromExternal({
-          type: "sale",
-          partyName: buyerName,
-          partyPhone: buyerMobile,
-          items: [{ name: `${item.mobileName} (2nd Hand)`, qty: 1, rate: finalSellPrice }],
-          totalAmount: finalSellPrice,
-          paymentMethod: useKist && k.remainingKist > 0 ? "Kist / Khata" : "Cash",
-          txDate: shIsoToDisplay(sellDateVal),
-          notes: noteParts.join(" · ")
-        });
-        if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
-          window.mcShowToast(
+      if (useKist && typeof window.mcCreateMobileKhataFrom2ndHand === "function") {
+        try {
+          await window.mcCreateMobileKhataFrom2ndHand({
+            customerName: buyerName,
+            customerPhone: buyerMobile,
+            itemName: `${item.mobileName} (2nd Hand)`,
+            imei: [item.imei, item.imei2].filter(Boolean).join(" / "),
+            cashPrice: k.cashPrice,
+            downPayment: k.downPayment,
+            interestRate: k.interestRate,
+            totalKists: k.totalKists,
+            startMonth
+          });
+        } catch {}
+      }
+
+      if (typeof window.mcAutoCreateBillFromExternal === "function") {
+        try {
+          const noteParts = [
+            "2nd Hand Phone Sale",
+            item.imei ? `IMEI: ${item.imei}` : "",
+            item.imei2 ? `IMEI2: ${item.imei2}` : "",
             useKist
-              ? `Sold on Kist! Khata saved & Bill ${savedTx.billNumber} created`
-              : `Sold & Bill ${savedTx.billNumber} (${savedTx.txDate}) created`
-          );
-        }
-      } catch {}
+              ? (k.remainingKist > 0 ? `Down: ₹${k.downPayment} · Kist Due: ₹${k.remainingKist} (${k.totalKists} mo)` : "Paid Full")
+              : ""
+          ].filter(Boolean);
+          const savedTx = await window.mcAutoCreateBillFromExternal({
+            type: "sale",
+            partyName: buyerName,
+            partyPhone: buyerMobile,
+            items: [{ name: `${item.mobileName} (2nd Hand)`, qty: 1, rate: finalSellPrice }],
+            totalAmount: finalSellPrice,
+            paymentMethod: useKist && k.remainingKist > 0 ? "Kist / Khata" : "Cash",
+            txDate: shIsoToDisplay(sellDateVal),
+            notes: `${noteParts.join(" · ")} [REF:${id}]`
+          });
+          if (savedTx?.id) setShTxLink(savedTx.id, id);
+          if (savedTx?.billNumber && typeof window.mcShowToast === "function") {
+            window.mcShowToast(
+              useKist
+                ? `Sold on Kist! Khata saved & Bill ${savedTx.billNumber} created`
+                : `Sold & Bill ${savedTx.billNumber} (${savedTx.txDate}) created`
+            );
+          }
+        } catch {}
+      }
+      modal.remove();
+      renderSecondHandWorkspace();
+      if (savedNorm) window.mcOpen2ndHandDocsModal(id, "buyer", "govtId");
+    } finally {
+      confirmSellBtn.dataset.mcSaving = "0";
+      confirmSellBtn.disabled = false;
+      confirmSellBtn.textContent = origBtnText;
     }
-    modal.remove();
-    renderSecondHandWorkspace();
-    window.mcOpen2ndHandDocsModal(id, "buyer", "govtId");
   };
 };
 
@@ -7333,7 +7452,7 @@ window.mcOpen2ndHandBuyerForm = function (id, party = "buyer") {
       }
       targetDocs.form.push(pngUrl);
       fresh[fIdx] = norm;
-      saveSecondHandPhones(fresh);
+      saveSecondHandPhones(fresh, norm);
       renderSecondHandWorkspace();
     }
 
@@ -7527,24 +7646,28 @@ function initApp() {
           renderFolderFinderWorkspace();
         }
       }
-      // 2) Auto-migrate local-only & recover missing 2nd hand phones from bills ONCE per ID (never loop!)
+      // 2) Auto-sync local-only & unsynced SOLD updates to Firestore ONCE per ID (never drop distinct units!)
       const shArr = Array.isArray(fbState.secondHandPhones) ? fbState.secondHandPhones : [];
       if (fbState.roleResolved && (fbState.isAdmin || fbState.isRegisteredWorker) && typeof window.mcFirebase.saveSecondHandPhone === "function") {
         if (!window._mcShAutoMigratedIds) window._mcShAutoMigratedIds = new Set();
         const deletedSet = getShDeletedIds();
         const txLinks = getShTxLinks();
+        const cloudById = new Map(shArr.map((c) => [String(c?.id || ""), c]));
         const toPush = [];
-        // Local-only non-demo phones (e.g. Father's phone before sync update)
+        // Local-only non-demo phones + local SOLD phones still marked IN_STOCK in cloud
         getLocalSecondHandRaw().forEach((loc) => {
           const lid = String(loc?.id || "");
           if (!lid || lid.startsWith("demo_sh_") || deletedSet.has(lid) || window._mcShAutoMigratedIds.has(lid)) return;
-          if (!shArr.some((c) => shPhoneMatchesKey(c, loc))) {
+          const cloudDoc = cloudById.get(lid);
+          if (!cloudDoc) {
             toPush.push(loc);
+          } else if (loc.status === "SOLD" && cloudDoc.status !== "SOLD") {
+            toPush.push({ ...cloudDoc, ...loc, id: lid, status: "SOLD" });
           }
         });
-        // Missing phones present in 2nd Hand Purchase Bills in Firestore
+        // Truly orphaned legacy 2nd Hand Purchase Bills in Firestore (skip anything already linked/existing)
         const txList = Array.isArray(fbState.transactions) ? fbState.transactions : [];
-        extractSecondHandRecordsFromTransactions(txList).forEach((rec) => {
+        extractSecondHandRecordsFromTransactions(txList, [...shArr, ...toPush]).forEach((rec) => {
           const rid = String(rec?.id || "");
           const rtx = String(rec?._recoveredFromTxId || "");
           if (!rid || deletedSet.has(rid) || window._mcShAutoMigratedIds.has(rid)) return;
@@ -7559,50 +7682,40 @@ function initApp() {
             toPush.forEach((p) => {
               void window.mcFirebase.saveSecondHandPhone(p).catch(() => {});
             });
-          }, 500);
+          }, 400);
         }
       }
 
-      // 2b) One-time Admin-only cloud duplicate cleanup so existing duplicate 2nd Hand docs are purged
+      // 2b) Safe Admin-only cleanup: ONLY remove phantom sh_tx_* duplicate docs matching an existing real record
       if (fbState.roleResolved && fbState.isAdmin && !window._mcShDeduped && shArr.length > 1 && typeof window.mcFirebase.deleteSecondHandPhone === "function") {
         window._mcShDeduped = true;
-        const keepers = [];
+        const realDocs = shArr.filter((d) => !shIsRecoveredId(d.id));
         const dupIdsToDelete = [];
-        const sortedForKeep = [...shArr].sort((a, b) => {
-          const aRec = String(a.id || "").startsWith("sh_tx_") ? 1 : 0;
-          const bRec = String(b.id || "").startsWith("sh_tx_") ? 1 : 0;
-          if (aRec !== bRec) return aRec - bRec;
-          const aRich = (a.imei ? 2 : 0) + (a.imei2 ? 1 : 0) + (a.sellerMobile ? 1 : 0) + (a.status === "SOLD" ? 2 : 0);
-          const bRich = (b.imei ? 2 : 0) + (b.imei2 ? 1 : 0) + (b.sellerMobile ? 1 : 0) + (b.status === "SOLD" ? 2 : 0);
-          return bRich - aRich;
-        });
-        sortedForKeep.forEach((docItem) => {
-          const matchIdx = keepers.findIndex((k) => shPhoneMatchesKey(k, docItem));
-          if (matchIdx === -1) {
-            keepers.push(docItem);
-          } else {
-            keepers[matchIdx] = mergeSecondHandRecords(keepers[matchIdx], docItem);
-            if (docItem.id && docItem.id !== keepers[matchIdx].id) {
-              dupIdsToDelete.push(docItem.id);
-            }
+        shArr.forEach((docItem) => {
+          if (!shIsRecoveredId(docItem.id)) return;
+          const realKeeper = realDocs.find((r) => shPhoneMatchesKey(r, docItem));
+          if (realKeeper && docItem.id) {
+            dupIdsToDelete.push(docItem.id);
           }
         });
         if (dupIdsToDelete.length > 0) {
           setTimeout(() => {
             dupIdsToDelete.forEach((did) => {
-              addShDeletedId(did);
+              markShDeletedId(did);
               void window.mcFirebase.deleteSecondHandPhone(did).catch(() => {});
             });
           }, 900);
         }
       }
 
-      // 3) Live update 2nd Hand Phones view when another phone adds/sells/deletes or bills load
+      // 3) Live update 2nd Hand Phones view immediately when another phone adds/edits/sells/deletes
       const tx2ndSig = (Array.isArray(fbState.transactions) ? fbState.transactions : [])
         .filter((t) => /2nd\s*hand/i.test(String(t?.notes || "")) || /2nd\s*hand/i.test(String(t?.items?.[0]?.name || "")))
-        .map((t) => `${t.id}:${t.txDate}`)
+        .map((t) => `${t.id}:${t.txDate}:${t.totalAmount}`)
         .join(",");
-      const shSig = shArr.map((p) => `${p.id}:${p.status}:${p.date}:${p.imei}:${p.imei2 || ""}:${p.sellPrice}:${p.soldDate}:${p.mobileName}:${p.price}`).join("|") + "||" + tx2ndSig;
+      const shSig = shArr
+        .map((p) => `${p.id}:${p.status}:${p.date}:${p.imei}:${p.imei2 || ""}:${p.sellPrice}:${p.soldDate}:${p.mobileName}:${p.price}:${p.sellerName || ""}:${p.buyerName || ""}`)
+        .join("|") + "||" + tx2ndSig;
       if (shSig !== lastShSig) {
         lastShSig = shSig;
         const shView = document.getElementById("mc-secondhand-view");

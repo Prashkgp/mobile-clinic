@@ -25,7 +25,9 @@
 
   let lastBackPressAt = 0;
   let guardInstalled = false;
-  let activeSection = localStorage.getItem(MC_SECTION_KEY) || "hub"; // "hub" | "mobile" | "parts" | "folders" | "khata_center"
+  let activeSection = sessionStorage.getItem("mc_role_landed")
+    ? (localStorage.getItem(MC_SECTION_KEY) || "hub")
+    : "hub"; // "hub" | "mobile" | "parts" | "folders" | "khata_center"
   const navBackStack = []; // [{ section, dockId }]
 
   function esc(val) {
@@ -748,7 +750,6 @@
     }
 
     const meta = SECTION_META[activeSection] || { title: "Mobile Clinic", sub: "" };
-    const salerSec = ["mobile", "parts", "folders"].includes(activeSection) ? activeSection : "mobile";
     bar.classList.remove("hidden");
     const earningsTab = ["mobile", "parts", "folders", "repairing"].includes(activeSection) ? activeSection : "all";
     bar.innerHTML = `
@@ -761,26 +762,14 @@
         ${meta.sub ? `<div class="mc-sec-sub">${esc(meta.sub)}</div>` : ""}
       </div>
       <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
-        <button type="button" class="mc-sec-icon-btn" id="mc-sec-earnings-btn" title="Daily Earnings" aria-label="Daily Earnings">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/></svg>
-        </button>
-        <button type="button" class="mc-sec-icon-btn" id="mc-sec-salers-btn" title="Manage Salers" aria-label="Manage Salers">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        </button>
-        <button type="button" class="mc-sec-icon-btn mc-sec-accent" id="mc-sec-daily-pdf-btn" title="Daily Party PDF" aria-label="Daily Party PDF">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-        </button>
-        <button type="button" class="mc-sec-icon-btn mc-sec-danger" id="mc-sec-logout-btn" title="Lock with PIN or Fingerprint" aria-label="Lock app">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <button type="button" class="mc-sec-icon-btn mc-sec-accent" id="mc-sec-earnings-btn" title="Daily Earnings" aria-label="Daily Earnings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         </button>
       </div>
     `;
 
     document.getElementById("mc-sec-back-hub").onclick = () => openSectionsHub(true);
     document.getElementById("mc-sec-earnings-btn").onclick = () => window.mcOpenDailyEarningsModal?.(earningsTab);
-    document.getElementById("mc-sec-salers-btn").onclick = () => window.mcOpenSalersManager(salerSec);
-    document.getElementById("mc-sec-daily-pdf-btn").onclick = () => window.mcOpenDailyPartyPdfModal(activeSection);
-    document.getElementById("mc-sec-logout-btn").onclick = () => lockWithPin();
   }
 
   function getHubCounts() {
@@ -1090,10 +1079,8 @@
       <div class="mc-sec-title-wrap">
         <div class="mc-sec-title">${esc(title)}</div>
       </div>
-      <button type="button" class="mc-sec-logout-btn" id="mc-sec-logout-btn">Lock</button>
     `;
     document.getElementById("mc-sec-back-hub").onclick = () => openSectionsHub(true);
-    document.getElementById("mc-sec-logout-btn").onclick = () => lockWithPin();
   }
 
   function hideAllWorkspaceViews() {
@@ -1121,6 +1108,7 @@
     activeSection = "hub";
     activeSectionDockId = "";
     localStorage.setItem(MC_SECTION_KEY, "hub");
+    sessionStorage.setItem("mc_active_workspace_tab", "hub");
     window.mcActiveStockSectionScope = "all";
     document.body.classList.add("mc-hub-open");
     hideAllWorkspaceViews();
@@ -2674,17 +2662,9 @@
     installBackButtonGuard();
     installNativeTouchGuard();
 
-    const fb = window.mcFirebase?.getState?.();
-    if (fb && fb.user && fb.roleResolved) {
-      if (isAdmin() && sessionStorage.getItem("mc_active_workspace_tab") === "admin") {
-        activeSection = "admin_only";
-        renderSectionBarForCustom("Admin Setup");
-        renderSectionDock();
-        return;
-      }
-    }
-
-    if (activeSection === "hub" || !SECTION_META[activeSection]) {
+    // Always open Sections Hub first on fresh app launch (never auto-open Admin Console)
+    const curTab = sessionStorage.getItem("mc_active_workspace_tab");
+    if (!sessionStorage.getItem("mc_role_landed") || !curTab || curTab === "hub" || curTab === "admin" || activeSection === "hub" || !SECTION_META[activeSection]) {
       openSectionsHub(false);
     } else {
       openSection(activeSection, false);

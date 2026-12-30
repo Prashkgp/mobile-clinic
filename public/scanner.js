@@ -931,19 +931,383 @@ window.mcGetSafeBarcodeDetector = getSafeBarcodeDetector;
 window.mcDecodeFileWithHtml5Qrcode = decodeFileWithHtml5Qrcode;
 
 // =========================================================
-// UNIVERSAL VOICE SEARCH (Web Speech API) + MIC & SCAN BAR
-// Works in Stock, Folder Finder, 2nd Hand, Khata/Kist, Bills, Restock
+// UNIVERSAL VOICE SEARCH (Web Speech API) + HINDI/HINGLISH -> ENGLISH
+// Understands Hindi & Hinglish everywhere (brands, models, 0-100 numbers,
+// names, IMEI digits) and strips trailing "folder"/"display"/"ka"/"dikhao"
 // =========================================================
 let activeVoiceRec = null;
-let mcVoiceLang = localStorage.getItem("mc_voice_lang_v1") || "en-IN";
+let mcVoiceLang = localStorage.getItem("mc_voice_lang_v1") || "hi-IN";
 
 const MC_MIC_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>`;
 const MC_SCAN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="8" y1="8" x2="8" y2="16"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="16" y1="8" x2="16" y2="16"/></svg>`;
 
-function cleanVoiceQuery(raw, digitsOnly = false) {
-  let s = String(raw || "").trim().replace(/[।.,!?]+$/g, "").trim();
-  if (digitsOnly) return s.replace(/\D/g, "");
-  return s;
+const MC_DEVANAGARI_DIGITS = { "०": "0", "१": "1", "२": "2", "३": "3", "४": "4", "५": "5", "६": "6", "७": "7", "८": "8", "९": "9" };
+
+// Multi-word & single-word Devanagari shop dictionary (longest phrases first)
+const MC_HI_PHRASE_MAP = [
+  ["सुपर एमोलेड", "Super AMOLED"], ["सुपर अमोलेड", "Super AMOLED"],
+  ["चार्जिंग पत्ता", "Charging Strip"], ["चार्जिंग जैक", "Charging Jack"],
+  ["वन प्लस", "OnePlus"], ["आई फोन", "iPhone"], ["आइ फोन", "iPhone"],
+  ["रियल मी", "Realme"], ["रीयल मी", "Realme"], ["इन सेल", "Incell"],
+  ["टी एफ टी", "TFT"], ["ओ जी", "OG"], ["जी एक्स", "GX"], ["डी डी", "DD"],
+  ["फाइव जी", "5G"], ["फोर जी", "4G"], ["पांच जी", "5G"], ["चार जी", "4G"],
+  ["5 जी", "5G"], ["4 जी", "4G"], ["सी ई", "CE"], ["सीई", "CE"], ["एफई", "FE"], ["एसई", "SE"], ["जीटी", "GT"], ["ए एम ओ एल ई डी", "AMOLED"],
+  ["डेढ़ सौ", "150"], ["डेढ सौ", "150"], ["ढाई सौ", "250"], ["सवा सौ", "125"],
+  ["पौने दो सौ", "175"], ["डबल ज़ीरो", "00"], ["डबल जीरो", "00"],
+  // Brands
+  ["ओप्पो", "Oppo"], ["ओपो", "Oppo"], ["अपो", "Oppo"], ["औप्पो", "Oppo"],
+  ["वीवो", "Vivo"], ["विवो", "Vivo"], ["बिबो", "Vivo"], ["बीवो", "Vivo"],
+  ["सैमसंग", "Samsung"], ["सैमसग", "Samsung"], ["समसंग", "Samsung"], ["सैम संग", "Samsung"],
+  ["रेडमी", "Redmi"], ["रेड्मी", "Redmi"], ["रेड मी", "Redmi"],
+  ["रियलमी", "Realme"], ["रीयलमी", "Realme"], ["रियलमे", "Realme"],
+  ["शाओमी", "Xiaomi"], ["श्याओमी", "Xiaomi"], ["शियोमी", "Xiaomi"], ["शाउमी", "Xiaomi"],
+  ["पोकोफोन", "Poco"], ["पोको", "Poco"], ["पॉको", "Poco"],
+  ["वनप्लस", "OnePlus"], ["वनपल्स", "OnePlus"],
+  ["आईफोन", "iPhone"], ["आइफोन", "iPhone"], ["ऐप्पल", "Apple"], ["एप्पल", "Apple"],
+  ["मोटोरोला", "Motorola"], ["मोटो", "Moto"],
+  ["इनफिनिक्स", "Infinix"], ["इनफ़िनिक्स", "Infinix"],
+  ["टेक्नो", "Tecno"], ["टेकनो", "Tecno"],
+  ["आईक्यूओओ", "iQOO"], ["आईक्यूओ", "iQOO"], ["आईक्यू", "iQOO"], ["आइकू", "iQOO"], ["आइक्यू", "iQOO"],
+  ["नोकिया", "Nokia"], ["नथिंग", "Nothing"], ["सीएमएफ", "CMF"],
+  ["गूगल", "Google"], ["पिक्सेल", "Pixel"], ["पिक्सल", "Pixel"],
+  ["लावा", "Lava"], ["माइक्रोमैक्स", "Micromax"], ["कार्बन", "Karbonn"],
+  ["ऑनर", "Honor"], ["होनर", "Honor"], ["हुवावे", "Huawei"], ["हुआवेई", "Huawei"],
+  ["लेनोवो", "Lenovo"], ["असूस", "Asus"], ["एसस", "Asus"], ["सोनी", "Sony"],
+  ["जियोनी", "Gionee"], ["जीओनी", "Gionee"], ["जियो", "Jio"], ["आईटेल", "Itel"], ["आइटेल", "Itel"],
+  ["पानासोनिक", "Panasonic"], ["पैनासोनिक", "Panasonic"], ["एयरटेल", "Airtel"],
+  ["एमआई", "Mi"], ["मी", "Mi"],
+  // Model qualifiers & qualities
+  ["नॉर्ड", "Nord"], ["नोर्ड", "Nord"], ["नार्ड", "Nord"],
+  ["नोट", "Note"], ["प्रो", "Pro"], ["मैक्स", "Max"], ["मेक्स", "Max"],
+  ["प्लस", "Plus"], ["लाइट", "Lite"], ["मिनी", "Mini"], ["अल्ट्रा", "Ultra"],
+  ["पावर", "Power"], ["प्राइम", "Prime"], ["प्ले", "Play"], ["कोर", "Core"],
+  ["एज", "Edge"], ["फ्यूजन", "Fusion"], ["नियो", "Neo"], ["गो", "Go"],
+  ["सीरीज", "Series"], ["सीरीज़", "Series"],
+  ["इनसेल", "Incell"], ["इंसेल", "Incell"], ["टीएफटी", "TFT"],
+  ["एमोलेड", "AMOLED"], ["अमोलेड", "AMOLED"], ["ओलेड", "OLED"],
+  ["ओरिजिनल", "OG"], ["ओरिजनल", "OG"], ["ओजी", "OG"],
+  ["डायमंड", "Diamond"], ["क्राउन", "Crown"], ["जीएक्स", "GX"], ["डीडी", "DD"],
+  // Parts / Folder words
+  ["फोल्डर्स", "folders"], ["फ़ोल्डर", "folder"], ["फोल्डर", "folder"],
+  ["डिस्प्ले", "display"], ["डिस्पले", "display"], ["स्क्रीन", "screen"],
+  ["कॉम्बो", "combo"], ["काम्बो", "combo"], ["एलसीडी", "LCD"],
+  ["बैटरी", "battery"], ["बैट्री", "battery"], ["चार्जर", "charger"],
+  ["केबल", "cable"], ["डाटा", "data"], ["पैनल", "panel"],
+  ["हेडफोन", "headphone"], ["हेडफ़ोन", "headphone"], ["ईयरफोन", "earphone"], ["इयरफोन", "earphone"],
+  ["नेकबैंड", "neckband"], ["टेंपर्ड", "tempered"], ["ग्लास", "glass"], ["कवर", "cover"],
+  ["स्पीकर", "speaker"], ["माइक", "mic"], ["कैमरा", "camera"], ["पत्ता", "strip"],
+  ["टच", "touch"], ["बैक", "back"], ["बॉक्स", "box"], ["नंबर", "number"],
+  ["आईएमईआई", "IMEI"], ["कीमत", "price"], ["रेट", "rate"], ["दाम", "price"],
+  ["क्वालिटी", "quality"], ["पीस", "pcs"], ["स्टॉक", "stock"],
+  ["काला", "Black"], ["ब्लैक", "Black"], ["सफेद", "White"], ["व्हाइट", "White"],
+  ["नीला", "Blue"], ["ब्लू", "Blue"], ["हरा", "Green"], ["ग्रीन", "Green"],
+  ["लाल", "Red"], ["रेड", "Red"], ["गोल्डन", "Gold"], ["गोल्ड", "Gold"],
+  ["सिल्वर", "Silver"], ["पर्पल", "Purple"], ["ग्रे", "Grey"], ["मोबाइल", "mobile"], ["फोन", "phone"],
+  // Search filler words (stripped when forSearch=true)
+  ["दिखाइए", "dikhao"], ["दिखाओ", "dikhao"], ["दिखाना", "dikhao"],
+  ["ढूंढो", "dhundo"], ["ढूढो", "dhundo"], ["खोजो", "khojo"],
+  ["निकालो", "nikalo"], ["बताओ", "batao"], ["चाहिए", "chahiye"],
+  ["देखना", "dekhna"], ["सर्च", "search"], ["चेक", "check"],
+  ["वाला", "wala"], ["वाली", "wali"], ["वाले", "wale"],
+  ["भैया", "bhaiya"], ["भाई", "bhai"], ["प्लीज", "please"], ["सर", "sir"],
+  ["का", "ka"], ["की", "ki"], ["के", "ke"], ["है", "hai"], ["क्या", "kya"], ["में", "me"]
+];
+
+// Complete Hindi numbers 0-100 in Devanagari
+const MC_HI_NUM_DEV = {
+  "जीरो": "0", "ज़ीरो": "0", "शून्य": "0", "सिफर": "0",
+  "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पांच": "5", "पाँच": "5",
+  "छह": "6", "छे": "6", "छः": "6", "सात": "7", "आठ": "8", "नौ": "9", "दस": "10",
+  "ग्यारह": "11", "बारह": "12", "तेरह": "13", "चौदह": "14", "पंद्रह": "15", "पन्द्रह": "15",
+  "सोलह": "16", "सत्रह": "17", "अठारह": "18", "उन्नीस": "19", "बीस": "20",
+  "इक्कीस": "21", "बाईस": "22", "तेईस": "23", "तेइस": "23", "चौबीस": "24", "पच्चीस": "25",
+  "छब्बीस": "26", "सत्ताईस": "27", "अट्ठाईस": "28", "अठाईस": "28", "उनतीस": "29", "उन्तीस": "29", "तीस": "30",
+  "इकतीस": "31", "इकत्तीस": "31", "बत्तीस": "32", "तैंतीस": "33", "तेंतीस": "33", "चौंतीस": "34", "पैंतीस": "35",
+  "छत्तीस": "36", "सैंतीस": "37", "अड़तीस": "38", "अरतीस": "38", "उनतालीस": "39", "उन्तालीस": "39", "चालीस": "40",
+  "इकतालीस": "41", "बयालीस": "42", "तैंतालीस": "43", "चवालीस": "44", "चौवालीस": "44", "पैंतालीस": "45",
+  "छियालीस": "46", "सैंतालीस": "47", "अड़तालीस": "48", "अरतालीस": "48", "उनचास": "49", "पचास": "50",
+  "इक्यावन": "51", "इक्कावन": "51", "बावन": "52", "तिरेपन": "53", "तिरपन": "53", "चौवन": "54", "पचपन": "55",
+  "छप्पन": "56", "सत्तावन": "57", "अट्ठावन": "58", "अठावन": "58", "उनसठ": "59", "साठ": "60",
+  "इकसठ": "61", "बासठ": "62", "तिरसठ": "63", "तिरेसठ": "63", "चौंसठ": "64", "चोसठ": "64", "पैंसठ": "65",
+  "छियासठ": "66", "सड़सठ": "67", "सरसठ": "67", "अड़सठ": "68", "अरसठ": "68", "उनहत्तर": "69", "सत्तर": "70",
+  "इकहत्तर": "71", "बहत्तर": "72", "तिहत्तर": "73", "चौहत्तर": "74", "पचहत्तर": "75",
+  "छिहत्तर": "76", "सतहत्तर": "77", "सत्तहत्तर": "77", "अठहत्तर": "78", "अठ्ठहत्तर": "78", "उनासी": "79", "अस्सी": "80",
+  "इक्यासी": "81", "बयासी": "82", "तिरासी": "83", "तेरासी": "83", "तीरासी": "83", "चौरासी": "84", "पचासी": "85",
+  "छियासी": "86", "सत्तासी": "87", "सतासी": "87", "अठासी": "88", "अट्ठासी": "88", "नवासी": "89", "नब्बे": "90",
+  "इक्यानवे": "91", "बानवे": "92", "तिरानवे": "93", "चौरानवे": "94", "पचानवे": "95",
+  "छियानवे": "96", "सत्तानवे": "97", "सतानवे": "97", "अट्ठानवे": "98", "अठानवे": "98", "निन्यानवे": "99", "सौ": "100",
+  "हज़ार": "1000", "हजार": "1000"
+};
+
+// Complete Hindi numbers 0-100 in Hinglish / romanized spellings (unambiguous ones)
+const MC_HI_NUM_ROMAN = {
+  zero: "0", shunya: "0", sifar: "0",
+  ek: "1", teen: "3", tin: "3", char: "4", chaar: "4", paanch: "5", panch: "5",
+  chhe: "6", che: "6", chhah: "6", cheh: "6", saat: "7", sat: "7", aath: "8", ath: "8", nau: "9", das: "10",
+  gyarah: "11", gyara: "11", barah: "12", baarah: "12", bara: "12", terah: "13", tera: "13",
+  chaudah: "14", chauda: "14", chodah: "14", pandrah: "15", pandra: "15",
+  solah: "16", sola: "16", satrah: "17", satra: "17", atharah: "18", athara: "18",
+  unnis: "19", unnees: "19", bees: "20", bis: "20",
+  ikkis: "21", ikkees: "21", bais: "22", baees: "22", teis: "23", teees: "23",
+  chaubis: "24", chobis: "24", pachchis: "25", pachis: "25", pacchis: "25",
+  chhabbis: "26", chabbis: "26", sattais: "27", sattaees: "27", atthais: "28", athais: "28",
+  untis: "29", untees: "29", unnatis: "29", tees: "30", tis: "30",
+  ikattis: "31", iktis: "31", battis: "32", battees: "32", taintis: "33", tentis: "33",
+  chauntis: "34", chautis: "34", chontis: "34", paintis: "35", pentis: "35",
+  chhattis: "36", chattis: "36", saintis: "37", sentis: "37", adtis: "38", artis: "38",
+  untalis: "39", untaalis: "39", chalis: "40", chaalis: "40",
+  iktalis: "41", iktaalis: "41", bayalis: "42", bayaalis: "42", taintalis: "43", tentalis: "43",
+  chawalis: "44", chauwalis: "44", paintalis: "45", pentalis: "45",
+  chhiyalis: "46", chiyalis: "46", saintalis: "47", sentalis: "47", adtalis: "48", artalis: "48",
+  unchas: "49", unchaas: "49", pachas: "50", pachaas: "50",
+  ikyawan: "51", ikkawan: "51", bawan: "52", baawan: "52", tirpan: "53", tirepan: "53",
+  chauwan: "54", chowan: "54", pachpan: "55", chhappan: "56", chappan: "56",
+  sattawan: "57", satawan: "57", atthawan: "58", athawan: "58", unsath: "59", sath: "60", saath: "60",
+  iksath: "61", basath: "62", baasath: "62", tirsath: "63", tiresath: "63",
+  chausath: "64", chonsath: "64", painsath: "65", pensath: "65",
+  chhiyasath: "66", chiyasath: "66", sarsath: "67", sadsath: "67", adsath: "68", arsath: "68",
+  unhattar: "69", unhatar: "69", sattar: "70", satar: "70",
+  ikhattar: "71", ikhatar: "71", bahattar: "72", bahatar: "72", tihattar: "73", tihatar: "73",
+  chauhattar: "74", chohattar: "74", pachhattar: "75", pachhatar: "75",
+  chhihattar: "76", chihattar: "76", satthattar: "77", sathattar: "77", athhattar: "78", athattar: "78",
+  unasi: "79", unaasi: "79", assi: "80", assee: "80",
+  ikyasi: "81", ikyaasi: "81", bayasi: "82", bayaasi: "82",
+  teerasi: "83", tirasi: "83", terasi: "83", tiraasi: "83", teeraasi: "83", tirassi: "83",
+  chaurasi: "84", choraasi: "84", chorasi: "84", pachasi: "85", pachaasi: "85",
+  chhiyasi: "86", chiyasi: "86", satasi: "87", sattasi: "87",
+  athasi: "88", atthasi: "88", navasi: "89", nawasi: "89",
+  nabbe: "90", nabve: "90", ikyanve: "91", ikyanbe: "91", banve: "92", banbe: "92",
+  tiranve: "93", tiranbe: "93", chauranve: "94", choranve: "94", pachanve: "95", pachanbe: "95",
+  chhiyanve: "96", chiyanve: "96", sattanve: "97", satanve: "97",
+  atthanve: "98", athanve: "98", ninyanve: "99", ninyanbe: "99", sau: "100", so: "100",
+  hazaar: "1000", hajar: "1000"
+};
+
+// Hinglish brand/model spelling variants -> canonical English
+const MC_HINGLISH_CANON = {
+  opo: "Oppo", oppo: "Oppo", appo: "Oppo",
+  vibo: "Vivo", vivo: "Vivo", bivo: "Vivo",
+  samsang: "Samsung", samsung: "Samsung", semsang: "Samsung",
+  redmi: "Redmi", redme: "Redmi",
+  realme: "Realme", riyalme: "Realme", realmi: "Realme",
+  oneplus: "OnePlus", oneplush: "OnePlus",
+  iphone: "iPhone", ifone: "iPhone", aifone: "iPhone",
+  iqoo: "iQOO", iku: "iQOO", iqooz: "iQOO Z",
+  poco: "Poco", pokko: "Poco",
+  moto: "Moto", motorola: "Motorola",
+  infinix: "Infinix", infenix: "Infinix",
+  tecno: "Tecno", techno: "Tecno",
+  nokia: "Nokia", nothing: "Nothing", lava: "Lava", itel: "Itel",
+  nord: "Nord", nard: "Nord", note: "Note", pro: "Pro", max: "Max", plus: "Plus",
+  lite: "Lite", mini: "Mini", ultra: "Ultra", prime: "Prime", power: "Power",
+  incell: "Incell", insel: "Incell", tft: "TFT", amoled: "AMOLED", oled: "OLED",
+  og: "OG", gx: "GX", dd: "DD", diamond: "Diamond", crown: "Crown"
+};
+
+// Devanagari single English letter names
+const MC_HI_LETTERS = {
+  "ए": "A", "बी": "B", "सी": "C", "डी": "D", "ई": "E", "एफ": "F", "एफ़": "F",
+  "जी": "G", "एच": "H", "आई": "I", "आइ": "I", "जे": "J", "के": "K", "एल": "L",
+  "एम": "M", "एन": "N", "ओ": "O", "पी": "P", "क्यू": "Q", "आर": "R", "एस": "S",
+  "टी": "T", "यू": "U", "वी": "V", "डब्ल्यू": "W", "डब्लू": "W", "एक्स": "X",
+  "वाई": "Y", "वाय": "Y", "जेड": "Z", "ज़ेड": "Z"
+};
+
+// Phonetic Devanagari -> Latin fallback (handles customer names & unknown models)
+const MC_DEV_VOWELS = {
+  "अ": "a", "आ": "a", "इ": "i", "ई": "i", "उ": "u", "ऊ": "u",
+  "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri", "ऑ": "o", "ऍ": "e"
+};
+const MC_DEV_MATRAS = {
+  "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "े": "e", "ै": "ai",
+  "ो": "o", "ौ": "au", "ृ": "ri", "ॉ": "o", "ॅ": "e"
+};
+const MC_DEV_CONS = {
+  "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n",
+  "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "n",
+  "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+  "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+  "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+  "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh",
+  "ष": "sh", "स": "s", "ह": "h", "ळ": "l",
+  "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f"
+};
+
+function transliterateDevanagariWord(word) {
+  let out = "";
+  const chars = Array.from(word);
+  for (let i = 0; i < chars.length; i++) {
+    let ch = chars[i];
+    const next = chars[i + 1] || "";
+    if (next === "़" && MC_DEV_CONS[ch + "़"]) {
+      ch = ch + "़";
+      i++;
+    }
+    const after = chars[i + 1] || "";
+    if (MC_DEV_CONS[ch]) {
+      out += MC_DEV_CONS[ch];
+      if (after === "्") {
+        i++;
+      } else if (MC_DEV_MATRAS[after]) {
+        out += MC_DEV_MATRAS[after];
+        i++;
+      } else if (i < chars.length - 1 && after !== "ं" && after !== "ँ" && after !== "ः") {
+        out += "a";
+      } else if (after === "ं" || after === "ँ") {
+        out += "an";
+        i++;
+      }
+    } else if (MC_DEV_VOWELS[ch]) {
+      out += MC_DEV_VOWELS[ch];
+    } else if (MC_DEV_MATRAS[ch]) {
+      out += MC_DEV_MATRAS[ch];
+    } else if (ch === "ं" || ch === "ँ") {
+      out += "n";
+    } else if (ch === "्" || ch === "़" || ch === "।") {
+      // skip
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+const MC_SEARCH_STOP_WORDS = new Set([
+  "folder", "folders", "display", "screen", "combo", "lcd",
+  "ka", "ki", "ke", "wala", "wali", "wale", "me", "mein", "ko", "se", "par",
+  "dikhao", "dikhaiye", "dhundo", "khojo", "nikalo", "batao", "chahiye",
+  "dekhna", "search", "check", "hai", "kya", "please", "pls", "bhaiya", "bhai", "sir", "stock"
+]);
+
+function normalizeVoiceText(raw, opts = {}) {
+  const digitsOnly = Boolean(opts.digitsOnly);
+  const forSearch = Boolean(opts.forSearch);
+  let s = String(raw || "").trim();
+  if (!s) return "";
+
+  // 1) Devanagari digits -> ASCII digits
+  s = s.replace(/[०-९]/g, (d) => MC_DEVANAGARI_DIGITS[d] || d);
+  s = s.replace(/[।,!?]+/g, " ").replace(/\.+$/g, " ");
+
+  // 2) Replace Devanagari multi-word & single-word shop terms/brands
+  for (const [hi, en] of MC_HI_PHRASE_MAP) {
+    if (s.includes(hi)) {
+      const rx = new RegExp(`(^|[\\s\\-/])${hi.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s\\-/0-9])`, "g");
+      s = s.replace(rx, `$1${en}`);
+    }
+  }
+
+  // 3) Tokenize and convert Hindi numbers, Devanagari English letters, Hinglish brands & fallback transliteration
+  const rawTokens = s.split(/\s+/).filter(Boolean);
+  const converted = rawTokens.map((tok) => {
+    const cleanTok = tok.trim();
+    if (!cleanTok) return "";
+    // Check Devanagari number attached to nothing or letters (e.g. "ए83", "वाई20", "तिरासी")
+    if (MC_HI_NUM_DEV[cleanTok] !== undefined) return MC_HI_NUM_DEV[cleanTok];
+    if (MC_HI_LETTERS[cleanTok] !== undefined) return MC_HI_LETTERS[cleanTok];
+
+    // Check Devanagari prefix + digits (e.g. "वाई20" -> "Y20", "ए83" -> "A83")
+    const devPrefM = cleanTok.match(/^([\u0900-\u097F]+)(\d+[a-zA-Z]*)$/);
+    if (devPrefM) {
+      const pref = MC_HI_LETTERS[devPrefM[1]] || transliterateDevanagariWord(devPrefM[1]);
+      return `${pref}${devPrefM[2]}`;
+    }
+
+    const low = cleanTok.toLowerCase();
+    // Romanized Hindi numbers (guard "do"/"no" to avoid breaking English text)
+    if (digitsOnly && low === "no") return "9";
+    if (digitsOnly && low === "do") return "2";
+    if (MC_HI_NUM_ROMAN[low] !== undefined) return MC_HI_NUM_ROMAN[low];
+    // Canonical Hinglish brand/model spelling
+    if (MC_HINGLISH_CANON[low] !== undefined) return MC_HINGLISH_CANON[low];
+
+    // Any remaining Devanagari word -> phonetic English transliteration
+    if (/[\u0900-\u097F]/.test(cleanTok)) {
+      const tr = transliterateDevanagariWord(cleanTok);
+      return tr ? tr.charAt(0).toUpperCase() + tr.slice(1) : "";
+    }
+    return cleanTok;
+  }).filter(Boolean);
+
+  if (digitsOnly) {
+    // Handle spoken multipliers like "5 100" -> 500, "12 1000" -> 12000
+    let joined = converted.join(" ");
+    joined = joined.replace(/\b(\d+)\s+1000\b/g, (_, n) => String(Number(n) * 1000));
+    joined = joined.replace(/\b(\d+)\s+100\b/g, (_, n) => String(Number(n) * 100));
+    return joined.replace(/\D/g, "");
+  }
+
+  let outTokens = converted;
+  // Convert "15 1000" -> "15000", "5 100" -> "500" for price speech in forms
+  const combinedNums = [];
+  for (let i = 0; i < outTokens.length; i++) {
+    const cur = outTokens[i];
+    const nxt = outTokens[i + 1];
+    if (/^\d+$/.test(cur) && (nxt === "100" || nxt === "1000")) {
+      combinedNums.push(String(Number(cur) * Number(nxt)));
+      i++;
+    } else {
+      combinedNums.push(cur);
+    }
+  }
+  outTokens = combinedNums;
+
+  // Strip trailing / filler shop speech words when searching (keep if everything would be stripped)
+  if (forSearch) {
+    const filtered = outTokens.filter((t) => !MC_SEARCH_STOP_WORDS.has(t.toLowerCase()));
+    if (filtered.length > 0) outTokens = filtered;
+  }
+
+  // Merge single model series letter + number: "A 83" -> "A83", "Y 20" -> "Y20", "M 32" -> "M32", "C 35" -> "C35"
+  const merged = [];
+  for (let i = 0; i < outTokens.length; i++) {
+    const cur = outTokens[i];
+    const nxt = outTokens[i + 1];
+    if (/^[a-zA-Z]$/.test(cur) && nxt && /^\d{1,3}[a-zA-Z]?$/.test(nxt)) {
+      // Avoid merging standalone "i 14" etc. unless preceded by a brand — actually fine for mobile models (A83, Y20, M32, C35, V29, S23, F19, G85, T3, Z9)
+      merged.push(cur.toUpperCase() + nxt.toUpperCase());
+      i++;
+    } else if (/^[a-zA-Z]$/.test(cur)) {
+      merged.push(cur.toUpperCase());
+    } else {
+      merged.push(cur);
+    }
+  }
+
+  // Clean up spacing & normalize casing for known model words
+  return merged.join(" ").replace(/\s{2,}/g, " ").trim();
+}
+
+function mcSearchMatchesQuery(haystack, rawQuery) {
+  const qRaw = String(rawQuery || "").trim();
+  if (!qRaw) return true;
+  const hLow = String(haystack || "").toLowerCase();
+  const qLow = qRaw.toLowerCase();
+  if (hLow.includes(qLow)) return true;
+
+  const normQ = normalizeVoiceText(qRaw, { forSearch: true });
+  const normLow = normQ.toLowerCase();
+  if (normLow && hLow.includes(normLow)) return true;
+
+  const compact = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const hComp = compact(hLow);
+  const qComp = compact(normLow || qLow);
+  if (qComp.length >= 2 && hComp.includes(qComp)) return true;
+
+  // Token match: every meaningful word/model code in the query exists in the item text
+  // e.g. "Vivo Y20" matches "Vivo Y12 / Y15 / Y20 (Incell)"!
+  const tokens = (normLow || qLow).split(/\s+/).filter((t) => t.length >= 1);
+  if (tokens.length >= 2 && tokens.every((t) => hLow.includes(t) || hComp.includes(compact(t)))) {
+    return true;
+  }
+  return false;
+}
+
+window.mcNormalizeVoiceText = normalizeVoiceText;
+window.mcSearchMatchesQuery = mcSearchMatchesQuery;
+
+function cleanVoiceQuery(raw, digitsOnly = false, forSearch = false) {
+  return normalizeVoiceText(raw, { digitsOnly, forSearch });
 }
 
 function stopVoiceSearch() {
@@ -976,16 +1340,19 @@ window.mcStartVoiceSearch = function (targetInputOrId, opts = {}) {
   }
 
   stopVoiceSearch();
+  const isSearchTarget = opts.forSearch !== undefined
+    ? Boolean(opts.forSearch)
+    : /search/i.test(String(input.id || "") + " " + String(input.type || ""));
 
   const overlay = document.createElement("div");
   overlay.id = "mc-voice-overlay";
   overlay.innerHTML = `
     <div class="mc-voice-card" role="dialog" aria-modal="true">
       <div class="mc-voice-pulse">${MC_MIC_SVG}</div>
-      <div class="mc-voice-title">Listening...</div>
-      <div class="mc-voice-sub" id="mc-voice-transcript">Say item, model name, customer, or IMEI</div>
+      <div class="mc-voice-title">Listening (${mcVoiceLang === "hi-IN" ? "Hindi + English" : "English + Hindi"})...</div>
+      <div class="mc-voice-sub" id="mc-voice-transcript">Say model, folder, name, or IMEI in Hindi or English</div>
       <div class="mc-voice-actions">
-        <button type="button" id="mc-voice-lang-btn" class="mc-voice-chip">${mcVoiceLang === "hi-IN" ? "HI" : "EN"}</button>
+        <button type="button" id="mc-voice-lang-btn" class="mc-voice-chip" title="Switch voice recognition language">${mcVoiceLang === "hi-IN" ? "HI" : "EN"}</button>
         <button type="button" id="mc-voice-stop-btn" class="mc-voice-stop">Stop</button>
       </div>
     </div>
@@ -1011,7 +1378,7 @@ window.mcStartVoiceSearch = function (targetInputOrId, opts = {}) {
     activeVoiceRec = rec;
     rec.lang = mcVoiceLang;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 3;
     rec.continuous = false;
 
     let finalText = "";
@@ -1024,8 +1391,13 @@ window.mcStartVoiceSearch = function (targetInputOrId, opts = {}) {
         if (res.isFinal) finalText += txt + " ";
         else interim += txt;
       }
-      const preview = cleanVoiceQuery(finalText || interim, Boolean(opts.digitsOnly));
-      if (transcriptEl && preview) transcriptEl.textContent = preview;
+      const rawHeard = String(finalText || interim).trim();
+      const preview = cleanVoiceQuery(rawHeard, Boolean(opts.digitsOnly), isSearchTarget);
+      if (transcriptEl && preview) {
+        transcriptEl.textContent = rawHeard && rawHeard.toLowerCase() !== preview.toLowerCase()
+          ? `${preview}  (${rawHeard})`
+          : preview;
+      }
       if (preview) {
         input.value = preview;
         dispatchInputUpdate(input);
@@ -1047,7 +1419,7 @@ window.mcStartVoiceSearch = function (targetInputOrId, opts = {}) {
     };
 
     rec.onend = () => {
-      const cleanFinal = cleanVoiceQuery(finalText || input.value, Boolean(opts.digitsOnly));
+      const cleanFinal = cleanVoiceQuery(finalText || input.value, Boolean(opts.digitsOnly), isSearchTarget);
       stopVoiceSearch();
       if (cleanFinal && finalText) {
         input.value = cleanFinal;
@@ -1074,7 +1446,6 @@ function enhanceSingleInput(inputId, opts = {}) {
   const parent = input.parentElement;
   if (!parent) return;
 
-  // Create inline wrapper right around input if parent isn't already a flex row
   const wrapper = document.createElement("div");
   wrapper.className = "mc-search-enhance-wrap";
   parent.insertBefore(wrapper, input);
@@ -1084,14 +1455,14 @@ function enhanceSingleInput(inputId, opts = {}) {
     const micBtn = document.createElement("button");
     micBtn.type = "button";
     micBtn.className = "mc-inline-tool-btn mc-voice-btn";
-    micBtn.title = "Voice Search";
-    micBtn.setAttribute("aria-label", "Voice Search");
+    micBtn.title = "Voice Search (Hindi / English)";
+    micBtn.setAttribute("aria-label", "Voice Search (Hindi / English)");
     micBtn.innerHTML = MC_MIC_SVG;
     micBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
       micBtn.classList.add("listening");
-      window.mcStartVoiceSearch(input, { digitsOnly: Boolean(opts.digitsOnly) });
+      window.mcStartVoiceSearch(input, { digitsOnly: Boolean(opts.digitsOnly), forSearch: opts.forSearch !== false });
     });
     wrapper.appendChild(micBtn);
   }
@@ -1116,12 +1487,13 @@ function enhanceSingleInput(inputId, opts = {}) {
 }
 
 window.mcEnhanceSearchBars = function () {
-  enhanceSingleInput("table-search", { voice: true, scan: true });
-  enhanceSingleInput("restock-search-input", { voice: true, scan: true });
-  enhanceSingleInput("customer-search", { voice: true, scan: true });
-  enhanceSingleInput("mc-ff-search", { voice: true, scan: true });
-  enhanceSingleInput("mc-sh-search", { voice: true, scan: false });
-  enhanceSingleInput("mc-tx-search-input", { voice: true, scan: true });
+  enhanceSingleInput("table-search", { voice: true, scan: true, forSearch: true });
+  enhanceSingleInput("restock-search-input", { voice: true, scan: true, forSearch: true });
+  enhanceSingleInput("customer-search", { voice: true, scan: true, forSearch: true });
+  enhanceSingleInput("mc-ff-search", { voice: true, scan: true, forSearch: true });
+  enhanceSingleInput("mc-sh-search", { voice: true, scan: false, forSearch: true });
+  enhanceSingleInput("mc-tx-search-input", { voice: true, scan: true, forSearch: true });
+  enhanceSingleInput("mc-rpr-search", { voice: true, scan: false, forSearch: true });
   enhanceSingleInput("mc-qs-imei", { voice: false, scan: true, isImei: true });
 };
 

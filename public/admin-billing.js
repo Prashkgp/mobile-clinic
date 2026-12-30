@@ -11,10 +11,61 @@
   let activeTxFilter = "all"; // "all" | "purchase" | "sale" | "udhar" | "petty"
   let activeTxSort = "latest"; // "latest" | "oldest" | "party"
   let activeTxParty = "ALL";
+  let activeTxDateIso = ""; // "" = All dates | "YYYY-MM-DD"
+  let showOldStockBills = false;
   let draftLineItems = [{ name: "", qty: 1, rate: 0, category: "Folder" }];
   let txSearchQuery = "";
   let billBuilderOpen = false;
   let billSyncStockChecked = true;
+
+  function isAutoStockEntryTx(tx) {
+    if (!tx) return false;
+    const pLow = String(tx.partyName || "").trim().toLowerCase();
+    if (
+      pLow === "shop stock entry" ||
+      pLow === "shop stock restock" ||
+      pLow === "shop folder entry" ||
+      pLow === "opening stock" ||
+      pLow === "old stock"
+    ) {
+      return true;
+    }
+    const notes = String(tx.notes || "").trim();
+    if (/^(auto-created from add new item|auto-created from stock restock|shop folder\s*·|folder finder\s*·)/i.test(notes)) {
+      return true;
+    }
+    return Boolean(tx.isOpeningStock || tx.source === "stock_entry");
+  }
+
+  function getTodayIsoLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function shiftIsoLocal(daysAgo) {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function normalizeTxDateToIso(raw) {
+    if (!raw) return "";
+    const s = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+    return "";
+  }
+
+  function isoToDmyLocal(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "";
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y}`;
+  }
 
   function esc(str) {
     return String(str ?? "")
@@ -435,22 +486,7 @@
     if (sessionStorage.getItem("mc_role_landed")) return;
 
     const showAdminUi = Boolean(fb.isAdmin && !fb.previewWorkerId);
-    if (showAdminUi) {
-      sessionStorage.setItem("mc_role_landed", "admin");
-      const hub = document.getElementById("mc-sections-hub");
-      if (hub) {
-        hub.classList.add("hidden");
-        hub.classList.remove("active-hub");
-        hub.style.display = "none";
-      }
-      document.body.classList.remove("mc-hub-open");
-      if (typeof window.switchIsolatedWorkspace === "function") {
-        window.switchIsolatedWorkspace("admin");
-      }
-      return;
-    }
-
-    sessionStorage.setItem("mc_role_landed", "staff");
+    sessionStorage.setItem("mc_role_landed", showAdminUi ? "admin" : "staff");
     if (typeof window.mcOpenSectionsHub === "function") {
       window.mcOpenSectionsHub(false);
     } else {
@@ -458,11 +494,12 @@
       const firstAllowed =
         ["khata", "stock", "bills", "folders", "secondhand", "delhi", "restock"].find(
           (id) => perms[id] !== false
-        ) || "khata";
+        ) || "stock";
       if (typeof window.switchIsolatedWorkspace === "function") {
         window.switchIsolatedWorkspace(firstAllowed);
       }
     }
+    return;
   }
 
   function renderHeaderAccountPill(fb) {
@@ -2023,11 +2060,16 @@
     const borderCol = dark ? "#1f2937" : "#e2e8f0";
     const mutedCol = dark ? "#94a3b8" : "#64748b";
 
-    const txs = getEffectiveTransactions();
-    const totalPurchase = txs
+    const rawTxs = getEffectiveTransactions();
+    const oldStockTxs = rawTxs.filter(isAutoStockEntryTx);
+    const txs = showOldStockBills ? rawTxs : rawTxs.filter((t) => !isAutoStockEntryTx(t));
+    const dateScopedTxs = activeTxDateIso
+      ? txs.filter((t) => normalizeTxDateToIso(t.txDate) === activeTxDateIso)
+      : txs;
+    const totalPurchase = dateScopedTxs
       .filter((t) => t.type === "purchase" && !isPettyTx(t))
       .reduce((s, t) => s + Number(t.totalAmount || 0), 0);
-    const totalSales = txs
+    const totalSales = dateScopedTxs
       .filter((t) => t.type === "sale" && !isPettyTx(t))
       .reduce((s, t) => s + Number(t.totalAmount || 0), 0);
     const udharTxs = txs.filter((t) => getTxDueInfo(t).isUdhar);
@@ -2088,6 +2130,7 @@
 
     const filteredTxs = txs
       .filter((t) => {
+        if (activeTxDateIso && normalizeTxDateToIso(t.txDate) !== activeTxDateIso) return false;
         if (activeTxFilter === "purchase" && (t.type !== "purchase" || isPettyTx(t))) return false;
         if (activeTxFilter === "sale" && (t.type !== "sale" || isPettyTx(t))) return false;
         if (activeTxFilter === "udhar" && !getTxDueInfo(t).isUdhar) return false;
@@ -2095,16 +2138,12 @@
         if (activeTxParty !== "ALL" && String(t.partyName || "").trim().toLowerCase() !== activeTxParty.toLowerCase()) {
           return false;
         }
-        const q = txSearchQuery.trim().toLowerCase();
+        const q = txSearchQuery.trim();
         if (!q) return true;
-        const itemHit = (t.items || []).some((it) => (it.name || "").toLowerCase().includes(q));
-        return (
-          (t.partyName || "").toLowerCase().includes(q) ||
-          (t.billNumber || "").toLowerCase().includes(q) ||
-          (t.upiRef || "").toLowerCase().includes(q) ||
-          (t.notes || "").toLowerCase().includes(q) ||
-          itemHit
-        );
+        const hay = `${t.partyName || ""} ${t.billNumber || ""} ${t.upiRef || ""} ${t.notes || ""} ${(t.items || []).map((it) => it.name || "").join(" ")}`;
+        return typeof window.mcSearchMatchesQuery === "function"
+          ? window.mcSearchMatchesQuery(hay, q)
+          : hay.toLowerCase().includes(q.toLowerCase());
       })
       .sort((a, b) => {
         if (activeTxSort === "oldest") return parseTxTimestamp(a) - parseTxTimestamp(b);
@@ -2163,14 +2202,6 @@
             <button type="button" id="mc-open-petty-btn"
               style="flex:1 1 130px; min-height:42px; padding:9px 13px; border-radius:10px; border:none; background:#b45309; color:#fff; font-size:12.5px; font-weight:800; cursor:pointer;">
               + Chai / Petty
-            </button>
-            <button type="button" id="bill-daily-pdf-btn"
-              style="min-height:42px; padding:9px 13px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:12.5px; font-weight:700; cursor:pointer;">
-              Daily PDF
-            </button>
-            <button type="button" id="bill-manage-salers-btn"
-              style="min-height:42px; padding:9px 13px; border-radius:10px; border:1px solid ${borderCol}; background:${subBg}; color:inherit; font-size:12.5px; font-weight:700; cursor:pointer;">
-              Salers
             </button>
           </div>
           <div style="margin-top:8px; text-align:right;">
@@ -2337,6 +2368,38 @@
                 .join("")}
             </div>
           </div>
+
+          <!-- DATE FILTER SELECTOR -->
+          ${(() => {
+            const todayIso = getTodayIsoLocal();
+            const yestIso = shiftIsoLocal(1);
+            const isCustomDate = Boolean(activeTxDateIso && activeTxDateIso !== todayIso && activeTxDateIso !== yestIso);
+            const pillSt = (active) =>
+              `padding:6px 11px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; border:1px solid ${active ? "#0f766e" : borderCol}; background:${active ? "#0f766e" : subBg}; color:${active ? "#fff" : "inherit"}; display:inline-flex; align-items:center; gap:5px;`;
+            return `
+              <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px;">
+                <button type="button" class="mc-tx-date-pill" data-iso="" style="${pillSt(!activeTxDateIso)}">All Dates</button>
+                <button type="button" class="mc-tx-date-pill" data-iso="${todayIso}" style="${pillSt(activeTxDateIso === todayIso)}">Today</button>
+                <button type="button" class="mc-tx-date-pill" data-iso="${yestIso}" style="${pillSt(activeTxDateIso === yestIso)}">Yesterday</button>
+                <button type="button" id="mc-tx-pick-date-btn" style="${pillSt(isCustomDate)}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  <span>${isCustomDate ? isoToDmyLocal(activeTxDateIso) : "Pick Date"}</span>
+                </button>
+              </div>
+            `;
+          })()}
+
+          ${
+            oldStockTxs.length > 0
+              ? `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 11px; border-radius:11px; margin-bottom:10px; font-size:12px; font-weight:700; background:${dark ? "rgba(217,119,6,0.14)" : "#fffbeb"}; border:1px solid ${dark ? "rgba(251,191,36,0.3)" : "#fde68a"}; color:${dark ? "#fcd34d" : "#92400e"};">
+                  <span>${showOldStockBills ? `Showing ${oldStockTxs.length} old stock entry bills` : `${oldStockTxs.length} old stock entry bills hidden`}</span>
+                  <span style="display:inline-flex; gap:10px; align-items:center;">
+                    <button type="button" id="mc-tx-toggle-old-stock" style="border:none; background:transparent; color:inherit; font-weight:800; text-decoration:underline; cursor:pointer; padding:0;">${showOldStockBills ? "Hide" : "Show"}</button>
+                    ${fb?.isAdmin && !fb?.previewWorkerId ? `<button type="button" id="mc-tx-del-old-stock" style="border:none; background:transparent; color:#dc2626; font-weight:800; text-decoration:underline; cursor:pointer; padding:0;">Delete Old</button>` : ""}
+                  </span>
+                </div>`
+              : ""
+          }
 
           ${
             activeTxFilter === "petty"
@@ -2659,6 +2722,61 @@
         activeTxFilter = btn.dataset.f;
         renderBillsWorkspace();
       };
+    });
+
+    view.querySelectorAll(".mc-tx-date-pill").forEach((btn) => {
+      btn.onclick = () => {
+        activeTxDateIso = btn.dataset.iso || "";
+        renderBillsWorkspace();
+      };
+    });
+    document.getElementById("mc-tx-pick-date-btn")?.addEventListener("click", () => {
+      if (typeof window.mcOpenCalendarPicker === "function") {
+        window.mcOpenCalendarPicker({
+          value: activeTxDateIso || getTodayIsoLocal(),
+          required: false,
+          title: "Filter Bills by Date",
+          onSelect: (iso) => {
+            activeTxDateIso = iso || "";
+            renderBillsWorkspace();
+          }
+        });
+      }
+    });
+    document.getElementById("mc-tx-toggle-old-stock")?.addEventListener("click", () => {
+      showOldStockBills = !showOldStockBills;
+      renderBillsWorkspace();
+    });
+    document.getElementById("mc-tx-del-old-stock")?.addEventListener("click", async () => {
+      const ok =
+        typeof window.mcConfirmAction === "function"
+          ? await window.mcConfirmAction(
+              `Delete all ${oldStockTxs.length} old auto-created "Shop Folder Entry" / "Shop Stock Entry" bills?\n\nYour stock items and real party bills will NOT be touched.`,
+              "Yes, Delete Old",
+              { title: "Clean Old Stock Entry Bills", cancelLabel: "Cancel" }
+            )
+          : confirm(`Delete ${oldStockTxs.length} old stock entry bills?`);
+      if (!ok) return;
+      const oldIds = new Set(oldStockTxs.map((t) => String(t.id || "")));
+      const oldBills = new Set(oldStockTxs.map((t) => String(t.billNumber || "")));
+      try {
+        const cached = getCachedTransactions().filter(
+          (t) => !oldIds.has(String(t.id || "")) && !oldBills.has(String(t.billNumber || ""))
+        );
+        setCachedTransactions(cached);
+      } catch {}
+      let deletedCount = 0;
+      for (const t of oldStockTxs) {
+        if (t?.id && !t._localOnly && window.mcFirebase?.deleteTransaction) {
+          try {
+            await window.mcFirebase.deleteTransaction(t.id);
+            deletedCount += 1;
+          } catch {}
+        }
+      }
+      showOldStockBills = false;
+      toast(`Deleted ${deletedCount || oldStockTxs.length} old stock entry bills`);
+      renderBillsWorkspace();
     });
 
     view.querySelectorAll(".mc-tx-sort-btn").forEach((btn) => {

@@ -485,10 +485,10 @@
         j.statusNote,
         j.returnNote,
         j.problems.join(" ")
-      ]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
+      ].join(" ");
+      return typeof window.mcSearchMatchesQuery === "function"
+        ? window.mcSearchMatchesQuery(hay, searchQuery)
+        : hay.toLowerCase().includes(q);
     });
 
     const cardActive = (key, color) =>

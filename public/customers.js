@@ -623,11 +623,11 @@ function renderCustomerTable() {
 
   if (query) {
     recordsToShow = recordsToShow.filter((rec) => {
-      const matchName = rec.customer_name.toLowerCase().includes(query);
-      const matchPhone = rec.customer_phone && rec.customer_phone.toLowerCase().includes(query);
-      const matchItem = rec.item_name.toLowerCase().includes(query);
-      const matchImei = rec.imei && rec.imei.toLowerCase().includes(query);
-      return matchName || matchPhone || matchItem || matchImei;
+      const hay = `${rec.customer_name || ""} ${rec.customer_phone || ""} ${rec.item_name || ""} ${rec.imei || ""}`;
+      if (typeof window.mcSearchMatchesQuery === "function") {
+        return window.mcSearchMatchesQuery(hay, query);
+      }
+      return hay.toLowerCase().includes(query);
     });
   }
 
